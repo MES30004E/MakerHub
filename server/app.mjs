@@ -11,6 +11,11 @@ import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
+import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
+import { localOcr, startPurchaseWorker } from './purchase-ocr.mjs';
+import { addEvidence, approveReview, cancelReview, contextPackage, createReview, deleteReview, getEvidence,
+  getReview, listReviews, queueReview, rejectReview, removeEvidence, retentionDays, saveReview, saveTranscript,
+  screenshotLimit, setRetention } from './purchase-reviews.mjs';
 import { previewImport, commitImport, undoImport, exportCsv } from './csv.mjs';
 export { createAccount } from './auth.mjs';
 
@@ -84,7 +89,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), ocrInterval }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -95,6 +100,11 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
   const dataRoot = resolve(root);
   const registry = openWorkspace(dataRoot);
   const stores = workshopStores(registry,dataRoot);
+  const worker = startPurchaseWorker(() => registry.prepare('SELECT id FROM workshops WHERE archived_at IS NULL ORDER BY id').all()
+    .flatMap(({ id }) => {
+      try { return [stores.get(id).db]; }
+      catch { return []; }
+    }),ocr,ocrInterval);
   const throttle = requestLimit();
   let uploads = 0;
 
@@ -168,6 +178,16 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
     }
     if (actor.role !== 'owner' && !['requests','files'].includes(kind)) throw new HttpError(403, 'Owner access is required.');
 
+    if (kind === 'purchase-reviews' && key && action === 'evidence' && method === 'POST') {
+      if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');
+      uploads += 1;
+      try {
+        const bytes = await body(req,screenshotLimit,'application/octet-stream');
+        assertScope();
+        const result = atomic(db,() => addEvidence(db,referenceId(key),url.searchParams.get('name'),bytes));
+        return json(res,result.duplicate ? 200 : 201,result.review);
+      } finally { uploads -= 1; }
+    }
     if (kind === 'files' && method === 'POST' && !key) {
       if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');
       uploads += 1;
@@ -185,6 +205,47 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
     }
     const input = method === 'POST' || method === 'PATCH' ? await parseJson(req, kind === 'csv' ? 524288 : 65536) : {};
     if (method !== 'GET') assertScope();
+    if (kind === 'purchase-reviews') {
+      if (!key && method === 'GET') return json(res,200,listReviews(db));
+      if (!key && method === 'POST') return json(res,201,atomic(db,() => createReview(db,input)));
+      if (key === 'options' && !action) {
+        if (method === 'GET') return json(res,200,{ ocr:worker.enabled,days:retentionDays(db) });
+        if (method === 'PATCH') return json(res,200,setRetention(db,input));
+      }
+      const id = referenceId(key);
+      if (action === 'evidence') {
+        const image = referenceId(url.searchParams.get('image'));
+        if (method === 'GET') {
+          const file = getEvidence(db,id,image);
+          res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+          res.writeHead(200,{ 'Content-Type':file.type,'Content-Length':file.bytes.length });
+          return res.end(file.bytes);
+        }
+        if (method === 'DELETE') return json(res,200,atomic(db,() => removeEvidence(db,id,image)));
+      }
+      if (method === 'GET' && !action) return json(res,200,getReview(db,id));
+      if (method === 'GET' && action === 'context') return json(res,200,contextPackage(db,id));
+      if (method === 'PATCH' && !action) return json(res,200,atomic(db,() => saveReview(db,id,input)));
+      if (method === 'DELETE' && !action) return json(res,200,atomic(db,() => deleteReview(db,id)));
+      if (method === 'POST' && action === 'preview') {
+        getReview(db,id);
+        const proposal = validate(proposalSchema,input.proposal);
+        purchaseQuote(proposal);
+        return json(res,200,proposal);
+      }
+      if (method === 'POST' && action === 'transcript') return json(res,200,atomic(db,() => saveTranscript(db,id,input)));
+      if (method === 'POST' && action === 'approve') return json(res,200,atomic(db,() => approveReview(db,id,input)));
+      if (method === 'POST' && action === 'reject') return json(res,200,atomic(db,() => rejectReview(db,id,input)));
+      if (method === 'POST' && action === 'analyse') {
+        if (!worker.enabled) throw new HttpError(409,'Local OCR is unavailable. Paste a transcript or enter the product details.');
+        return json(res,202,atomic(db,() => queueReview(db,id)));
+      }
+      if (method === 'POST' && action === 'cancel') {
+        const status = atomic(db,() => cancelReview(db,id));
+        worker.cancel(db,id);
+        return json(res,200,status);
+      }
+    }
     if (kind === 'files') {
       if (method === 'GET' && !key) return json(res, 200, listFiles(db, actor, url.searchParams.get('target'), url.searchParams.get('id')));
       const id = referenceId(key);
@@ -292,6 +353,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
     },
     async close() {
       if (server.listening) await new Promise(done => server.close(done));
+      await worker.close();
       stores.close();
       registry.close();
     },

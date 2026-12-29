@@ -62,8 +62,9 @@ function projectRecord(db, kind, row) {
   }
   if (kind === 'purchases') {
     const quote = db.prepare('SELECT data FROM supplier_order_quotes WHERE purchase_id=?').get(row.id);
+    const review = db.prepare('SELECT id FROM purchase_reviews WHERE purchase_id=?').get(row.id);
     const terms = quote ? JSON.parse(quote.data) : null;
-    return { ...record, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
+    return { ...record, purchaseReviewId:review?.id ?? null, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
       ...(terms && { supplierOfferId:terms.offerId, packSize:terms.packSize,packs:terms.packs,quotedUnitSgd:terms.unitSgd }) };
   }
   if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record) };

@@ -380,3 +380,30 @@ input[type=checkbox] {accent-color:var(--primary);}
 .context-requirement p { margin: 0 0 6px; }
 .context-requirement .inline-actions { justify-content: flex-start; margin-top: 8px; }
 .supplier-offers h4 { margin: 0 0 6px; }
+
+.purchase-review-grid { display:grid; grid-template-columns:minmax(260px, .85fr) minmax(360px, 1.15fr); gap:16px; align-items:start; }
+.purchase-review-grid h2, .purchase-retention h2 { margin:0 0 10px; }
+.purchase-review-grid h3 { margin:12px 0 0; }
+.purchase-evidence { display:block; width:100%; max-height:480px; object-fit:contain; border-radius:8px; background:var(--surface-alt); }
+.purchase-image-actions, .purchase-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.purchase-image-actions .button { overflow-wrap:anywhere; white-space:normal; text-align:left; }
+.purchase-image-actions .button[aria-pressed=true] { border-color:var(--primary); }
+.purchase-review-grid .field, .purchase-retention .field { margin:8px 0; min-width:0; }
+.purchase-review-grid .field input, .purchase-retention textarea { width:100%; }
+.purchase-retention { margin-top:16px; }
+.purchase-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; align-items:end; }
+.purchase-edit { border:0; margin:0; padding:0; min-inline-size:0; }
+.purchase-details { border-top:1px solid var(--line); margin:12px 0; padding-top:8px; overflow-wrap:anywhere; }
+.purchase-details summary { cursor:pointer; font-weight:650; margin-bottom:5px; }
+.purchase-findings { list-style:none; margin:8px 0; padding:0; display:grid; gap:5px; }
+.purchase-findings li { border:1px solid var(--line); border-radius:8px; padding:8px; display:grid; gap:2px; overflow-wrap:anywhere; }
+.purchase-findings small { color:var(--muted); }
+.purchase-total { display:flex; flex-wrap:wrap; gap:8px 16px; padding:10px 0; }
+.purchase-verify { display:flex; align-items:flex-start; gap:7px; }
+.purchase-selected { display:flex; flex-wrap:wrap; gap:6px; overflow-wrap:anywhere; }
+.review-list { display:grid; gap:7px; padding:10px; }
+.purchase-list-entry { display:flex; justify-content:space-between; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width: 900px) { .purchase-review-grid { grid-template-columns:minmax(0,1fr); } }
+@media (max-width: 520px) { .purchase-fields { grid-template-columns:minmax(0,1fr); } }
+
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }

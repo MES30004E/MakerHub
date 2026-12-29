@@ -250,3 +250,27 @@ test('a pack quote becomes a purchase only after confirmation and preserves stoc
   await page.getByRole('button',{ name:'Add to shopping list',exact:true }).click();
   await expect(page.getByText('1 pack of 2 · SGD 1.075 per stock unit before shipping')).toBeVisible();
 });
+
+test('owner reviews private purchasing evidence and approves a shopping item',async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  await navigate(page,'Shopping assistant');
+  await page.getByRole('button',{ name:'New review' }).click();
+  await expect(page.getByRole('heading',{ name:'Product review' })).toBeVisible();
+  await page.getByLabel('Upload screenshots').setInputFiles('tests/fixtures/purchasing/speakers.png');
+  await expect(page.getByRole('img',{ name:'speakers.png' })).toBeVisible();
+  await page.getByText('Screenshot text',{ exact:true }).click();
+  await page.getByLabel('Original text or transcript').fill('Product: Mini speaker\nAvailable variants: 8Ω 5W\nSelected: 4Ω 2W\nPack size: 2\nQuantity: 1\nCheckout: S$2.15');
+  await page.getByRole('button',{ name:'Extract from text' }).click();
+  await expect(page.getByText('S$1.075 per item')).toBeVisible();
+  await expect(page.getByLabel('Selected variant',{ exact:true })).toHaveValue('4Ω 2W');
+  await page.evaluate(() => window.scrollTo(0,0));
+  await page.screenshot({ path:testInfo.outputPath('purchasing-review.png'),fullPage:true });
+  await page.getByRole('button',{ name:'Prepare context' }).click();
+  await expect(page.getByLabel('Context package')).toHaveValue(/Original images|originalImages/);
+  await page.getByRole('button',{ name:'Approve and add to purchases' }).click();
+  await expect(page.getByText('Added to purchases.')).toBeVisible();
+  await page.getByRole('button',{ name:'Open purchase' }).click();
+  await expect(page.getByRole('heading',{ name:'Mini speaker' })).toBeVisible();
+  await page.getByRole('link',{ name:'Open screenshot review' }).click();
+  await expect(page.getByRole('img',{ name:'speakers.png' })).toBeVisible();
+});

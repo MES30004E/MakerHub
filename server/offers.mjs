@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError, validate, uuid, webUrl } from './domain.mjs';
+import { decimal, scale, scaled, roundedDivision, decimalString } from './money.mjs';
 import { recordById, rowFor, saveRecord } from './workspace.mjs';
 
 const integer = z.int().min(1).max(1_000_000);
-const decimal = z.string().trim().regex(/^\d{1,7}(\.\d{1,6})?$/, 'Enter a decimal with up to six fractional digits.');
 const supplier = z.strictObject({
   supplier:z.string().trim().min(1).max(160),
   variant:z.string().trim().min(1).max(160),
@@ -19,18 +19,6 @@ const supplier = z.strictObject({
 const request = z.strictObject({
   quantity:integer,sgdRate:decimal.optional(),bomId:uuid.nullable().default(null),offerVersion:z.iso.datetime(),intentId:uuid.optional(),
 });
-
-const scale = 1_000_000n;
-const scaled = (text) => {
-  const [whole,fraction = ''] = text.split('.');
-  return BigInt(whole) * scale + BigInt(fraction.padEnd(6,'0'));
-};
-const roundedDivision = (value,denominator) => (value + denominator / 2n) / denominator;
-const decimalString = value => {
-  const whole = value / scale;
-  const remainder = String(value % scale).padStart(6,'0').replace(/0+$/,'');
-  return remainder ? whole + '.' + remainder : String(whole);
-};
 
 function projectOffer(row) {
   return { id:row.id,itemId:row.item_id,updatedAt:row.updated_at,...JSON.parse(row.data) };

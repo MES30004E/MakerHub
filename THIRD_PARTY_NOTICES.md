@@ -10,3 +10,7 @@ Phase 2 uses the original MakerHub source and the dependencies pinned by `packag
 | Zod 4.6.7 | MIT | [Zod source](https://github.com/colinhacks/zod) |
 
 The package distributions carry their copyright and licence files. See the lockfile for direct and transitive dependencies including the Vite, TypeScript and Playwright toolchain. MakerHub does not redistribute the reference projects.
+
+## Optional screenshot OCR
+
+The separately provisioned worker uses Tesseract.js 6.0.1 and the `4.0.0_best_int` English and Simplified Chinese trained data from package versions 1.0.0. These are Apache-2.0 dependencies. The main app has no package dependency on these distributions. The synthetic screenshot fixtures are original test assets. [Tesseract.js 6.0.1](https://github.com/naptha/tesseract.js/tree/v6.0.1) · [Trained data](https://github.com/naptha/tessdata)

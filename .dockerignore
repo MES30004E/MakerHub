@@ -9,3 +9,5 @@
 !shared/print-cost.mjs
 !server/
 !server/**
+!scripts/
+!scripts/local-ocr.mjs

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Boxes, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderKanban,
   HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
-  ShoppingBag, Sun, Wrench, X,
+  ShoppingBag, ScanText, Sun, Wrench, X,
 } from 'lucide-react';
 import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
@@ -11,6 +11,7 @@ import { count, fields, labels, notes, select, singular, startingValues } from '
 import { FileManager } from './files';
 import { Overview } from './overview';
 import { ProjectContext } from './project-context';
+import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { CsvImport, SettingsPage } from './settings';
@@ -25,6 +26,7 @@ const nav = [
   { id:'inventory', title:'Inventory', icon:Boxes, group:'Workshop' },
   { id:'bom', title:'Bill of materials', icon:Layers3, group:'Workshop' },
   { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Workshop' },
+  { id:'purchase-assistant', title:'Shopping assistant', icon:ScanText, group:'Workshop' },
   { id:'prints', title:'Print queue', icon:Printer, group:'Workshop' },
   { id:'requests', title:'Print requests', icon:Inbox, group:'Workshop' },
   { id:'files', title:'Files', icon:HardDrive, group:'Manage' },
@@ -270,6 +272,10 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
         {owner && data && <>
           {section === 'overview' && <Overview data={data} go={go} create={() => create('projects')} open={(kind,row) => kind === 'requests' ? openRequest(row) : open(kind,row)} />}
           {collections.includes(section as Collection) && <CollectionPage key={section} kind={section as Collection} data={data} create={create} open={open} importCsv={() => setDialog({ type:'csv',kind:section as Collection })} />}
+          {section === 'purchase-assistant' && <PurchaseAssistant workspace={data} refresh={refresh} openPurchase={id => {
+            const purchase = data.purchases.find(item => item.id === id);
+            if (purchase) { go('purchases');open('purchases',purchase); }
+          }} />}
           {section === 'files' && <FileManager data={data} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
           {section === 'settings' && <>
@@ -354,7 +360,10 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
       <FieldSummary kind={kind} row={row} data={data} />
       {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
       {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · SGD {str(row,'quotedUnitSgd')} per stock unit before shipping</p>}
-      {kind === 'purchases' && <ReceiveButton row={row} refresh={refresh} />}
+      {kind === 'purchases' && <>
+        {row.purchaseReviewId && <a className="button" href={'#purchase-assistant?review=' + str(row,'purchaseReviewId')} onClick={close}>Open screenshot review</a>}
+        <ReceiveButton row={row} refresh={refresh} />
+      </>}
     </>}
     {tab === 'Project context' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('BOM')} showFiles={() => setTab('Files')} />}
     {tab === 'Files' && <>

@@ -13,6 +13,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && mkdir -m 700 data && chown node:node data
 COPY server ./server
+COPY scripts/local-ocr.mjs ./scripts/local-ocr.mjs
 COPY shared/print-cost.mjs ./shared/print-cost.mjs
 COPY --from=build /build/dist ./dist
 USER node
