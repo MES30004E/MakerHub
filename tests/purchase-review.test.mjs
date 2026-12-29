@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createApp, createAccount } from '../server/app.mjs';
+import { localVision } from '../server/purchase-vision.mjs';
 
 const screenshot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 const samples = [
@@ -14,9 +17,10 @@ const samples = [
   'Product: Lithium cell\nSelected: 3000 mAh / 11100 mWh\nDC discharge current: unknown',
 ];
 
-async function setup(t,ocr) {
+async function setup(t,ocr,vision = null) {
   const root = mkdtempSync(join(tmpdir(),'makerhub-purchase-'));
-  let app = createApp({ root,origin:'http://127.0.0.1:0',ocr,ocrInterval:30 });
+  const workers = { ocr,vision,ocrInterval:30,visionRetryMs:300 };
+  let app = createApp({ root,origin:'http://127.0.0.1:0',...workers });
   const password = 'synthetic-test-password';
   createAccount(app.db,'owner','owner',password);
   createAccount(app.db,'friend','friend',password);
@@ -41,7 +45,7 @@ async function setup(t,ocr) {
   return { api,send,login,cookie,async restart() {
     const origin = app.origin;
     await app.close();
-    app = createApp({ root,origin,ocr,ocrInterval:30 });
+    app = createApp({ root,origin,...workers });
     await app.listen(Number(new URL(origin).port));
   }};
 }
@@ -187,4 +191,108 @@ test('private recordings retain the original and label sampled evidence without 
   assert.equal(remaining.length,1);
   assert.equal(remaining[0].recordingId,null);
   assert.equal(remaining[0].at,1300);
+});
+
+test('local vision retains an offline job on restart and only sends the explicitly selected screenshot',async t => {
+  let available = false;
+  const sent = [];
+  const result = {
+    originalText:'商品名: 迷你喇叭\n已选: 4Ω 2W\n每包数量: 2 个\n购买数量: 1 包\n实付: S$2.15',
+    productName:'迷你喇叭',selectedVariant:'4Ω 2W',specifications:'',translation:'Mini speaker',
+    packSize:'2 个',packs:'1 包',checkout:'S$2.15',packPrice:'',shipping:'',discount:'',
+  };
+  const worker = createServer(async (req,res) => {
+    res.setHeader('Content-Type','application/json');
+    if (req.url === '/api/version') {
+      res.statusCode = available ? 200 : 503;
+      return res.end(JSON.stringify({ version:'synthetic' }));
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    sent.push(JSON.parse(Buffer.concat(chunks)));
+    res.end(JSON.stringify({ done:true,message:{ content:JSON.stringify(result) } }));
+  });
+  worker.listen(0,'127.0.0.1');
+  await once(worker,'listening');
+  t.after(() => new Promise(resolve => worker.close(resolve)));
+  const { api,send,cookie,restart } = await setup(t,null,localVision(String(worker.address().port)));
+  const review = (await api('purchase-reviews','POST',{ title:'Private project title' })).value;
+  const path = 'purchase-reviews/'+review.id;
+  const added = (await send(path+'/evidence?name=Private%20file.png',{ method:'POST',bytes:screenshot,cookie })).value;
+  const choice = { revision:added.revision,image:added.evidence[0].id,confirmed:true };
+  assert.equal((await api(path+'/vision','POST',{ ...choice,confirmed:false })).status,400);
+  assert.equal((await api(path+'/vision','POST',{ ...choice,revision:review.revision })).status,409);
+  assert.equal((await api(path+'/vision','POST',choice)).status,202);
+  let queued;
+  for (let i=0;i<40;i++) {
+    queued = (await api(path)).value;
+    if (queued.error.includes('offline')) break;
+    await delay(25);
+  }
+  assert.equal(queued.status,'queued');
+  assert.match(queued.error,/offline/);
+  assert.equal(queued.attempts,0);
+  assert.deepEqual(sent,[]);
+  await restart();
+  available = true;
+  const completed = await ready(api,path,'review');
+  assert.equal(completed.proposal.translation,'Mini speaker');
+  assert.equal(completed.transcript,result.originalText);
+  assert.equal(completed.quote.unitSgd,'1.075');
+  assert.equal(completed.attempts,1);
+  assert.equal(sent.length,1);
+  const payload = sent[0];
+  assert.equal(payload.model,'qwen3.5:9b');
+  assert.deepEqual(payload.messages[1].images,[screenshot.toString('base64')]);
+  assert.equal(payload.tools,undefined);
+  assert.doesNotMatch(JSON.stringify(payload),/Private project title|Private file\.png/);
+  assert.equal((await api('purchases')).value.length,0);
+  assert.equal((await api('inventory')).value.length,0);
+});
+
+test('vision worker rejects missing and unexpected fields and discards a cancelled response',async t => {
+  const response = {
+    originalText:'Synthetic',productName:'Label',selectedVariant:'',specifications:'',translation:'',
+    packSize:'',packs:'',checkout:'',packPrice:'',shipping:'',discount:'',
+  };
+  let calls = 0, release;
+  const slow = new Promise(resolve => { release = resolve; });
+  const worker = createServer(async (req,res) => {
+    res.setHeader('Content-Type','application/json');
+    if (req.url === '/api/version') return res.end('{"version":"synthetic"}');
+    req.resume();
+    calls++;
+    let result;
+    if (calls === 1) result = { originalText:'Incomplete' };
+    else if (calls === 2) result = { ...response,approved:true };
+    else { await slow;result = response; }
+    res.end(JSON.stringify({ done:true,message:{ content:JSON.stringify(result) } }));
+  });
+  worker.listen(0,'127.0.0.1');
+  await once(worker,'listening');
+  t.after(() => { release();return new Promise(resolve => worker.close(resolve)); });
+  const { api,send,cookie } = await setup(t,null,localVision(String(worker.address().port)));
+  const review = (await api('purchase-reviews','POST',{ title:'Malformed result' })).value;
+  const path = 'purchase-reviews/'+review.id;
+  await send(path+'/evidence',{ method:'POST',bytes:screenshot,cookie });
+  const queue = async () => {
+    const { value } = await api(path);
+    return api(path+'/vision','POST',{ revision:value.revision,image:value.evidence[0].id,confirmed:true });
+  };
+  for (let attempt=0;attempt<2;attempt++) {
+    assert.equal((await queue()).status,202);
+    const failed = await ready(api,path,'failed');
+    assert.match(failed.error,/structured result/);
+    assert.equal(failed.proposal.name,'');
+  }
+  assert.equal((await queue()).status,202);
+  await ready(api,path,'working');
+  for (let i=0;i<40 && calls<3;i++) await delay(25);
+  assert.equal(calls,3);
+  assert.equal((await api(path+'/cancel','POST',{})).value.status,'cancelled');
+  release();
+  assert.equal((await queue()).status,409);
+  const cancelled = (await api(path)).value;
+  assert.equal(cancelled.status,'cancelled');
+  assert.equal(cancelled.proposal.name,'');
 });

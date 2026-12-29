@@ -14,14 +14,14 @@ type Proposal = {
 type Status = 'draft' | 'queued' | 'working' | 'review' | 'failed' | 'cancelled' | 'approved' | 'rejected';
 type Entry = { id:string; title:string; status:Status; purchaseId:string|null };
 type Review = Entry & {
-  projectId:string|null; bomId:string|null; specId:string|null; revision:number; attempts:number; error:string; transcript:string;
+  projectId:string|null; bomId:string|null; specId:string|null; revision:number; attempts:number; error:string; transcript:string; provider:'ocr'|'vision';
   evidence:{ id:string; name:string; size:number; type:string; at:number|null; recordingId:string|null }[]; proposal:Proposal;
   recording:{ id:string; name:string; size:number; type:string }|null;
   quote:{ units:number|null; original:string|null; estimatedSgd:string|null; unitSgd:string|null };
   findings:{ level:string; field:string; reason:string; evidence:string }[];
 };
 type Draft = Pick<Review,'title'|'projectId'|'bomId'|'specId'|'proposal'>;
-type Options = { ocr:boolean; days:number };
+type Options = { ocr:boolean; vision:boolean; days:number };
 type Requirement = { specId:string; name:string; bomId:string|null; quantity:number };
 const prefix = 'purchase-reviews';
 const stages:Record<Status,string> = {
@@ -66,6 +66,7 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
   const [imported,setImported] = useState('');
   const [verified,setVerified] = useState(false);
   const [dialog,setDialog] = useState<'reject'|'delete'>();
+  const [visionConfirm,setVisionConfirm] = useState(false);
   const [reload,setReload] = useState(0);
   const recordingTransfer = useRef<AbortController | null>(null);
   useEffect(() => () => recordingTransfer.current?.abort(),[]);
@@ -80,11 +81,19 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
   useEffect(() => {
     if (review) return;
     const controller = new AbortController();
-    void Promise.all([api<Entry[]>(prefix,{ signal:controller.signal }),api<Options>(prefix+'/options',{ signal:controller.signal })])
-      .then(([list,configuration]) => { setEntries(list);setOptions(configuration);setRetention(String(configuration.days)); })
+    void api<Entry[]>(prefix,{ signal:controller.signal })
+      .then(setEntries)
       .catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
     return () => controller.abort();
   },[review,reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<Options>(prefix+'/options',{ signal:controller.signal })
+      .then(configuration => { setOptions(configuration);setRetention(String(configuration.days)); })
+      .catch(err => { if (!controller.signal.aborted) setError(errorText(err)); });
+    return () => controller.abort();
+  },[reload]);
 
   useEffect(() => {
     if (linkOpened) return;
@@ -256,7 +265,7 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
     await run(async () => {
       const next = await post<Review>(path+'/'+name,data);
       apply(next);
-      if (name === 'analyse' || name === 'transcript') setTranscript(undefined);
+      if (['analyse','vision','transcript'].includes(name)) setTranscript(undefined);
       if (name === 'approve') {
         setMessage('Added to purchases.');
         await refresh();
@@ -268,7 +277,7 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
     <div className="page-heading"><div>
       <button className="text-action" onClick={() => { setReview(undefined);setError('');setMessage(''); }} disabled={busy}><ArrowLeft size={15} /> All reviews</button>
       <h1>{review.title}</h1>
-    </div><Pill status={stages[review.status]} /></div>
+    </div><Pill status={review.status === 'working' && review.provider === 'vision' ? 'Reading with local vision' : stages[review.status]} /></div>
     <Feedback error={error || review.error}>{message}</Feedback>
     <div className="purchase-review-grid">
       <section className="panel inset">
@@ -297,6 +306,8 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
             : options?.ocr ? <button className="button" disabled={busy || dirty || !currentImage || review.attempts >= 3}
               onClick={() => void action('analyse')}><Upload size={15} /> {review.attempts ? 'Retry local OCR' : 'Read screenshots locally'}</button>
               : <p className="muted-text">Local OCR is unavailable. Paste text or enter the details on the right.</p>}
+          {!active && options?.vision && <button type="button" className="button" disabled={locked || dirty || !currentImage || review.attempts >= 3}
+            onClick={() => setVisionConfirm(true)}><Camera size={15} /> Read selected screenshot with local vision</button>}
         </>}
         <details className="purchase-details" open={review.recording ? true : undefined}>
           <summary>Screen recording</summary>
@@ -410,9 +421,21 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
       </details>}
       <button className="button" disabled={busy || active} onClick={() => setDialog('delete')}>Delete review</button>
     </section>
+    {visionConfirm && currentImage && <Modal title="Read screenshot with local vision" onClose={() => setVisionConfirm(false)}>
+      <div className="inset">
+        <p>Send <strong>{currentImage.name}</strong> to the configured Ollama worker for text and product suggestions. Review the screenshot for personal details before continuing.</p>
+        <div className="purchase-actions">
+          <button type="button" className="button" onClick={() => setVisionConfirm(false)}>Cancel</button>
+          <button type="button" className="button primary" disabled={locked || dirty} onClick={() => {
+            setVisionConfirm(false);
+            void action('vision',{ image:currentImage.id,revision:review.revision,confirmed:true });
+          }}>Send selected screenshot</button>
+        </div>
+      </div>
+    </Modal>}
     {dialog && <Modal title={dialog === 'reject' ? 'Reject this review?' : 'Delete this review?'} onClose={() => setDialog(undefined)}>
       <div className="inset">
-        <p>{dialog === 'reject' ? 'You can still inspect the evidence after rejection.' : 'This removes the review and its screenshots. An approved purchase remains in the shopping list.'}</p>
+        <p>{dialog === 'reject' ? 'You can still inspect the evidence after rejection.' : 'This removes the review, its screenshots and any original recording. An approved purchase remains in the shopping list.'}</p>
         <div className="purchase-actions">
           <button className="button" onClick={() => setDialog(undefined)}>Cancel</button>
           <button className="button primary" disabled={busy} onClick={() => void run(async () => {

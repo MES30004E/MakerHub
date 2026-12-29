@@ -22,6 +22,7 @@ const revisionInput = z.int().min(0);
 const startReview = z.strictObject(contextInput);
 const editReview = z.strictObject({ ...contextInput,revision:revisionInput,proposal:proposalSchema });
 const transcriptInput = z.strictObject({ revision:revisionInput,text:z.string().trim().min(1).max(reviewTextLimit) });
+const visionInput = z.strictObject({ revision:revisionInput,image:uuid,confirmed:z.literal(true) });
 const confirmInput = z.strictObject({ revision:revisionInput,confirmed:z.literal(true),verifiedCritical:z.boolean().default(false) });
 
 function findReview(db,id) {
@@ -62,7 +63,7 @@ function reviewView(db,row) {
   const findings = findingsFor(db,row,proposal);
   return {
     id:row.id,title:row.title,projectId:row.project_id,bomId:row.bom_id,specId:row.spec_id,
-    purchaseId:row.purchase_id,status:row.status,revision:row.revision,attempts:row.attempts,
+    purchaseId:row.purchase_id,status:row.status,revision:row.revision,attempts:row.attempts,provider:row.provider,
     error:row.error,transcript:row.transcript,evidence:images(db,row.id),recording:recordingMetadata(db,row.id),updatedAt:new Date(row.updated_at).toISOString(),
     proposal,quote,findings,
   };
@@ -235,18 +236,24 @@ export function removeEvidence(db,id,image) {
   return getReview(db,id);
 }
 
-export function queueReview(db,id) {
+export function queueReview(db,id,input) {
   const row = findReview(db,id);
-  mayEdit(row);
+  const vision = input === undefined ? null : validate(visionInput,input);
+  mayEdit(row,vision?.revision);
   if (row.attempts >= maxAttempts) throw new HttpError(409,'The analysis limit has been reached. Paste a transcript or edit the review.');
-  if (!images(db,id).length) throw new HttpError(409,'Add a screenshot before starting OCR.');
-  db.prepare("UPDATE purchase_reviews SET status='queued',error='',lease=NULL,revision=revision+1,updated_at=? WHERE id=?").run(Date.now(),id);
+  const evidence = images(db,id);
+  if (vision ? !evidence.some(image => image.id === vision.image) : !evidence.length) {
+    throw new HttpError(409,'Choose an attached screenshot before starting analysis.');
+  }
+  db.prepare(`UPDATE purchase_reviews SET status='queued',error='',lease=NULL,retry_at=NULL,provider=?,source_image=?,
+    revision=revision+1,updated_at=? WHERE id=?`).run(vision ? 'vision' : 'ocr',vision?.image ?? null,Date.now(),id);
   return getReview(db,id);
 }
 
 export function cancelReview(db,id) {
   if (!pending.includes(findReview(db,id).status)) throw new HttpError(409,'There is no running analysis to cancel.');
-  db.prepare("UPDATE purchase_reviews SET status='cancelled',lease=NULL,revision=revision+1,updated_at=? WHERE id=?").run(Date.now(),id);
+  db.prepare(`UPDATE purchase_reviews SET status='cancelled',error='',lease=NULL,retry_at=NULL,
+    revision=revision+1,updated_at=? WHERE id=?`).run(Date.now(),id);
   return getReview(db,id);
 }
 
@@ -347,34 +354,43 @@ export function pruneEvidence(db,now) {
   });
 }
 
-export function claimReview(db,now) {
+export function claimReview(db,now,provider,leaseMs) {
   return atomic(db,() => {
     db.prepare(`UPDATE purchase_reviews SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'queued' END,
       lease=NULL,error='The previous worker stopped.',revision=revision+1 WHERE status='working' AND lease<?`).run(maxAttempts,now);
-    const row = db.prepare("SELECT id FROM purchase_reviews WHERE status='queued' ORDER BY updated_at,id LIMIT 1").get();
+    const row = db.prepare(`SELECT id,revision,source_image FROM purchase_reviews
+      WHERE status='queued' AND provider=? AND (retry_at IS NULL OR retry_at<=?) ORDER BY updated_at,id LIMIT 1`).get(provider,now);
     if (!row) return null;
-    const lease = now + 90_000;
-    db.prepare("UPDATE purchase_reviews SET status='working',attempts=attempts+1,lease=?,revision=revision+1,updated_at=? WHERE id=?").run(lease,now,row.id);
-    return { id:row.id,lease };
+    const lease = now + leaseMs;
+    db.prepare(`UPDATE purchase_reviews SET status='working',error='',attempts=attempts+1,lease=?,retry_at=NULL,
+      revision=revision+1,updated_at=? WHERE id=?`).run(lease,now,row.id);
+    return { id:row.id,lease,revision:row.revision+1,image:row.source_image };
   });
+}
+
+export function deferVisionReview(db,{ id,lease,revision },retryAt) {
+  db.prepare(`UPDATE purchase_reviews SET status='queued',lease=NULL,attempts=attempts-1,retry_at=?,revision=revision+1,
+    error='Local vision is offline. This review will stay queued. You can cancel and use OCR or enter text.'
+    WHERE id=? AND status='working' AND lease=? AND revision=?`).run(retryAt,id,lease,revision);
 }
 
 export function analyseEvidence(db,id) {
   return images(db,id).map(image => getEvidence(db,id,image.id).bytes);
 }
 
-export function finishReview(db,{ id,lease },text,error = '') {
+export function finishReview(db,{ id,lease,revision },text,error = '',suggestion) {
   let proposal;
   if (!error) {
     try {
       if (!text.trim()) throw new Error('No text was detected.');
-      proposal = JSON.stringify(extractPurchase(text));
-      purchaseQuote(JSON.parse(proposal));
+      const parsed = suggestion === undefined ? extractPurchase(text) : proposalSchema.parse(suggestion);
+      purchaseQuote(parsed);
+      proposal = JSON.stringify(parsed);
     } catch {
       error = 'No usable text was extracted. Try another screenshot or paste a transcript.';
     }
   }
   db.prepare(`UPDATE purchase_reviews SET status=?,lease=NULL,transcript=COALESCE(?,transcript),proposal=COALESCE(?,proposal),
-    error=?,revision=revision+1,updated_at=? WHERE id=? AND status='working' AND lease=?`)
-    .run(error ? 'failed' : 'review',error ? null : text,error ? null : proposal,error,Date.now(),id,lease);
+    error=?,revision=revision+1,updated_at=? WHERE id=? AND status='working' AND lease=? AND revision=?`)
+    .run(error ? 'failed' : 'review',error ? null : text,error ? null : proposal,error,Date.now(),id,lease,revision);
 }

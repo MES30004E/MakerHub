@@ -53,3 +53,22 @@ A local Apple Silicon run used Tesseract.js 6.0.1 and four generated Chinese/Eng
 | Lithium cell | 4/4 | 477 ms |
 
 The speaker OCR missed Ω. The impedance stayed blank while the extracted 2 W, two items and S$1.075 per item passed. The KCD1 remained flagged for missing DC current. The lithium fixture kept capacity and energy separate and left voltage and discharge current blank. These fixtures measure controlled recognition and parsing. A generated H.264 clip with two distinct panels passed upload, frame sampling, download, repeat upload and original removal in desktop and mobile Chrome fixtures. Real Pinduoduo recordings, physical iOS codec support and share-sheet handoff, GS65 throughput, PaddleOCR comparison and GS66 vision quality need their own qualification.
+
+## Optional local vision
+
+With a trusted Ollama instance bound to loopback and `qwen3.5:9b` already installed, set `MAKERHUB_OLLAMA_PORT` to its local listener. Keep Ollama in local-only mode with `OLLAMA_NO_CLOUD=1`, and verify its startup log before sending any actual workshop evidence. The setting is opt-in. MakerHub uses a fixed loopback address and a fixed model, sends requests without tools, and follows no redirects. This adapter is for a native app process or a listener in its own network namespace. [Ollama local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+In a purchase review, select the screenshot or sampled frame and choose **Read selected screenshot with local vision**. Confirm its filename in the dialog. MakerHub sends that one image and extraction instructions. The review retains the returned original-language text, translation and structured suggestions for inspection. Its deterministic parser calculates pack quantities and costs from the visible values supplied by the worker. JSON structure validation checks required fields, type and length. Verify the model's reading against the image before approval. [Ollama vision API](https://docs.ollama.com/capabilities/vision) · [Ollama structured output API](https://docs.ollama.com/capabilities/structured-outputs)
+
+A short version probe checks availability before sending the screenshot. If the listener is offline, the durable queue waits and checks again after 30 seconds without using an analysis attempt. A request that reaches the analysis stage has a two-minute deadline. Three analysis attempts per review are available across OCR and vision. Cancel queued or running work to resume manual review. Cancelling fences late results and closes MakerHub's request. The worker may already have received the screenshot. Local OCR can run for other reviews while vision is waiting.
+
+### GS65 to GS66 preparation
+
+Check the existing restriction with the account owner. If it already permits forwarding to the GS66 loopback Ollama port, reuse an approved pinned host alias with a loopback-only local forward. Its target should be limited to `127.0.0.1:11434` by the remote account or key policy. A shell, remote listening socket or agent forwarding is unnecessary. An approved invocation would use the following shape with the actual known-host alias. [OpenSSH client manual](https://man.openbsd.org/ssh) · [OpenSSH server policy](https://man.openbsd.org/sshd_config#PermitOpen)
+
+```sh
+ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:11435:127.0.0.1:11434 approved-gs66-alias
+```
+
+Configure `MAKERHUB_OLLAMA_PORT=11435` on the GS65 app process only after that path is authorised and tested. A shell-only restriction or a policy disallowing forwarding requires a separate decision from the account owner. No GS65 or GS66 host was contacted for this checkpoint. The local stub used for tests validates request shape and simulates outputs, so it provides no recognition accuracy or throughput measurements for Qwen.

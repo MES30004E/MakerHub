@@ -15,8 +15,11 @@ export default defineConfig({
     { name:'desktop',use:{ ...devices['Desktop Chrome'],viewport:{width:1440,height:1000},baseURL:desktopOrigin } },
     { name:'mobile',use:{ ...devices['Pixel 5'],viewport:{width:390,height:844},baseURL:mobileOrigin } },
   ],
-  webServer: [desktopOrigin,mobileOrigin].map(origin => ({
-    command:'node scripts/demo.mjs',url:origin + '/api/health',
-    env:{ MAKERHUB_DEMO_PORT:new URL(origin).port },reuseExistingServer:false,timeout:20_000,
-  })),
+  webServer: [
+    { command:'node tests/fixtures/purchasing/vision-worker.mjs',url:'http://127.0.0.1:4197/api/version',reuseExistingServer:false },
+    ...[desktopOrigin,mobileOrigin].map(origin => ({
+      command:'node scripts/demo.mjs',url:origin + '/api/health',
+      env:{ MAKERHUB_DEMO_PORT:new URL(origin).port,MAKERHUB_OLLAMA_PORT:'4197' },reuseExistingServer:false,timeout:20_000,
+    })),
+  ],
 });

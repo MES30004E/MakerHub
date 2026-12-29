@@ -57,3 +57,11 @@ The Shopping assistant accepts a short recording and samples up to six distinct 
 Sampling runs in the browser to exercise the complete local workflow without installing a video runtime on the server. The API enforces the original's byte and storage limits and binds frame uploads to the exact recording. Video duration, decoding and frame selection are checked by the browser. The clip used for testing is a generated MP4 containing the speaker and push-button screenshot fixtures.
 
 Lint, TypeScript, production build and all 29 Node tests passed. All 24 desktop/mobile Chrome checks passed, followed by a two-viewport check that also interrupted and resumed the frame upload. These checks used synthetic files and local storage. GS65 server-side extraction, physical iOS share and codec qualification, GS66 vision, PaddleOCR comparison and the remaining P2 work are open.
+
+## Phase 2 optional vision checkpoint
+
+The owner can explicitly send one selected screenshot or recording frame to a trusted Ollama listener on loopback. The adapter targets `qwen3.5:9b`, validates the structured response and uses the regular purchase review and deterministic quote. OCR remains independent. An offline probe leaves the job queued across restarts. Cancellation, a deadline, three total OCR or vision analysis attempts per review, and manual edits are supported.
+
+Local native setup and the proposed restricted GS65-to-GS66 forward are in [Shopping assistant](SHOPPING_ASSISTANT.md). The production configuration remains disabled by default. The desktop/mobile test stub served the speaker fixture and the Node HTTP tests exercised offline restart and malformed or cancelled output. These tests did not run Qwen, use real listing evidence or change SSH configuration. Filament and model improvements are the next local product work. Physical qualification, comparison with PaddleOCR, authentication preparation, Docker execution and extended imports remain pending.
+
+Final verification passed lint, TypeScript and the production build, 31 Node tests and 26 Playwright checks on desktop and mobile Chrome.

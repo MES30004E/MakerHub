@@ -13,6 +13,7 @@ import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
 import { localOcr, startPurchaseWorker } from './purchase-ocr.mjs';
+import { localVision } from './purchase-vision.mjs';
 import { addEvidence, addRecording, approveReview, cancelReview, contextPackage, createReview, deleteReview, getEvidence,
   getRecording, getReview, listReviews, queueReview, rejectReview, removeEvidence, removeRecording, retentionDays, saveReview, saveTranscript,
   recordingLimit, screenshotLimit, setRetention } from './purchase-reviews.mjs';
@@ -89,7 +90,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), ocrInterval }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -104,7 +105,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     .flatMap(({ id }) => {
       try { return [stores.get(id).db]; }
       catch { return []; }
-    }),ocr,ocrInterval);
+    }),{ ocr,vision,interval:ocrInterval,visionRetryMs });
   const throttle = requestLimit();
   let uploads = 0;
 
@@ -212,7 +213,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (!key && method === 'GET') return json(res,200,listReviews(db));
       if (!key && method === 'POST') return json(res,201,atomic(db,() => createReview(db,input)));
       if (key === 'options' && !action) {
-        if (method === 'GET') return json(res,200,{ ocr:worker.enabled,days:retentionDays(db) });
+        if (method === 'GET') return json(res,200,{ ocr:worker.ocr,vision:worker.vision,days:retentionDays(db) });
         if (method === 'PATCH') return json(res,200,setRetention(db,input));
       }
       const id = referenceId(key);
@@ -251,8 +252,12 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (method === 'POST' && action === 'approve') return json(res,200,atomic(db,() => approveReview(db,id,input)));
       if (method === 'POST' && action === 'reject') return json(res,200,atomic(db,() => rejectReview(db,id,input)));
       if (method === 'POST' && action === 'analyse') {
-        if (!worker.enabled) throw new HttpError(409,'Local OCR is unavailable. Paste a transcript or enter the product details.');
+        if (!worker.ocr) throw new HttpError(409,'Local OCR is unavailable. Paste a transcript or enter the product details.');
         return json(res,202,atomic(db,() => queueReview(db,id)));
+      }
+      if (method === 'POST' && action === 'vision') {
+        if (!worker.vision) throw new HttpError(409,'Local vision is unavailable. Use OCR or enter the product details.');
+        return json(res,202,atomic(db,() => queueReview(db,id,input)));
       }
       if (method === 'POST' && action === 'cancel') {
         const status = atomic(db,() => cancelReview(db,id));

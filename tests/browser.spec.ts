@@ -314,3 +314,26 @@ test('owner samples distinct recording frames and retains the original separatel
   await expect(frames).toHaveCount(2);
   await expect(page.getByRole('button',{ name:'Approve and add to purchases' })).toBeDisabled();
 });
+
+test('owner confirms one screenshot for local vision and receives a proposal for review',async ({ page }) => {
+  await signIn(page,'owner');
+  await navigate(page,'Shopping assistant');
+  await page.getByRole('button',{ name:'New review' }).click();
+  await page.getByLabel('Upload screenshots').setInputFiles([
+    'tests/fixtures/purchasing/speakers.png','tests/fixtures/purchasing/push-button.png',
+  ]);
+  await expect(page.getByRole('img',{ name:'push-button.png' })).toBeVisible();
+  await page.getByRole('button',{ name:/^1\. speakers\.png$/ }).click();
+  const read = page.getByRole('button',{ name:'Read selected screenshot with local vision' });
+  await read.click();
+  const dialog = page.getByRole('dialog',{ name:'Read screenshot with local vision' });
+  await expect(dialog).toContainText('speakers.png');
+  await dialog.getByRole('button',{ name:'Cancel',exact:true }).click();
+  await expect(page.getByText('Draft',{ exact:true })).toBeVisible();
+  await read.click();
+  await dialog.getByRole('button',{ name:'Send selected screenshot' }).click();
+  await expect(page.getByText('S$1.075 per item')).toBeVisible();
+  await expect(page.getByLabel('English translation')).toHaveValue('Mini speaker');
+  await expect(page.getByLabel('Selected variant',{ exact:true })).toHaveValue('4Ω 2W');
+  await expect(page.getByRole('button',{ name:'Open purchase' })).toHaveCount(0);
+});
