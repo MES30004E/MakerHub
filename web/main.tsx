@@ -9,6 +9,7 @@ import { api, ApiError, cash, collections, errorText, label, num, patch, post, s
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
+import { FilamentStock, PrintFilament } from './filament';
 import { Overview } from './overview';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
@@ -314,7 +315,8 @@ function RecordEditor({ kind,data,record,defaults,close,saved }: {
     Software:{ category:'Software development',status:'Planning',milestones:'Define scope\nBuild\nVerify' },
   };
   const config = fields(kind,data,record,defaults).filter(field =>
-    record?.status !== 'Received' || ['actualSgd','tracking','warranty','notes'].includes(field.key));
+    (record?.status !== 'Received' || ['actualSgd','tracking','warranty','notes'].includes(field.key)) &&
+    (!record?.filamentUsedGrams || !['spoolId','actualGrams'].includes(field.key)));
   if (record?.supplierOfferId && record.status !== 'Received') {
     const editable = new Set(['name','status','shippingSgd','actualSgd','tracking','warranty','notes']);
     config.splice(0,config.length,...config.filter(field => editable.has(field.key)));
@@ -330,7 +332,16 @@ function RecordEditor({ kind,data,record,defaults,close,saved }: {
           : await post<WorkRecord>(kind,values);
         await saved(row);
       }}
-      footer={kind === 'prints' ? values => <>{spool(values) && <p className="muted-text">Selected spool has {num(spool(values) ?? {},'available')} g available. Enter the filament price per kilogram for this job.</p>}<CostBreakdown values={values} /></> : undefined}
+      footer={kind === 'prints' ? (values,change,pending) => {
+        const selected = spool(values);
+        const rate = typeof selected?.spoolCostPerGram === 'number' ? selected.spoolCostPerGram * 1000 : null;
+        return <>
+          {selected && <p className="muted-text">Selected spool has {num(selected,'available')} g available.</p>}
+          {rate !== null && rate <= 10_000_000 && <button type="button" className="button" disabled={pending}
+            onClick={() => change('ratePerKg',rate)}>Use spool rate of {cash(rate)}/kg</button>}
+          <CostBreakdown values={values} />
+        </>;
+      } : undefined}
     />
   </Modal>;
 }
@@ -358,6 +369,8 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
       {kind === 'bom' && <div className="bom-meter">{[['Owned',num(row,'owned')],['Issued to project',num(row,'issued')],['Reserved elsewhere',num(row,'elsewhere')],['This reservation',num(row,'reserved')],['Shortage',num(row,'shortage')],['For purchase',num(row,'selected')],['Ordered',num(row,'ordered')],['Received',num(row,'received')],['Estimated',cash(num(row,'estimated'))],['Actual',typeof row.actual === 'number' ? cash(row.actual) : '—']].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</div>}
       {kind === 'bom' && uncovered > 0 && <button className="button primary" onClick={() => create('purchases',{ projectId:str(row,'projectId'),itemId:str(row,'itemId'),bomId:row.id,quantity:uncovered,name:title,status:'To order' })}><ShoppingBag size={16} /> Plan shortage purchase</button>}
       <FieldSummary kind={kind} row={row} data={data} />
+      {kind === 'inventory' && <FilamentStock spool={row} refresh={refresh} />}
+      {kind === 'prints' && <PrintFilament print={row} spool={data.inventory.find(item => item.id === row.spoolId)} refresh={refresh} />}
       {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
       {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · SGD {str(row,'quotedUnitSgd')} per stock unit before shipping</p>}
       {kind === 'purchases' && <>

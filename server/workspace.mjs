@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { atomic } from './db.mjs';
-import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid } from './domain.mjs';
+import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput } from './domain.mjs';
 
 export const collections = ['projects', 'tasks', 'inventory', 'bom', 'purchases', 'prints'];
 const now = () => new Date().toISOString();
@@ -34,11 +34,21 @@ function issuedStock(db, id) {
     .get(id).issued;
 }
 
+function isSpool(part) {
+  return Boolean(part.material) && part.unit === 'g';
+}
+
+function recordedFilament(db,id) {
+  return db.prepare('SELECT quantity,item_id FROM stock WHERE print_id=?').get(id);
+}
+
 function projectRecord(db, kind, row) {
   const record = { ...JSON.parse(row.data), id: row.id, updatedAt: row.updated_at };
   if (kind === 'inventory') {
     const reserved = reservedStock(db, row.id);
-    return { ...record, quantity: row.quantity, reserved, available: row.quantity - reserved };
+    const spoolCostPerGram = record.spoolNominalGrams && typeof record.spoolPurchaseSgd === 'number' ?
+      record.spoolPurchaseSgd / record.spoolNominalGrams : null;
+    return { ...record, quantity: row.quantity, reserved, available: row.quantity - reserved,spoolCostPerGram };
   }
   if (kind === 'bom') {
     const stock = rowFor(db, 'inventory', row.item_id);
@@ -67,7 +77,8 @@ function projectRecord(db, kind, row) {
     return { ...record, purchaseReviewId:review?.id ?? null, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
       ...(terms && { supplierOfferId:terms.offerId, packSize:terms.packSize,packs:terms.packs,quotedUnitSgd:terms.unitSgd }) };
   }
-  if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record) };
+  if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record),
+    filamentUsedGrams:recordedFilament(db,row.id)?.quantity ?? null };
   return record;
 }
 
@@ -123,7 +134,16 @@ function checkLinks(db, kind, id, data, prior) {
   }
   if (data.spoolId) {
     const spool = JSON.parse(rowFor(db, 'inventory', data.spoolId).data);
-    if (!spool.material || spool.unit !== 'g') throw new HttpError(400, 'A spool must have filament material and use grams.');
+    if (!isSpool(spool)) throw new HttpError(400, 'A spool must have filament material and use grams.');
+  }
+  if (kind === 'inventory' && !isSpool(data) && [data.spoolTareGrams,data.spoolNominalGrams,data.spoolPurchaseSgd].some(value => value !== null)) {
+    throw new HttpError(400,'Add spool weights and pricing to a filament part tracked in grams.');
+  }
+  if (kind === 'prints' && prior) {
+    const usage = recordedFilament(db,id);
+    if (usage && (usage.item_id !== data.spoolId || usage.quantity !== data.actualGrams)) {
+      throw new HttpError(409,'The spool and actual grams are fixed after stock usage is recorded.');
+    }
   }
   if (data.reprintOf) {
     if (data.reprintOf === id) throw new HttpError(400, 'Select a different original print.');
@@ -189,12 +209,12 @@ export function saveRecord(db, kind, input, id = randomUUID(), editing = false, 
 function recordStock(db, { itemId, bomId = null, purchaseId = null, kind, quantity, note = '' }) {
   const id = randomUUID();
   const createdAt = now();
-  db.prepare('INSERT INTO stock VALUES (?,?,?,?,?,?,?,?)').run(id, itemId, bomId, purchaseId, kind, quantity, note, createdAt);
+  db.prepare('INSERT INTO stock (id,item_id,bom_id,purchase_id,kind,quantity,note,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id, itemId, bomId, purchaseId, kind, quantity, note, createdAt);
   return { id, itemId, bomId, purchaseId, kind, quantity, note, createdAt };
 }
 
 export function stockHistory(db) {
-  return db.prepare('SELECT id,item_id AS itemId,bom_id AS bomId,purchase_id AS purchaseId,kind,quantity,note,created_at AS createdAt FROM stock ORDER BY created_at DESC,id').all();
+  return db.prepare('SELECT id,item_id AS itemId,bom_id AS bomId,purchase_id AS purchaseId,print_id AS printId,kind,quantity,note,created_at AS createdAt FROM stock ORDER BY created_at DESC,id').all();
 }
 
 export function changeStock(db, input) {
@@ -234,6 +254,41 @@ export function changeStock(db, input) {
   if (line) db.prepare('UPDATE bom SET reserved=?,updated_at=? WHERE id=?').run(reservation, nextVersion(line.updated_at), line.id);
   db.prepare('UPDATE inventory SET quantity=?,updated_at=? WHERE id=?').run(destination, nextVersion(part.updated_at), itemId);
   return recordStock(db, data);
+}
+
+export function weighSpool(db,id,input) {
+  const { grossGrams,updatedAt } = validate(weighInput,input);
+  const spool = rowFor(db,'inventory',id);
+  const part = JSON.parse(spool.data);
+  if (spool.updated_at !== updatedAt) throw new HttpError(409,'The spool balance changed. Reopen it before weighing.');
+  if (!isSpool(part) || typeof part.spoolTareGrams !== 'number') throw new HttpError(409,'Set the empty spool weight before weighing.');
+  if (grossGrams < part.spoolTareGrams) throw new HttpError(400,'The measured weight is below the empty spool weight.');
+  const netGrams = grossGrams - part.spoolTareGrams;
+  const difference = netGrams - spool.quantity;
+  if (difference) changeStock(db,{
+    itemId:id,kind:'adjust',quantity:difference,
+    note:`Scale reading ${grossGrams} g − ${part.spoolTareGrams} g tare = ${netGrams} g filament`,
+  });
+  return recordById(db,'inventory',id);
+}
+
+export function usePrintFilament(db,id,input) {
+  const { grams,updatedAt } = validate(printFilamentInput,input);
+  const print = rowFor(db,'prints',id);
+  const { name,spoolId,status } = JSON.parse(print.data);
+  const usage = recordedFilament(db,id);
+  if (usage) {
+    if (usage.quantity !== grams) throw new HttpError(409,'Stock usage is already recorded for this print.');
+    return projectRecord(db,'prints',print);
+  }
+  if (updatedAt !== print.updated_at) throw new HttpError(409,'The print job changed. Reopen it before recording usage.');
+  if (!spoolId || !['Completed','Failed'].includes(status)) throw new HttpError(409,'Assign a spool to a completed or failed print first.');
+  const spool = JSON.parse(rowFor(db,'inventory',spoolId).data);
+  if (!isSpool(spool)) throw new HttpError(409,'The selected part is no longer a filament spool.');
+  const movement = changeStock(db,{ itemId:spoolId,kind:'consume',quantity:grams,note:'Print filament used · '+name });
+  const saved = saveRecord(db,'prints',{ actualGrams:grams },id,true);
+  db.prepare('UPDATE stock SET print_id=? WHERE id=?').run(id,movement.id);
+  return { ...saved,filamentUsedGrams:grams };
 }
 
 export function receive(db, id) {

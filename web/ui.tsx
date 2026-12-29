@@ -53,14 +53,14 @@ export function FieldControl({ field, values, change, disabled }: { field: Field
       : field.kind === 'textarea'
         ? <textarea {...props} value={String(value ?? '')} maxLength={6000} rows={3} onChange={event => change(field.key,event.target.value)} />
         : <input {...props} value={String(value ?? '')} type={field.kind ?? 'text'} min={field.min} max={field.max} step={field.step}
-          maxLength={field.kind === 'url' ? 2048 : 240} onChange={event => change(field.key, field.kind === 'number' ? event.target.value === '' ? undefined : event.target.valueAsNumber : event.target.value)} />}
+          maxLength={field.kind === 'url' ? 2048 : 240} onChange={event => change(field.key, field.kind === 'number' ? event.target.value === '' ? (field.nullable ? null : undefined) : event.target.valueAsNumber : event.target.value)} />}
     {field.help && <small id={id + '-help'}>{field.help}</small>}
   </div>;
 }
 
 export function Form({ fields, initial, save, submit = 'Save', close, children, footer }: {
   fields: Field[]; initial?: Values; save: (values: Values) => Promise<void>; submit?: string; close?: () => void;
-  children?: (pending: boolean) => ReactNode; footer?: (values: Values) => ReactNode;
+  children?: (pending: boolean) => ReactNode; footer?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode;
 }) {
   const [values, setValues] = useState(() => startingValues(fields,undefined,initial));
   const [pending, setPending] = useState(false);
@@ -83,7 +83,7 @@ export function Form({ fields, initial, save, submit = 'Save', close, children, 
     <div className="form-grid">{fields.filter(field => !field.advanced).map(control)}</div>
     {advanced.length > 0 && <details className="form-more"><summary>More details <ChevronDown size={15} /></summary><div className="form-grid">{advanced.map(control)}</div></details>}
     {children?.(pending)}
-    {footer?.(values)}
+    {footer?.(values,change,pending)}
     <div className="form-actions">{close && <button type="button" className="button" onClick={close} disabled={pending}>Cancel</button>}<button className="button primary" disabled={pending}>{pending ? 'Saving…' : submit}</button></div>
   </form>;
 }

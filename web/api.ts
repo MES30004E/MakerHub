@@ -23,7 +23,7 @@ export type Workspace = Record<Collection, WorkRecord[]> & { requests: WorkRecor
 export type Message = { id: string; role: string; message: string; createdAt: string };
 export type RequestDetail = { messages: Message[]; record: WorkRecord };
 export type Attachment = { id: string; target: string; targetId: string; name: string; hash: string; size: number; version: number; deletedAt: string | null; createdAt: string };
-export type StockLine = { id: string; itemId: string; bomId: string | null; kind: string; quantity: number; note: string; createdAt: string };
+export type StockLine = { id: string; itemId: string; bomId: string | null; printId: string | null; kind: string; quantity: number; note: string; createdAt: string };
 
 export class ApiError extends Error {
   status: number;

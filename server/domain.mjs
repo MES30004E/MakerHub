@@ -60,6 +60,8 @@ export const schemas = {
     condition: small, supplier: small, supplierUrl: webUrl, datasheet: webUrl,
     unitCost: money.default(0), minimum: amount.default(0), notes: note, initial: amount.default(0),
     material: z.union([z.enum(materials), z.literal('')]).default(''), colour: small, barcode: small,
+    manufacturer:small,spoolTareGrams:amount.nullable().default(null),
+    spoolNominalGrams:count.nullable().default(null),spoolPurchaseSgd:money.nullable().default(null),
   }),
   bom: z.object({ projectId: uuid, itemId: uuid, required: count, usage: status(['Consumable','Reusable']), alternativeId: optionalId, notes: note }),
   purchases: z.object({
@@ -88,6 +90,8 @@ export const schemas = {
   }),
   settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD') }),
 };
+export const weighInput = z.strictObject({ grossGrams:z.int().min(0).max(2_000_000),updatedAt:z.iso.datetime() });
+export const printFilamentInput = z.strictObject({ grams:count,updatedAt:z.iso.datetime() });
 export const referenceId = (value) => validate(uuid, value);
 export const textMessage = z.string().trim().min(1, 'Enter a message.').max(4000);
 export const reviewSchema = z.object({

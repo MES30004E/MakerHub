@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut } from './auth.mjs';
-import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
+import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
@@ -315,6 +315,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (method === 'GET' && !key) return json(res, 200, listRecords(db, kind));
       if (method === 'POST' && !key) return json(res, 201, atomic(db, () => saveRecord(db, kind, input)));
       if (kind === 'purchases' && method === 'POST' && action === 'receive') return json(res, 200, atomic(db, () => receive(db, referenceId(key))));
+      if (kind === 'inventory' && method === 'POST' && action === 'weigh') return json(res,200,atomic(db,() => weighSpool(db,referenceId(key),input)));
+      if (kind === 'prints' && method === 'POST' && action === 'filament') return json(res,200,atomic(db,() => usePrintFilament(db,referenceId(key),input)));
       if (method === 'PATCH' && key && !action) return json(res, 200, updateRecord(db, kind, referenceId(key), input));
       if (kind === 'tasks' && method === 'GET' && key === 'export' && !action) {
         const tasks = listRecords(db, 'tasks').map(({ id, projectId, title, status, priority, deadline, scheduled, minutes, updatedAt }) =>

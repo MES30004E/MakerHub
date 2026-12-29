@@ -477,3 +477,43 @@ test('foreign-currency offers require a supplied rate for planning and reject wr
   assert.equal(result.value.estimatedSgd,'2.3125');
   assert.equal(result.value.unitSgd,'0.115625');
 });
+
+test('filament weigh-in and completed print usage preserve reservations and post exactly once', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const friend = await app.signIn('friend');
+  const project = await app.add(owner,'projects',{ name:'Filament work' });
+  const spool = await app.add(owner,'inventory',{
+    name:'Black PETG spool',unit:'g',material:'PETG',colour:'Black',initial:500,
+    manufacturer:'Synthetic filament',spoolNominalGrams:1000,spoolTareGrams:220,spoolPurchaseSgd:28.50,
+  });
+  assert.equal(spool.spoolCostPerGram,0.0285);
+  const line = await app.add(owner,'bom',{ projectId:project.id,itemId:spool.id,required:500 });
+  await app.add(owner,'stock',{ kind:'reserve',itemId:spool.id,bomId:line.id,quantity:100 });
+  const getSpool = async () => (await app.api('inventory',{ cookie:owner })).value.find(item => item.id === spool.id);
+  const weigh = 'inventory/'+spool.id+'/weigh';
+  assert.equal((await app.write(owner,weigh,{ grossGrams:650,updatedAt:spool.updatedAt })).status,409);
+  const latest = await getSpool();
+  assert.equal((await app.write(friend,weigh,{ grossGrams:650,updatedAt:latest.updatedAt })).status,403);
+  assert.equal((await app.write(owner,weigh,{ grossGrams:300,updatedAt:latest.updatedAt })).status,409);
+  assert.equal((await app.write(owner,weigh,{ grossGrams:200,updatedAt:latest.updatedAt })).status,400);
+  const weighed = await app.write(owner,weigh,{ grossGrams:650,updatedAt:latest.updatedAt });
+  assert.equal(weighed.status,200);
+  assert.equal(weighed.value.quantity,430);
+  assert.equal(weighed.value.available,330);
+  const job = await app.add(owner,'prints',{ name:'Bracket print',material:'PETG',spoolId:spool.id,status:'Completed' });
+  const use = 'prints/'+job.id+'/filament';
+  assert.equal((await app.write(owner,use,{ grams:331,updatedAt:job.updatedAt })).status,409);
+  const posted = await Promise.all([1,2].map(() => app.write(owner,use,{ grams:80,updatedAt:job.updatedAt })));
+  assert.deepEqual(posted.map(result => result.status),[200,200]);
+  assert.equal(posted[0].value.actualGrams,80);
+  assert.equal(posted[0].value.filamentUsedGrams,80);
+  assert.equal((await app.write(owner,use,{ grams:81,updatedAt:posted[0].value.updatedAt })).status,409);
+  assert.equal((await app.write(owner,'prints/'+job.id,{ spoolId:null,updatedAt:posted[0].value.updatedAt },'PATCH')).status,409);
+  await app.restart();
+  assert.equal((await getSpool()).quantity,350);
+  assert.equal((await getSpool()).reserved,100);
+  const history = (await app.api('stock',{ cookie:owner })).value;
+  assert.deepEqual(history.filter(row => row.printId === job.id).map(row => row.quantity),[80]);
+  assert.equal((await app.api('prints',{ cookie:owner })).value[0].filamentUsedGrams,80);
+});

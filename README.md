@@ -58,6 +58,12 @@ Open Shopping assistant in an owner workspace. Create a review, add PNG or JPEG 
 
 [Set up the local providers and run the benchmark](docs/SHOPPING_ASSISTANT.md)
 
+## Track filament and print usage
+
+Create a stock part with unit `g` and set its filament material in More details. Add the manufacturer, empty spool weight, new filament weight and purchase price if known. The part details show remaining grams and the calculated unit cost. Record a scale reading to reconcile the balance after subtracting the empty spool.
+
+Assign the spool when creating a print job. The editor can copy its purchase rate into the job estimate. For a completed or failed job, use **Record filament use** to enter measured total grams across all copies. Confirm **Deduct from spool** to record one stock movement; it appears in the spool's History tab.
+
 ## Backup and restore
 
 ```sh

@@ -49,6 +49,10 @@ export function fields(kind: Collection, workspace: Workspace, current?: WorkRec
     ...(current ? [] : [input('unit','Unit',{ initial:'pcs', required: true, help:'Use g for individually tracked filament spools.' }), count('initial','Opening quantity')]),
     count('minimum','Minimum stock'), decimal('unitCost','Cost per unit (SGD)'), notes('specifications','Specifications'),
     select('material','Filament material',['',...materials],'',{ advanced: true }), detail('colour','Colour'),
+    detail('manufacturer','Manufacturer'),
+    count('spoolNominalGrams','New filament weight (g)',0,{ initial:undefined,min:1,max:1_000_000,nullable:true,advanced:true }),
+    count('spoolTareGrams','Empty spool weight (g)',0,{ initial:undefined,max:1_000_000,nullable:true,advanced:true }),
+    decimal('spoolPurchaseSgd','Spool purchase price (SGD)',{ initial:undefined,nullable:true,advanced:true }),
     detail('supplier','Supplier'), detail('condition','Condition'), url('supplierUrl','Purchase link',true), url('datasheet','Datasheet URL',true),
     detail('barcode','Barcode or part identifier'), notes('notes','Notes and compatibility',true),
   ];
