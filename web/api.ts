@@ -1,0 +1,59 @@
+export type Scalar = string | number | boolean | null;
+export type Values = Record<string, Scalar | undefined>;
+export type Costs = { filament: number; electricity: number; waste: number; consumables: number; handling: number; total: number; source: string };
+export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined };
+export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
+export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings';
+export type Actor = { username: string; role: 'owner' | 'friend' };
+export type Session = { actor: Actor | null; demo: boolean };
+export type Settings = { brand: string; dashboard: string[]; currency: 'SGD' };
+export type Workspace = Record<Collection, WorkRecord[]> & { requests: WorkRecord[]; settings: Settings };
+export type Message = { id: string; role: string; message: string; createdAt: string };
+export type RequestDetail = { messages: Message[]; record: WorkRecord };
+export type Attachment = { id: string; target: string; targetId: string; name: string; hash: string; size: number; version: number; deletedAt: string | null; createdAt: string };
+export type StockLine = { id: string; itemId: string; bomId: string | null; kind: string; quantity: number; note: string; createdAt: string };
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function api<T>(path: string, input: { method?: string; data?: unknown; file?: File; signal?: AbortSignal } = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch('/api/' + path, {
+      method: input.method ?? 'GET', signal: input.signal, cache: 'no-store',
+      headers: input.file ? { 'Content-Type': 'application/octet-stream' } : input.data !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: input.file ?? (input.data === undefined ? undefined : JSON.stringify(input.data)),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'MakerHub could not be reached. Check the local server and try again.');
+  }
+  const content = await response.json().catch(() => null);
+  if (response.status === 401 && path !== 'session') window.dispatchEvent(new Event('makerhub-auth-expired'));
+  if (!response.ok || content === null) {
+    throw new ApiError(response.status, content?.error || 'MakerHub returned an unexpected response.');
+  }
+  return content as T;
+}
+
+export function post<T>(path: string, data: unknown = {}) {
+  return api<T>(path, { method: 'POST', data });
+}
+
+export function patch<T>(path: string, data: unknown) {
+  return api<T>(path, { method: 'PATCH', data });
+}
+
+export const collections: Collection[] = ['projects','tasks','inventory','bom','purchases','prints'];
+export const str = (row: WorkRecord | Values, key: string) => typeof row[key] === 'string' ? row[key] : '';
+export const num = (row: WorkRecord | Values, key: string) => typeof row[key] === 'number' ? row[key] : 0;
+export const label = (row: WorkRecord | Values) => str(row, 'name') || str(row, 'title');
+export const dateLabel = (value: string) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value.length === 10 ? value + 'T00:00:00' : value)) : '—';
+export const cash = (value: number, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, currencyDisplay: currency === 'SGD' ? 'narrowSymbol' : 'code' }).format(value).replace(/^\$/, 'S$');
+export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
+export const uploadPath = (target: string, id: string, file: File) => 'files?' + new URLSearchParams({ target, id, name: file.name });

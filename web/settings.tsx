@@ -1,0 +1,119 @@
+import { useRef, useState } from 'react';
+import { Download, FileCheck2, FileSpreadsheet } from 'lucide-react';
+import { errorText, patch, post, type Collection, type Settings, type Workspace } from './api';
+import { fields, labels } from './fields';
+import { Feedback, FileInput, Modal } from './ui';
+
+const csvKinds: Collection[] = ['projects','inventory','purchases','bom','prints'];
+type Preview = { headers: string[]; rows: { index: number; data: Record<string,unknown>; error: string | null }[] };
+const previewFields: Record<string,string[]> = {
+  projects:['name','category','status','description','priority','startDate','targetDate','budget','referenceUrl','goals','requirements','milestones','research','testing','progress','relatedId'],
+  inventory:['name','model','initial','minimum','unit','location','category','condition','supplier','supplierUrl','unitCost','datasheet','specifications','notes','material','colour','barcode'],
+  bom:['projectId','itemId','required','usage','alternativeId','notes'],
+};
+
+export function CsvImport({ kind, data, close, refresh }: { kind: Collection; data: Workspace; close: () => void; refresh: () => Promise<void> }) {
+  const [csv, setCsv] = useState('');
+  const [mapping, setMapping] = useState<Record<string,string>>({});
+  const [preview, setPreview] = useState<Preview>();
+  const [needsPreview, setNeedsPreview] = useState(true);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [result, setResult] = useState<{ id: string; count: number }>();
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const upload = useRef(0);
+  const config = fields(kind,data);
+  const keys = previewFields[kind] || config.map(field => field.key);
+
+  async function read(file: File | null) {
+    const version = ++upload.current;
+    if (!file) return;
+    if (file.size > 450_000) { setError('Choose a CSV smaller than 450 KB.'); return; }
+    try {
+      const raw = await file.text();
+      if (version !== upload.current) return;
+      setCsv(raw);setPreview(undefined);setNeedsPreview(true);setMapping({});setError('');
+    } catch (err) {
+      if (version === upload.current) setError(errorText(err));
+    }
+  }
+
+  async function perform(action: 'preview' | 'import' | 'undo') {
+    setBusy(true);setError('');setNotice('');
+    try {
+      if (action === 'preview') {
+        const received = await post<Preview>('csv/preview',{ kind,csv,mapping });
+        setPreview(received);setSelected(received.rows.filter(row => !row.error).map(row => row.index));setNeedsPreview(false);
+      }
+      if (action === 'import') {
+        const imported = await post<{ id: string; count: number }>('csv/import',{ kind,csv,mapping,selected });
+        setResult(imported);setNotice(imported.count + ' records imported.');await refresh();
+      }
+      if (action === 'undo' && result) {
+        const undone = await post<{ count: number }>('csv/undo',{ id:result.id });
+        setResult(undefined);setNotice(undone.count + ' records removed.');setNeedsPreview(true);await refresh();
+      }
+    } catch (err) { setError(errorText(err)); }
+    finally { setBusy(false); }
+  }
+
+  return <Modal title={'Import ' + labels[kind].toLowerCase()} onClose={close} wide><div className="editor csv-editor">
+    <p className="muted-text">Export a sheet as CSV with headers. Review up to 500 rows before importing.</p>
+    <Feedback error={error}>{notice}</Feedback>
+    <FileInput label="Choose CSV" onChange={file => void read(file)} accept=".csv,text/csv" disabled={busy || Boolean(result)} />
+    <label className="field">CSV contents<textarea rows={6} value={csv} maxLength={450000} onChange={event => { ++upload.current;setCsv(event.target.value);setNeedsPreview(true);setPreview(undefined); }} disabled={busy || Boolean(result)} /></label>
+    {preview && <details className="form-more" open={needsPreview || !preview.rows.some(row => !row.error)}><summary>Map columns</summary><div className="form-grid">
+      {keys.map(key => <label className="field" key={key}>{config.find(field => field.key === key)?.label ?? key}
+        <select value={mapping[key] ?? (preview.headers.includes(key) ? key : '')} onChange={event => { setMapping(old => ({ ...old,[key]:event.target.value }));setNeedsPreview(true); }} disabled={busy || Boolean(result)}>
+          <option value="">Unmapped</option>{preview.headers.map(header => <option key={header}>{header}</option>)}
+        </select>
+      </label>)}
+    </div></details>}
+    {preview && !needsPreview && <section className="csv-preview"><h3>Preview</h3>
+      <p>{preview.rows.length} rows · {selected.length} selected · {preview.rows.filter(row => row.error).length} flagged</p>
+      <ul>{preview.rows.map(row => <li key={row.index}><label><input type="checkbox" disabled={Boolean(row.error) || busy || Boolean(result)} checked={selected.includes(row.index)} onChange={event => setSelected(old => event.target.checked ? [...old,row.index] : old.filter(index => index !== row.index))} />
+        <span><strong>Row {row.index + 1}</strong>{row.error ? <span className="row-error">{row.error}</span> : <small>{Object.values(row.data).filter(value => value !== '' && value !== null).slice(0,5).join(' · ')}</small>}</span>
+      </label></li>)}</ul></section>}
+    <div className="form-actions">
+      {result ? <button className="button" disabled={busy} onClick={() => void perform('undo')}>Undo import</button> : <>
+        <button className="button" disabled={busy || !csv.trim()} onClick={() => void perform('preview')}><FileSpreadsheet size={16} /> Preview rows</button>
+        <button className="button primary" disabled={busy || needsPreview || !selected.length} onClick={() => void perform('import')}><FileCheck2 size={16} /> Import selected</button>
+      </>}
+    </div>
+  </div></Modal>;
+}
+
+const options = [
+  ['projects','Active projects'],['tasks','Tasks'],['prints','Print queue'],['inventory','Inventory'],
+  ['requests','Requests'],['purchases','Purchases'],['spend','Budget and spend'],['activity','Activity'],
+];
+
+export function SettingsPage({ settings, saved, demo }: { settings: Settings; saved: () => Promise<void>; demo: boolean }) {
+  const [brand,setBrand] = useState(settings.brand);
+  const [sections,setSections] = useState(settings.dashboard);
+  const [error,setError] = useState('');
+  const [notice,setNotice] = useState('');
+  const [busy,setBusy] = useState(false);
+  return <>
+    <div className="page-heading"><div><h1>Settings</h1><p>Configure the workspace and export your records.</p></div></div>
+    <div className="settings-grid">
+      <form className="panel inset" onSubmit={async event => {
+        event.preventDefault();setBusy(true);setError('');setNotice('');
+        try { await patch('settings',{ brand,dashboard:sections });await saved();setNotice('Workspace settings saved.'); }
+        catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+      }}>
+        <h2>Workspace</h2><Feedback error={error}>{notice}</Feedback>
+        <label className="field">Workspace name<input value={brand} onChange={event => setBrand(event.target.value)} required maxLength={160} /></label>
+        <fieldset><legend>Dashboard sections</legend>{options.map(([key,name]) => <label key={key} className="check-field"><input type="checkbox" checked={sections.includes(key)} onChange={event => setSections(old => event.target.checked ? [...old,key] : old.filter(section => section !== key))} />{name}</label>)}</fieldset>
+        <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+      </form>
+      <section className="panel inset"><h2>Exports and storage</h2><p>Download CSV records or export scheduled tasks for future Notionary integration.</p>
+        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={'/api/csv/' + kind} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href="/api/tasks/export" className="text-action"><Download size={16} /> Tasks JSON</a></div>
+        <hr /><h3>Local backup</h3><p>Use the project’s backup command to copy the database and attachments together.</p><code>npm run admin -- backup ./makerhub-backup</code>
+        <p className="muted-text">{demo ? 'This isolated demo uses synthetic data.' : 'MakerHub is using its local database. Printer and server monitoring are unavailable.'}</p>
+      </section>
+    </div>
+  </>;
+}

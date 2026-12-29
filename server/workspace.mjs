@@ -1,0 +1,354 @@
+import { randomUUID } from 'node:crypto';
+import { atomic } from './db.mjs';
+import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid } from './domain.mjs';
+
+export const collections = ['projects', 'tasks', 'inventory', 'bom', 'purchases', 'prints'];
+const now = () => new Date().toISOString();
+const nextVersion = (previous) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+const json = JSON.stringify;
+const writable = (kind) => {
+  if (!collections.includes(kind)) throw new HttpError(404, 'Collection not found.');
+  return kind;
+};
+
+export function rowFor(db, kind, id) {
+  const table = writable(kind);
+  const row = db.prepare('SELECT * FROM ' + table + ' WHERE id=?').get(id);
+  if (!row) throw new HttpError(404, 'Record not found.');
+  return row;
+}
+
+const columns = {
+  projects: {}, inventory: {}, tasks: { projectId: 'project_id' },
+  bom: { projectId: 'project_id', itemId: 'item_id', required: 'required' },
+  purchases: { projectId: 'project_id', itemId: 'item_id', bomId: 'bom_id' },
+  prints: { projectId: 'project_id' },
+};
+
+function reservedStock(db, id) {
+  return db.prepare('SELECT coalesce(sum(reserved),0) AS reserved FROM bom WHERE item_id=?').get(id).reserved;
+}
+
+function issuedStock(db, id) {
+  return db.prepare("SELECT coalesce(sum(CASE WHEN kind='consume' THEN quantity WHEN kind='return' THEN -quantity ELSE 0 END),0) AS issued FROM stock WHERE bom_id=?")
+    .get(id).issued;
+}
+
+function projectRecord(db, kind, row) {
+  const record = { ...JSON.parse(row.data), id: row.id, updatedAt: row.updated_at };
+  if (kind === 'inventory') {
+    const reserved = reservedStock(db, row.id);
+    return { ...record, quantity: row.quantity, reserved, available: row.quantity - reserved };
+  }
+  if (kind === 'bom') {
+    const stock = rowFor(db, 'inventory', row.item_id);
+    const elsewhere = reservedStock(db, row.item_id) - row.reserved;
+    const issued = issuedStock(db, row.id);
+    const remaining = Math.max(0, row.required - issued);
+    const purchases = db.prepare('SELECT data, received_at FROM purchases WHERE bom_id=?').all(row.id);
+    const totals = { selected: 0, ordered: 0, received: 0, actual: null };
+    for (const purchase of purchases) {
+      const data = JSON.parse(purchase.data);
+      if (data.status === 'Cancelled') continue;
+      if (purchase.received_at) {
+        totals.received += data.quantity;
+        if (data.actualSgd !== undefined) totals.actual = (totals.actual ?? 0) + data.actualSgd;
+      } else if (['Ordered','Shipped'].includes(data.status)) totals.ordered += data.quantity;
+      else totals.selected += data.quantity;
+    }
+    return { ...record, reserved: row.reserved, owned: stock.quantity, elsewhere, issued, remaining,
+      shortage: Math.max(0, remaining - (stock.quantity - elsewhere)),
+      estimated: Math.round(record.required * JSON.parse(stock.data).unitCost * 100) / 100, ...totals };
+  }
+  if (kind === 'purchases') return { ...record, receivedAt: row.received_at, status: row.received_at ? 'Received' : record.status };
+  if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record) };
+  return record;
+}
+
+export function listRecords(db, kind) {
+  const rows = db.prepare('SELECT * FROM ' + writable(kind) + ' ORDER BY updated_at DESC,id').all();
+  return rows.map(row => projectRecord(db, kind, row));
+}
+
+function checkLinks(db, kind, id, data, prior) {
+  if (data.projectId) rowFor(db, 'projects', data.projectId);
+  if (data.coverFileId && data.coverFileId !== JSON.parse(prior?.data ?? '{}').coverFileId) {
+    const cover = db.prepare("SELECT name FROM files WHERE id=? AND target='projects' AND target_id=? AND deleted_at IS NULL").get(data.coverFileId,id);
+    if (!cover || !/\.(png|jpe?g|webp)$/i.test(cover.name)) throw new HttpError(400, 'Choose a raster image linked to this project.');
+  }
+  if (data.relatedId) {
+    if (data.relatedId === id) throw new HttpError(400, 'Select a different related project.');
+    rowFor(db, 'projects', data.relatedId);
+  }
+  if (data.parentId) {
+    const parent = rowFor(db, 'tasks', data.parentId);
+    if (parent.project_id !== data.projectId || parent.id === id || JSON.parse(parent.data).parentId) {
+      throw new HttpError(400, 'Select a top-level task in the same project.');
+    }
+    if (prior && db.prepare("SELECT 1 FROM tasks WHERE json_extract(data,'$.parentId')=?").get(id)) {
+      throw new HttpError(409, 'This task already has subtasks.');
+    }
+  }
+  if (prior && kind === 'tasks' && prior.project_id !== data.projectId &&
+      db.prepare("SELECT 1 FROM tasks WHERE json_extract(data,'$.parentId')=?").get(id)) {
+    throw new HttpError(409, 'Move the subtasks before changing this task’s project.');
+  }
+  if (data.itemId) rowFor(db, 'inventory', data.itemId);
+  if (data.alternativeId) {
+    if (data.alternativeId === data.itemId) throw new HttpError(400, 'Select a different alternative part.');
+    rowFor(db, 'inventory', data.alternativeId);
+  }
+  if (data.spoolId) {
+    const spool = JSON.parse(rowFor(db, 'inventory', data.spoolId).data);
+    if (!spool.material || spool.unit !== 'g') throw new HttpError(400, 'A spool must have filament material and use grams.');
+  }
+  if (data.reprintOf) {
+    if (data.reprintOf === id) throw new HttpError(400, 'Select a different original print.');
+    rowFor(db, 'prints', data.reprintOf);
+  }
+  if (data.bomId) {
+    const line = rowFor(db, 'bom', data.bomId);
+    if (line.project_id !== data.projectId || line.item_id !== data.itemId) throw new HttpError(400, 'The purchase must use the BOM line’s project and part.');
+  }
+  if (kind === 'bom' && prior && (prior.project_id !== data.projectId || prior.item_id !== data.itemId || prior.reserved + issuedStock(db, prior.id) > data.required)) {
+    throw new HttpError(409, 'Keep the linked project and part. Release reserved stock before reducing the requirement below its issued and reserved quantities.');
+  }
+  if (kind === 'inventory' && prior && data.unit !== JSON.parse(prior.data).unit) {
+    throw new HttpError(409, 'Create a separate part to track stock in a different unit.');
+  }
+  if (kind === 'purchases' && prior?.received_at) {
+    const previous = JSON.parse(prior.data);
+    if (['projectId','itemId','bomId','quantity','status'].some(key => previous[key] !== data[key])) {
+      throw new HttpError(409, 'A received order’s stock links, quantity and order status are fixed.');
+    }
+  }
+}
+
+export function saveRecord(db, kind, input, id = randomUUID(), editing = false, requestId = null) {
+  writable(kind);
+  const prior = editing ? rowFor(db, kind, id) : null;
+  const data = validate(schemas[kind], { ...JSON.parse(prior?.data ?? '{}'), ...input });
+  checkLinks(db, kind, id, data, prior);
+  if (kind === 'bom' && !editing && db.prepare('SELECT 1 FROM bom WHERE project_id=? AND item_id=?').get(data.projectId, data.itemId)) {
+    throw new HttpError(409, 'This part is already on the project BOM.');
+  }
+
+  const values = Object.entries(columns[kind]).map(([key, column]) => [column, data[key]]);
+  if (kind === 'inventory') {
+    if (!editing) values.push(['quantity', data.initial]);
+    delete data.initial;
+  }
+  if (kind === 'prints' && !editing) values.push(['request_id', requestId]);
+  values.push(['data', json(data)], ['updated_at', prior ? nextVersion(prior.updated_at) : now()]);
+  if (editing) {
+    db.prepare('UPDATE ' + kind + ' SET ' + values.map(([column]) => column + '=?').join(',') + ' WHERE id=?')
+      .run(...values.map(([, value]) => value), id);
+  } else {
+    values.push(['id', id]);
+    db.prepare('INSERT INTO ' + kind + '(' + values.map(([column]) => column).join(',') + ') VALUES (' + values.map(() => '?').join(',') + ')')
+      .run(...values.map(([, value]) => value));
+    if (kind === 'inventory' && input.initial > 0) {
+      recordStock(db, { itemId: id, kind: 'opening', quantity: input.initial, note: 'Opening stock' });
+    }
+  }
+  if (kind === 'prints' && (requestId || (prior?.request_id && JSON.parse(prior.data).status !== data.status))) {
+    updateRequestFromPrint(db, requestId ?? prior.request_id, data.status);
+  }
+  return projectRecord(db, kind, rowFor(db, kind, id));
+}
+
+function recordStock(db, { itemId, bomId = null, purchaseId = null, kind, quantity, note = '' }) {
+  const id = randomUUID();
+  const createdAt = now();
+  db.prepare('INSERT INTO stock VALUES (?,?,?,?,?,?,?,?)').run(id, itemId, bomId, purchaseId, kind, quantity, note, createdAt);
+  return { id, itemId, bomId, purchaseId, kind, quantity, note, createdAt };
+}
+
+export function stockHistory(db) {
+  return db.prepare('SELECT id,item_id AS itemId,bom_id AS bomId,purchase_id AS purchaseId,kind,quantity,note,created_at AS createdAt FROM stock ORDER BY created_at DESC,id').all();
+}
+
+export function changeStock(db, input) {
+  const data = validate(schemas.stock, input);
+  const { itemId, bomId, kind, quantity } = data;
+  if (quantity === 0 || (kind !== 'adjust' && quantity < 0)) throw new HttpError(400, 'Enter a valid non-zero quantity.');
+  const part = rowFor(db, 'inventory', itemId);
+  const line = bomId ? rowFor(db, 'bom', bomId) : null;
+  const issued = line ? issuedStock(db,line.id) : 0;
+  if (line && line.item_id !== itemId) throw new HttpError(400, 'The line belongs to a different part.');
+  if (['reserve','release'].includes(kind) && !line) throw new HttpError(400, 'Select a BOM line.');
+  const reserved = reservedStock(db, itemId);
+  const free = part.quantity - reserved;
+  let stockChange = 0;
+  let reservation = line?.reserved ?? 0;
+
+  if (kind === 'reserve') {
+    if (quantity > free || reservation + quantity > line.required - issued) throw new HttpError(409, 'Insufficient unreserved stock or BOM capacity.');
+    reservation += quantity;
+  }
+  if (kind === 'release') {
+    if (quantity > reservation) throw new HttpError(409, 'This line has fewer units reserved.');
+    reservation -= quantity;
+  }
+  if (kind === 'consume') {
+    if (line && quantity > line.required - issued) throw new HttpError(409, 'This issue exceeds the remaining BOM requirement.');
+    if (quantity > free + reservation) throw new HttpError(409, 'Stock reserved by other projects cannot be consumed.');
+    reservation = Math.max(0, reservation - quantity);
+    stockChange = -quantity;
+  }
+  if (kind === 'return' && line && quantity > issued) throw new HttpError(409, 'This return exceeds the quantity issued to the project.');
+  if (kind === 'adjust' || kind === 'return') stockChange = quantity;
+  const destination = part.quantity + stockChange;
+  if (destination < reserved - (line?.reserved ?? 0) + reservation || destination > 1_000_000) {
+    throw new HttpError(409, 'The adjustment exceeds stock limits or would consume reserved stock.');
+  }
+  if (line) db.prepare('UPDATE bom SET reserved=?,updated_at=? WHERE id=?').run(reservation, nextVersion(line.updated_at), line.id);
+  db.prepare('UPDATE inventory SET quantity=?,updated_at=? WHERE id=?').run(destination, nextVersion(part.updated_at), itemId);
+  return recordStock(db, data);
+}
+
+export function receive(db, id) {
+  const purchase = rowFor(db, 'purchases', id);
+  if (purchase.received_at) return projectRecord(db, 'purchases', purchase);
+  const { quantity, status } = JSON.parse(purchase.data);
+  if (!['Ordered','Shipped'].includes(status)) throw new HttpError(409, 'Mark the purchase as ordered or shipped before receiving it.');
+  if (purchase.item_id) {
+    const part = rowFor(db, 'inventory', purchase.item_id);
+    if (part.quantity + quantity > 1_000_000) throw new HttpError(409, 'Receiving would exceed the stock limit.');
+    db.prepare('UPDATE inventory SET quantity=quantity+?,updated_at=? WHERE id=?').run(quantity, nextVersion(part.updated_at), purchase.item_id);
+    recordStock(db, { itemId: purchase.item_id, bomId: purchase.bom_id, purchaseId: id, kind: 'purchase', quantity, note: 'Purchase received' });
+  }
+  const timestamp = now();
+  db.prepare('UPDATE purchases SET received_at=?,updated_at=? WHERE id=?').run(timestamp, nextVersion(purchase.updated_at), id);
+  return projectRecord(db, 'purchases', rowFor(db, 'purchases', id));
+}
+
+function requestView(row, actor) {
+  return { ...JSON.parse(row.data), id: row.id, status: row.status, quote: row.quote,
+    createdAt: row.created_at, submittedAt: row.submitted_at, updatedAt: row.updated_at,
+    ...(actor.role === 'owner' ? { requester: row.username } : {}) };
+}
+
+export function visibleRequest(db, actor, id) {
+  const row = db.prepare('SELECT r.*,a.username FROM requests r JOIN accounts a ON a.id=r.account_id WHERE r.id=?').get(id);
+  if (!row || (actor.role !== 'owner' && row.account_id !== actor.id) || (actor.role === 'owner' && !row.submitted_at)) {
+    throw new HttpError(404, 'Request not found.');
+  }
+  return row;
+}
+
+export function requests(db, actor) {
+  const base = 'SELECT r.*,a.username FROM requests r JOIN accounts a ON r.account_id=a.id ';
+  const order = ' ORDER BY updated_at DESC,r.id';
+  const rows = actor.role === 'owner'
+    ? db.prepare(base + "WHERE r.submitted_at IS NOT NULL" + order).all()
+    : db.prepare(base + 'WHERE r.account_id=?' + order).all(actor.id);
+  return rows.map(row => requestView(row, actor));
+}
+
+export function requestDetail(db, actor, id) {
+  const row = visibleRequest(db, actor, id);
+  const messages = db.prepare('SELECT id,role,body AS message,created_at AS createdAt FROM messages WHERE request_id=? ORDER BY created_at,rowid').all(id);
+  return { ...requestView(row, actor), messages };
+}
+
+export function addRequest(db, actor, input) {
+  const data = validate(schemas.requests, input);
+  if (!data.modelUrl && !data.uploadExpected) throw new HttpError(400, 'Add a model URL or attach a model file.');
+  const id = input.clientRequestId === undefined ? randomUUID() : validate(uuid, input.clientRequestId);
+  const previous = db.prepare('SELECT account_id,data FROM requests WHERE id=?').get(id);
+  if (previous) {
+    if (previous.account_id !== actor.id || previous.data !== json(data)) {
+      throw new HttpError(409, 'This submission ID has already been used.');
+    }
+    return requestDetail(db, actor, id);
+  }
+  const time = now();
+  db.prepare('INSERT INTO requests (id,account_id,data,status,quote,created_at,updated_at,submitted_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(id, actor.id, json(data), data.uploadExpected ? 'Draft' : 'Submitted', null, time, time, data.uploadExpected ? null : time);
+  return requestDetail(db, actor, id);
+}
+
+const reviewTransitions = {
+  Submitted: ['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  'Under review': ['Awaiting clarification','Quoted','Approved','Rejected'],
+  'Awaiting clarification': ['Under review','Quoted','Approved','Rejected'],
+  Quoted: ['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  Approved: ['Cancelled'],
+  Completed: ['Collected'],
+};
+
+export function requestAction(db, actor, id, action, input) {
+  const row = visibleRequest(db, actor, id);
+  if (action === 'message') {
+    if (['Draft','Collected','Cancelled','Rejected'].includes(row.status)) throw new HttpError(409, 'This request is closed to messages.');
+    appendMessage(db, row.id, actor.role, validate(textMessage, input.message));
+    db.prepare('UPDATE requests SET updated_at=? WHERE id=?').run(now(), id);
+    return { status: 201, value: requestDetail(db, actor, id) };
+  }
+  if (action === 'submit' && actor.role === 'friend') {
+    if (row.submitted_at && row.status !== 'Cancelled') return { status: 200, value: requestDetail(db, actor, id) };
+    if (row.status !== 'Draft' || !db.prepare("SELECT 1 FROM files WHERE target='requests' AND target_id=? AND deleted_at IS NULL").get(id)) {
+      throw new HttpError(409, 'Attach a model file to the draft before submitting.');
+    }
+    const time = now();
+    db.prepare("UPDATE requests SET status='Submitted',updated_at=?,submitted_at=? WHERE id=?").run(time, time, id);
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
+  if (action === 'cancel' && actor.role === 'friend') {
+    if (!['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(row.status)) throw new HttpError(409, 'This request can no longer be cancelled here.');
+    db.prepare("UPDATE requests SET status='Cancelled',updated_at=? WHERE id=?").run(now(), id);
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
+  if (actor.role !== 'owner') throw new HttpError(403, 'Owner access is required.');
+  if (action === 'review') {
+    const update = validate(reviewSchema, input);
+    if (!reviewTransitions[row.status]?.includes(update.status)) throw new HttpError(409, 'This status change is unavailable.');
+    if (update.status === 'Quoted' && update.quote === undefined) throw new HttpError(400, 'Enter a quote in SGD.');
+    if (update.status === 'Awaiting clarification' && !update.message) throw new HttpError(400, 'Enter the clarification question.');
+    if (update.message) appendMessage(db, id, actor.role, update.message);
+    db.prepare('UPDATE requests SET status=?,quote=?,updated_at=? WHERE id=?').run(update.status, update.quote ?? row.quote, now(), id);
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
+  if (action === 'convert') {
+    const existing = db.prepare('SELECT * FROM prints WHERE request_id=?').get(id);
+    if (existing) return { status: 200, value: projectRecord(db, 'prints', existing) };
+    if (row.status !== 'Approved') throw new HttpError(409, 'Approve the request before adding it to the queue.');
+    const { name, material, colour, copies, modelUrl } = JSON.parse(row.data);
+    const parsed = validate(convertSchema, input);
+    const choices = Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.hasOwn(input, key)));
+    const defaults = { name, material, colour, copies, modelUrl, status: 'Queued' };
+    const print = saveRecord(db, 'prints', { ...defaults, ...choices }, randomUUID(), false, id);
+    return { status: 201, value: print };
+  }
+  throw new HttpError(404, 'Action not found.');
+}
+
+function appendMessage(db, requestId, role, message) {
+  db.prepare('INSERT INTO messages VALUES (?,?,?,?,?)').run(randomUUID(), requestId, role, message, now());
+}
+
+function updateRequestFromPrint(db, requestId, printStatus) {
+  const state = { Backlog: 'Queued', Queued: 'Queued', Printing: 'Printing', Completed: 'Completed', Failed: 'Under review', Cancelled: 'Cancelled' }[printStatus];
+  db.prepare("UPDATE requests SET status=?,updated_at=? WHERE id=? AND status NOT IN ('Collected','Rejected','Cancelled')").run(state, now(), requestId);
+}
+
+export function getSettings(db) {
+  const row = db.prepare("SELECT value FROM settings WHERE key='workspace'").get();
+  return row ? JSON.parse(row.value) : { brand: 'MakerHub', dashboard: ['projects','tasks','prints','purchases','inventory','activity','spend','requests'], currency: 'SGD' };
+}
+
+export function setSettings(db, input) {
+  const settings = validate(schemas.settings, input);
+  settings.dashboard = [...new Set(settings.dashboard)];
+  db.prepare("INSERT INTO settings VALUES ('workspace',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(json(settings));
+  return settings;
+}
+
+export function updateRecord(db, kind, id, input) {
+  return atomic(db, () => {
+    const prior = rowFor(db, kind, id);
+    if (input.updatedAt && input.updatedAt !== prior.updated_at) throw new HttpError(409, 'This record has changed. Open it again before saving.');
+    return saveRecord(db, kind, input, id, true);
+  });
+}

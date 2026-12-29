@@ -1,0 +1,378 @@
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ArrowDown, ArrowRight, ArrowUpRight, Boxes, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderKanban,
+  HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
+  ShoppingBag, Sun, Wrench, X,
+} from 'lucide-react';
+import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Section, type Session, type Settings, type Values, type WorkRecord, type Workspace } from './api';
+import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
+import { count, fields, labels, notes, select, singular, startingValues } from './fields';
+import { FileManager } from './files';
+import { Overview } from './overview';
+import { NewRequest, RequestsPage, RequestView } from './requests';
+import { CsvImport, SettingsPage } from './settings';
+import { CostBreakdown, Empty, Feedback, Form, Modal, Pill } from './ui';
+import './style.css';
+
+const nav = [
+  { id:'overview', title:'Overview', icon:House, group:'Workspace' },
+  { id:'projects', title:'Projects', icon:FolderKanban, group:'Workspace' },
+  { id:'tasks', title:'Tasks', icon:ClipboardList, group:'Workspace' },
+  { id:'inventory', title:'Inventory', icon:Boxes, group:'Workshop' },
+  { id:'bom', title:'Bill of materials', icon:Layers3, group:'Workshop' },
+  { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Workshop' },
+  { id:'prints', title:'Print queue', icon:Printer, group:'Workshop' },
+  { id:'requests', title:'Print requests', icon:Inbox, group:'Workshop' },
+  { id:'files', title:'Files', icon:HardDrive, group:'Manage' },
+  { id:'settings', title:'Settings', icon:Settings2, group:'Manage' },
+] as const;
+
+type DialogState =
+  | { type:'edit'; kind:Collection; id?:string; defaults?:Values }
+  | { type:'record'; kind:Collection; id:string }
+  | { type:'stock'; itemId:string; bomId?:string; back?:{ kind:Collection; id:string } }
+  | { type:'csv'; kind:Collection }
+  | { type:'request'; row:WorkRecord }
+  | { type:'new-request' | 'search' | 'quick-add' };
+
+function loadPreference(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function savePreference(key: string,value: string) {
+  try { localStorage.setItem(key,value); } catch { /* Use the in-memory view when storage is unavailable. */ }
+}
+
+function Brand({ name = 'MakerHub' }: { name?: string }) {
+  return <span className="brand"><span className="brand-icon"><Layers3 size={21} strokeWidth={2.25} /></span><strong>{name}</strong></span>;
+}
+
+function Login({ demo, signed, theme, toggleTheme }: { demo: boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();setBusy(true);setError('');
+    const form = new FormData(event.currentTarget);
+    try { signed(await post<Session>('session',{ username:form.get('username'),password:form.get('password') })); }
+    catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+  return <main className="login-page">
+    <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>
+    <div className="login-layout">
+      <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop,<br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
+      <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
+        <form onSubmit={signIn}><Feedback error={error} /><label className="field">Username<input required name="username" autoComplete="username" /></label>
+          <label className="field">Password<input required name="password" type="password" autoComplete="current-password" /></label>
+          <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={17} /></button>
+        </form>
+      </section>
+    </div>
+  </main>;
+}
+
+function sectionFromHash(): Section {
+  const value = location.hash.slice(1).split('?')[0];
+  return nav.find(item => item.id === value)?.id ?? 'overview';
+}
+
+async function loadWorkspace(signal?: AbortSignal): Promise<Workspace> {
+  const [lists,requests,settings] = await Promise.all([
+    Promise.all(collections.map(async kind => [kind,await api<WorkRecord[]>(kind,{ signal })] as const)),
+    api<WorkRecord[]>('requests',{ signal }),api<Settings>('settings',{ signal }),
+  ]);
+  return { ...Object.fromEntries(lists) as Record<Collection,WorkRecord[]>, requests,settings };
+}
+
+function App() {
+  const [theme,setTheme] = useState(() => loadPreference('makerhub-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const [session,setSession] = useState<Session>();
+  const [failure,setFailure] = useState('');
+  const sessionRequest = useRef<AbortController | null>(null);
+  const sessionChangeKey = 'makerhub-session-changed';
+  const recheck = useCallback((clear = false) => {
+    sessionRequest.current?.abort();
+    const controller = new AbortController();
+    sessionRequest.current = controller;
+    if (clear) { setSession(undefined);setFailure(''); }
+    api<Session>('session',{ signal:controller.signal }).then(value => {
+      if (!controller.signal.aborted) { setFailure('');setSession(value); }
+    }).catch(error => {
+      if (!controller.signal.aborted) { setSession(undefined);setFailure(errorText(error)); }
+    });
+  },[]);
+  const publish = useCallback((value: Session) => {
+    sessionRequest.current?.abort();
+    setSession(value);
+    savePreference(sessionChangeKey,crypto.randomUUID());
+  },[]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    savePreference('makerhub-theme',theme);
+  }, [theme]);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => { if (event.key === sessionChangeKey) recheck(true); };
+    const onFocus = () => { if (document.visibilityState === 'visible') recheck(); };
+    const onExpired = () => recheck(true);
+    recheck();
+    window.addEventListener('storage',onStorage);
+    window.addEventListener('focus',onFocus);
+    window.addEventListener('makerhub-auth-expired',onExpired);
+    document.addEventListener('visibilitychange',onFocus);
+    return () => {
+      window.removeEventListener('storage',onStorage);
+      window.removeEventListener('focus',onFocus);
+      window.removeEventListener('makerhub-auth-expired',onExpired);
+      document.removeEventListener('visibilitychange',onFocus);
+      sessionRequest.current?.abort();
+    };
+  },[recheck]);
+  const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
+  if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
+  if (!session.actor) return <Login demo={session.demo} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
+  return <Workshop key={session.actor.role + ':' + session.actor.username} actor={session.actor} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo })} />;
+}
+
+function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
+  actor: Actor; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
+}) {
+  const owner = actor.role === 'owner';
+  const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
+  const [data,setData] = useState<Workspace>();
+  const [friendRows,setFriendRows] = useState<WorkRecord[]>();
+  const [error,setError] = useState('');
+  const [signoutError,setSignoutError] = useState('');
+  const [dialog,setDialog] = useState<DialogState>();
+  const [collapsed,setCollapsed] = useState(() => loadPreference('makerhub-sidebar') === 'closed');
+  const [mobile,setMobile] = useState(false);
+  const [workspaceMenu,setWorkspaceMenu] = useState(false);
+  const [busyOut,setBusyOut] = useState(false);
+  const requestVersion = useRef(0);
+  const focusRef = useRef<HTMLElement>(null);
+  const go = useCallback((path: Section) => {
+    setSection(path);setMobile(false);setWorkspaceMenu(false);
+    if (location.hash !== '#' + path) location.hash = path;
+    requestAnimationFrame(() => focusRef.current?.focus());
+  },[]);
+  useEffect(() => {
+    if (!owner) return;
+    const change = () => { setSection(sectionFromHash());setMobile(false); };
+    window.addEventListener('hashchange',change);
+    return () => window.removeEventListener('hashchange',change);
+  }, [owner]);
+  useEffect(() => {
+    if (!owner) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault();setDialog({ type:'search' }); }
+    };
+    window.addEventListener('keydown',shortcut);
+    return () => window.removeEventListener('keydown',shortcut);
+  },[owner]);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const version = ++requestVersion.current;
+    setError('');
+    try {
+      if (owner) {
+        const result = await loadWorkspace(signal);
+        if (version === requestVersion.current && !signal?.aborted) setData(result);
+      } else {
+        const result = await api<WorkRecord[]>('requests',{ signal });
+        if (version === requestVersion.current && !signal?.aborted) setFriendRows(result);
+      }
+    } catch (error) {
+      if (signal?.aborted || version !== requestVersion.current) return;
+      if (error instanceof ApiError && [401,403].includes(error.status)) { authChanged(true);return; }
+      setError(errorText(error));
+    }
+  },[owner,authChanged]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    return () => { controller.abort();requestVersion.current += 1; };
+  },[refresh]);
+  useEffect(() => { document.title = (data?.settings.brand ?? 'MakerHub') + ' · ' + (owner ? nav.find(item => item.id === section)?.title : 'My print requests'); },[data,owner,section]);
+
+  const create: AddRecord = (kind,defaults) => setDialog({ type:'edit',kind,defaults });
+  const open: OpenRecord = (kind,row) => setDialog({ type:'record',kind,id:row.id });
+  const openRequest = (row: WorkRecord) => setDialog({ type:'request',row });
+  const close = () => setDialog(undefined);
+  const pendingRequests = (data?.requests ?? []).filter(row => row.status === 'Submitted').length;
+  const record = dialog && (dialog.type === 'record' || dialog.type === 'edit') && dialog.id && data ? data[dialog.kind].find(row => row.id === dialog.id) : undefined;
+  const signOut = async () => {
+    setBusyOut(true);setSignoutError('');
+    try { await api('session',{ method:'DELETE' });signedOut(); }
+    catch (error) { setSignoutError(errorText(error)); }
+    finally { setBusyOut(false); }
+  };
+
+  return <div className={'app-shell' + (collapsed && owner ? ' collapsed' : '') + (!owner ? ' friend-shell' : '')}>
+    <a href="#content" className="skip-link" onClick={event => { event.preventDefault();focusRef.current?.focus(); }}>Skip to content</a>
+    {owner && <>
+      {mobile && <button className="mobile-screen" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+      <aside className={'sidebar' + (mobile ? ' mobile-open' : '')}>
+        <button className="sidebar-brand" onClick={() => go('overview')} aria-label="Workshop overview"><Brand name={data?.settings.brand} /></button>
+        <div className="workspace-box">
+          <button className="workspace-picker" aria-expanded={workspaceMenu} onClick={() => setWorkspaceMenu(value => !value)}><span className="workspace-avatar"><Wrench size={17} /></span><span><strong>Personal workshop</strong><small>{demo ? 'Demo workspace' : 'Local workspace'}</small></span><ChevronDown size={16} /></button>
+          {workspaceMenu && <div className="workspace-menu"><button onClick={() => go('settings')}><Settings2 size={15} /> Workspace settings</button><button onClick={() => { create('projects');setWorkspaceMenu(false); }}><Plus size={15} /> New project</button></div>}
+        </div>
+        <nav aria-label="Workshop">
+          {['Workspace','Workshop','Manage'].map(group => <div className="nav-group" key={group}><p>{group}</p>
+            {nav.filter(item => item.group === group).map(({id,title,icon:Icon}) => <a href={'#' + id} key={id}
+              onClick={event => { event.preventDefault();go(id); }} aria-current={section === id ? 'page' : undefined} aria-label={title} title={title}>
+              <Icon size={17} /><span>{title}</span>{id === 'requests' && pendingRequests > 0 && <span className="nav-count">{pendingRequests}</span>}
+            </a>)}
+          </div>)}
+        </nav>
+        <div className="sidebar-foot"><div><i />{error ? 'Connection issue' : data ? 'Local workspace' : 'Connecting…'}</div><button
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="icon-button desktop-collapse" onClick={() => setCollapsed(value => { savePreference('makerhub-sidebar',value ? 'open' : 'closed');return !value; })}>
+          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div>
+      </aside>
+    </>}
+    <div className="work-area">
+      <header className="topbar">
+        <div className="breadcrumb">
+          {owner ? <><button className="icon-button mobile-toggle" onClick={() => setMobile(value => !value)} aria-expanded={mobile} aria-label={mobile ? 'Close navigation' : 'Open navigation'}>{mobile ? <X size={20} /> : <Menu size={21} />}</button>
+            <span className="crumb-workspace">Workspace</span><ChevronRight size={14} /><strong>{nav.find(item => item.id === section)?.title}</strong></> : <Brand />}
+        </div>
+        <div className="top-actions">
+          {owner && <><button className="search-trigger" aria-label="Search workspace" onClick={() => setDialog({ type:'search' })}><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></button>
+            <button className="button quick-button" aria-label="Quick add" onClick={() => setDialog({ type:'quick-add' })}><Plus size={17} /><span>Quick add</span></button></>}
+          <button className="icon-button theme-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} title="Change theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+          <button className="account-button" onClick={() => void signOut()} disabled={busyOut} title={'Sign out ' + actor.username} aria-label="Sign out"><span>{actor.username.slice(0,2).toUpperCase()}</span><LogOut size={15} /></button>
+        </div>
+      </header>
+      <main id="content" className="content" ref={focusRef} tabIndex={-1}>
+        {demo && <div className="demo-banner"><CircleHelp size={16} /><span>Local demo · synthetic records</span></div>}
+        <Feedback error={signoutError || error} />
+        {error && <button className="button retry-load" onClick={() => void refresh()}>Reload workspace</button>}
+        {!owner && friendRows && <RequestsPage actor={actor} rows={friendRows} open={openRequest} create={() => setDialog({ type:'new-request' })} />}
+        {((owner && !data) || (!owner && !friendRows)) && !error && <p className="loading" role="status">Loading workspace…</p>}
+        {owner && data && <>
+          {section === 'overview' && <Overview data={data} go={go} create={() => create('projects')} open={(kind,row) => kind === 'requests' ? openRequest(row) : open(kind,row)} />}
+          {collections.includes(section as Collection) && <CollectionPage key={section} kind={section as Collection} data={data} create={create} open={open} importCsv={() => setDialog({ type:'csv',kind:section as Collection })} />}
+          {section === 'files' && <FileManager data={data} />}
+          {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
+          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} />}
+        </>}
+      </main>
+    </div>
+
+    {dialog?.type === 'search' && data && <SearchDialog data={data} close={close} open={open} request={openRequest} />}
+    {dialog?.type === 'quick-add' && data && <Modal title="Quick add" onClose={close}><div className="quick-list">
+      {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span><ArrowRight size={15} /></button>)}
+    </div></Modal>}
+    {dialog?.type === 'new-request' && <NewRequest close={() => { close();void refresh(); }} saved={async row => { await refresh();openRequest(row); }} />}
+    {dialog?.type === 'request' && <RequestView key={dialog.row.id} row={dialog.row} actor={actor} data={data} close={close} refresh={refresh} printOpened={id => { go('prints');setDialog({ type:'record',kind:'prints',id }); }} />}
+    {dialog?.type === 'csv' && data && <CsvImport kind={dialog.kind} data={data} close={close} refresh={refresh} />}
+    {dialog?.type === 'edit' && data && <RecordEditor key={dialog.kind + (dialog.id ?? 'new')} kind={dialog.kind} data={data} record={record} defaults={dialog.defaults}
+      close={() => record ? open(dialog.kind,record) : close()} saved={async saved => { await refresh();go(dialog.kind);open(dialog.kind,saved); }} />}
+    {dialog?.type === 'record' && record && data && <RecordDetail key={dialog.kind + record.id} kind={dialog.kind} row={record} data={data} close={close} refresh={refresh}
+      edit={() => setDialog({ type:'edit',kind:dialog.kind,id:record.id })} create={create} open={open}
+      stock={(itemId,bomId) => setDialog({ type:'stock',itemId,bomId,back:{ kind:dialog.kind,id:record.id } })} />}
+    {dialog?.type === 'stock' && data && <StockEditor data={data} itemId={dialog.itemId} bomId={dialog.bomId}
+      close={() => setDialog(dialog.back ? { type:'record',...dialog.back } : undefined)} refresh={refresh} />}
+  </div>;
+}
+
+function RecordEditor({ kind,data,record,defaults,close,saved }: {
+  kind: Collection; data:Workspace; record?:WorkRecord; defaults?:Values; close:() => void; saved:(row:WorkRecord) => Promise<void>;
+}) {
+  const [template,setTemplate] = useState('');
+  const templates: Record<string,Values> = {
+    Electronics:{ category:'Electronics',status:'Planning',milestones:'Prototype\nBench test\nDocument the build' },
+    '3D printing':{ category:'3D printing',status:'Planning',milestones:'Model review\nTest print\nFinal print' },
+    Software:{ category:'Software development',status:'Planning',milestones:'Define scope\nBuild\nVerify' },
+  };
+  const config = fields(kind,data,record,defaults).filter(field =>
+    record?.status !== 'Received' || ['actualSgd','tracking','warranty','notes'].includes(field.key));
+  if (record?.status === 'Received') config.forEach(field => { field.advanced = false; });
+  const spool = (row: Values) => data.inventory.find(part => part.id === row.spoolId);
+  return <Modal title={record ? 'Edit ' + singular[kind] : 'New ' + singular[kind]} onClose={close} wide>
+    {kind === 'projects' && !record && <label className="field template-picker">Project template<select value={template} onChange={event => setTemplate(event.target.value)}><option value="">Blank project</option>{Object.keys(templates).map(name => <option key={name}>{name}</option>)}</select></label>}
+    <Form key={template} fields={config} initial={startingValues(config,record,template ? { ...defaults,...templates[template] } : defaults)} close={close}
+      submit={record ? 'Save changes' : 'Create ' + singular[kind]}
+      save={async values => {
+        const row = record ? await patch<WorkRecord>(kind + '/' + record.id,{ ...values,updatedAt:record.updatedAt })
+          : await post<WorkRecord>(kind,values);
+        await saved(row);
+      }}
+      footer={kind === 'prints' ? values => <>{spool(values) && <p className="muted-text">Selected spool has {num(spool(values) ?? {},'available')} g available. Enter the filament price per kilogram for this job.</p>}<CostBreakdown values={values} /></> : undefined}
+    />
+  </Modal>;
+}
+
+function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
+  kind:Collection; row:WorkRecord; data:Workspace; close:() => void; refresh:() => Promise<void>; edit:() => void;
+  create:AddRecord; open:OpenRecord; stock:(itemId:string,bomId?:string) => void;
+}) {
+  const [tab,setTab] = useState('Details');
+  const title = kind === 'bom' ? label(data.inventory.find(part => part.id === row.itemId) ?? {}) : label(row);
+  const files = ['projects','prints','inventory'].includes(kind);
+  const uncovered = num(row,'shortage') - num(row,'ordered') - num(row,'selected');
+  return <Modal title={title} onClose={close} wide><div className="detail-body">
+    <div className="detail-top">{str(row,'status') && <Pill status={str(row,'status')} />}
+      {kind === 'inventory' && <><strong>{num(row,'available')} {str(row,'unit')} available</strong><span>{num(row,'reserved')} reserved</span></>}
+      <div className="inline-actions">
+        {kind === 'inventory' && <button className="button" onClick={() => stock(row.id)}>Record stock movement</button>}
+        {kind === 'bom' && <button className="button" onClick={() => stock(str(row,'itemId'),row.id)}>Manage reservation</button>}
+        <button className="button" onClick={edit}>{row.status === 'Received' ? 'Edit payment and warranty' : 'Edit ' + singular[kind]}</button>
+      </div>
+    </div>
+    {files && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Tasks','BOM','Purchases','Files'] : kind === 'inventory' ? ['Details','History','Files'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
+    {tab === 'Details' && <>
+      {kind === 'bom' && <div className="bom-meter">{[['Owned',num(row,'owned')],['Issued to project',num(row,'issued')],['Reserved elsewhere',num(row,'elsewhere')],['This reservation',num(row,'reserved')],['Shortage',num(row,'shortage')],['For purchase',num(row,'selected')],['Ordered',num(row,'ordered')],['Received',num(row,'received')],['Estimated',cash(num(row,'estimated'))],['Actual',typeof row.actual === 'number' ? cash(row.actual) : '—']].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</div>}
+      {kind === 'bom' && uncovered > 0 && <button className="button primary" onClick={() => create('purchases',{ projectId:str(row,'projectId'),itemId:str(row,'itemId'),bomId:row.id,quantity:uncovered,name:title,status:'To order' })}><ShoppingBag size={16} /> Plan shortage purchase</button>}
+      <FieldSummary kind={kind} row={row} data={data} />
+      {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
+      {kind === 'purchases' && <ReceiveButton row={row} refresh={refresh} />}
+    </>}
+    {tab === 'Files' && <>
+      <FileManager target={kind} id={row.id} project={kind === 'projects' ? row : undefined} refreshProject={refresh} />
+      {kind === 'prints' && str(row,'requestId') && <section><h3>Source request attachments</h3><FileManager target="requests" id={str(row,'requestId')} canUpload={false} /></section>}
+    </>}
+    {tab === 'History' && <StockHistory data={data} itemId={row.id} />}
+    {kind === 'projects' && ['Tasks','BOM','Purchases'].includes(tab) && (() => {
+      const linked = tab === 'Tasks' ? 'tasks' : tab === 'BOM' ? 'bom' : 'purchases';
+      const rows = data[linked].filter(child => child.projectId === row.id);
+      return <section className="panel"><div className="panel-title"><h3>{tab}</h3><button className="text-action" onClick={() => create(linked,{ projectId:row.id })}><Plus size={16} /> Add {singular[linked]}</button></div>
+        {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}><span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong></span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}
+      </section>;
+    })()}
+  </div></Modal>;
+}
+
+function StockEditor({ data,itemId,bomId,close,refresh }: { data:Workspace; itemId:string; bomId?:string; close:() => void; refresh:() => Promise<void> }) {
+  const item = data.inventory.find(row => row.id === itemId);
+  const bom = data.bom.find(row => row.id === bomId);
+  return <Modal title={bomId ? 'Manage reservation' : 'Record stock movement'} onClose={close}>
+    <Form fields={[
+      select('kind','Movement',(bomId ? ['reserve','release','consume','return'] : ['adjust','consume','return']).map(value => ({ value,label:value[0].toUpperCase() + value.slice(1) })),bomId ? 'reserve' : 'adjust'),
+      count('quantity','Quantity',1,{ min:bomId ? 1 : -1_000_000,required:true,help:'Use a negative number for a downward adjustment.' }),notes('note','Reason'),
+    ]} close={close} submit="Record movement" save={async values => { await post('stock',{ ...values,itemId,bomId:bomId ?? null });await refresh();close(); }}>
+      {() => <p className="muted-text">{num(item ?? {},'available')} {str(item ?? {},'unit')} available{bom ? ' · ' + num(bom,'reserved') + ' reserved on this line' : ''}.</p>}
+    </Form>
+  </Modal>;
+}
+
+function SearchDialog({ data,close,open,request }: { data:Workspace; close:() => void; open:OpenRecord; request:(row:WorkRecord) => void }) {
+  const [query,setQuery] = useState('');
+  const results = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const kinds = [...collections.filter(kind => kind !== 'bom'),'requests'] as const;
+    return kinds.flatMap(kind => data[kind].filter(row => [label(row),str(row,'model'),str(row,'location'),str(row,'description')].some(value => value.toLowerCase().includes(needle)))
+      .map(row => ({ row,kind }))).slice(0,35);
+  },[data,query]);
+  return <Modal title="Search workspace" onClose={close}><div className="editor">
+    <label className="filter-search"><Search size={17} /><input autoFocus placeholder="Project, part, task or print job" aria-label="Search all records" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    {query && !results.length && <Empty>No records match your search.</Empty>}
+    {results.map(({row,kind}) => <button className="simple-row" key={kind + row.id} onClick={() => kind === 'requests' ? request(row) : open(kind,row)}>
+      <span className="row-copy"><strong>{label(row)}</strong><small>{kind === 'requests' ? 'Print request' : labels[kind]}</small></span><ArrowUpRight size={16} />
+    </button>)}
+    {!query && <small className="muted-text search-hint"><ArrowDown size={14} /> Search by name, SKU or storage location.</small>}
+  </div></Modal>;
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function signIn(page: Page, username: string) {
+  await page.goto('/');
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill('makerhub-local-demo-2026');
+  await page.getByRole('button',{ name:'Sign in' }).click();
+}
+
+async function navigate(page: Page, title: string) {
+  await expect(page.getByRole('button',{ name:'Sign out' })).toBeVisible();
+  const toggle = page.getByRole('button',{ name:'Open navigation' });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole('navigation',{ name:'Workshop' }).getByRole('link',{ name:title,exact:true }).click();
+}
+
+test('workshop overview, stored filters, search and both themes render without overflow', async ({ page },testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror',error => errors.push(error.message));
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  await expect(page.getByText('Local demo · synthetic records',{ exact:true })).toBeVisible();
+  await expect(page.getByRole('region',{ name:'Active projects' }).getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
+  await expect(page.getByText('Manual tracking')).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('overview-light.png'),fullPage:true });
+  const switchTheme = page.getByRole('button',{ name:'Switch to dark theme' });
+  if (await switchTheme.isVisible()) await switchTheme.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+  expect(await page.locator('.stat').first().evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(41, 46, 39)');
+  await page.screenshot({ path:testInfo.outputPath('overview-dark.png'),fullPage:true });
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:'List',exact:true }).click();
+  await page.getByRole('textbox',{ name:'Search projects' }).fill('sensor');
+  await expect(page.getByRole('button',{ name:'Sensor enclosure',exact:true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox',{ name:'Search projects' })).toHaveValue('sensor');
+  await page.getByRole('button',{ name:'Search workspace' }).click();
+  await page.getByRole('textbox',{ name:'Search all records' }).fill('soldering');
+  await expect(page.getByRole('dialog').getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  for (const width of [320,390,768,1024,1440]) {
+    await page.setViewportSize({ width,height:850 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('owner creates a project, opens its task tab and saves a task', async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  await page.getByRole('button',{ name:'New project',exact:true }).click();
+  const name = 'Tool jig ' + testInfo.project.name;
+  await page.getByRole('textbox',{ name:'Project name' }).fill(name);
+  await page.getByRole('button',{ name:'Create project' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading',{ name })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button',{ name:'Tasks',exact:true }).click();
+  await page.getByRole('button',{ name:'Add task' }).click();
+  const taskName = 'Fit the guide ' + testInfo.project.name;
+  await page.getByRole('textbox',{ name:'Task title' }).fill(taskName);
+  await page.getByLabel('Duration (minutes)').fill('30');
+  await page.getByRole('button',{ name:'Create task' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading',{ name:taskName,exact:true })).toBeVisible();
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(page.getByRole('button',{ name:taskName,exact:true })).toBeVisible();
+});
+
+test('requester upload and owner approval stay in separate sessions', async ({ page,browser },testInfo) => {
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  const name = 'Clip fixture ' + testInfo.project.name;
+  try {
+    await signIn(page,'friend');
+    await expect(page.getByRole('heading',{ name:'My print requests' })).toBeVisible();
+    await page.getByRole('button',{ name:'New request' }).click();
+    await page.getByRole('textbox',{ name:'Request name' }).fill(name);
+    await page.getByLabel('Copies').fill('3');
+    await page.getByLabel('Material',{ exact:true }).selectOption('PETG');
+    await page.locator('input[type=file]').setInputFiles({ name:'clip.stl',mimeType:'application/octet-stream',buffer:Buffer.from('solid clip\nendsolid clip\n') });
+    await page.getByRole('button',{ name:'Submit request' }).click();
+    await expect(page.getByRole('dialog').getByText('Submitted',{ exact:true })).toBeVisible();
+    await expect(page.getByRole('link',{ name:'Download clip.stl' })).toBeVisible();
+    expect((await page.request.get('/api/inventory')).status()).toBe(403);
+    await signIn(owner,'owner');
+    await navigate(owner,'Print requests');
+    await owner.getByRole('button',{ name }).click();
+    await owner.getByRole('button',{ name:'Update review' }).click();
+    await owner.getByLabel('New status').selectOption('Approved');
+    await owner.getByRole('button',{ name:'Save review' }).click();
+    await owner.getByRole('button',{ name:'Add to print queue' }).click();
+    await expect(owner.getByLabel('Copies')).toHaveValue('3');
+    await owner.getByRole('button',{ name:'Create queued job' }).click();
+    await expect(owner.getByRole('heading',{ name,exact:true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('row').filter({ hasText:name })).toContainText('Queued');
+  } finally { await ownerContext.close(); }
+});
+
+test('validation failure keeps the form and recovers on retry', async ({ page }) => {
+  await signIn(page,'friend');
+  await page.getByRole('button',{ name:'New request' }).click();
+  await page.getByRole('textbox',{ name:'Request name' }).fill('Draft to retry');
+  await page.getByRole('button',{ name:'Submit request' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Add a model URL or choose a model file.');
+  await expect(page.getByRole('textbox',{ name:'Request name' })).toHaveValue('Draft to retry');
+  await page.getByRole('textbox',{ name:'Model URL' }).fill('https://example.test/test-model');
+  await page.getByRole('button',{ name:'Submit request' }).click();
+  await expect(page.getByRole('dialog').getByText('Submitted',{ exact:true })).toBeVisible();
+});
+
+test('CSV mapping imports a selected part without importing invalid records', async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  await navigate(page,'Inventory');
+  await page.getByRole('button',{ name:'Import CSV' }).click();
+  const good = 'Test clamp ' + testInfo.project.name;
+  await page.getByLabel('CSV contents').fill('Part,Opening\n' + good + ',4\nBroken row,nan\n');
+  await page.getByRole('button',{ name:'Preview rows' }).click();
+  await page.getByRole('combobox',{ name:'Part name',exact:true }).selectOption('Part');
+  await page.getByRole('combobox',{ name:'Opening quantity',exact:true }).selectOption('Opening');
+  await page.getByRole('button',{ name:'Preview rows' }).click();
+  await expect(page.getByText('2 rows · 1 selected · 1 flagged')).toBeVisible();
+  await page.getByRole('button',{ name:'Import selected' }).click();
+  await expect(page.getByText('1 records imported.')).toBeVisible();
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(page.getByRole('row').filter({ hasText:good })).toContainText('4 pcs');
+  await expect(page.getByRole('button',{ name:'Broken row' })).toHaveCount(0);
+});
+
+test('BOM reservation and purchase receipt update the owner stock view', async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  const part = 'Insert ' + testInfo.project.name;
+  const project = 'Bench fixture ' + testInfo.project.name;
+  await navigate(page,'Inventory');
+  await page.getByRole('button',{ name:'New part' }).click();
+  await page.getByLabel('Part name').fill(part);
+  await page.getByLabel('Opening quantity').fill('5');
+  await page.getByRole('button',{ name:'Create part' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading',{ name:part,exact:true })).toBeVisible();
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:'New project' }).click();
+  await page.getByLabel('Project name').fill(project);
+  await page.getByRole('button',{ name:'Create project' }).click();
+  await page.getByRole('button',{ name:'BOM',exact:true }).click();
+  await page.getByRole('button',{ name:'Add BOM line' }).click();
+  await page.getByLabel('Inventory part').selectOption({ label:part });
+  await page.getByLabel('Required quantity').fill('7');
+  await page.getByRole('button',{ name:'Create BOM line' }).click();
+  await page.getByRole('button',{ name:'Manage reservation' }).click();
+  await page.getByRole('spinbutton',{ name:'Quantity',exact:true }).fill('4');
+  await page.getByRole('button',{ name:'Record movement' }).click();
+  const bom = page.getByRole('dialog');
+  await expect(bom.getByText('This reservation')).toBeVisible();
+  await page.getByRole('button',{ name:'Plan shortage purchase' }).click();
+  await expect(page.getByLabel('Quantity',{ exact:true })).toHaveValue('2');
+  await page.getByLabel('Order status').selectOption('Ordered');
+  await page.getByRole('button',{ name:'Create purchase' }).click();
+  await page.getByRole('button',{ name:'Mark received' }).click();
+  await expect(page.getByRole('dialog').getByText('Received',{ exact:true }).first()).toBeVisible();
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Inventory');
+  const stock = page.getByRole('row').filter({ hasText:part });
+  await expect(stock).toContainText('3 pcs');
+  await expect(stock.getByRole('cell').nth(2)).toHaveText('4');
+});
+
+test('changing accounts in another tab removes the owner workspace from the first tab', async ({ page,context }) => {
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.getByRole('button',{ name:'Sign out' }).click();
+  await expect(page.getByRole('heading',{ name:'Sign in' })).toBeVisible();
+  await signIn(other,'visitor');
+  await expect(page.getByRole('heading',{ name:'My print requests' })).toBeVisible();
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toHaveCount(0);
+  await expect(page.getByRole('navigation',{ name:'Workshop' })).toHaveCount(0);
+});

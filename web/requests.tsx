@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Inbox, Plus } from 'lucide-react';
+import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type WorkRecord, type Workspace } from './api';
+import { count, input, materials, notes, requestFields, select } from './fields';
+import { FileManager, modelFormats } from './files';
+import { RecordTable } from './collections';
+import { Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill } from './ui';
+
+export function RequestsPage({ rows, actor, open, create }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create: () => void }) {
+  const owner = actor.role === 'owner';
+  const [filter, setFilter] = useState('');
+  const filtered = rows.filter(row => !filter || row.status === filter);
+  return <>
+    <div className="page-heading"><div><h1>{owner ? 'Print requests' : 'My print requests'}</h1><p>{owner ? 'Review submissions and move approved work into the print queue.' : 'Send a model to the workshop and follow your request.'}</p></div>
+      {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
+    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
+    {filtered.length ? <RecordTable rows={filtered} open={open} columns={[
+      {label:'Status',render:row => <Pill status={str(row,'status')} />},
+      {label:owner ? 'Requester' : 'Material',render:row => str(row,owner ? 'requester' : 'material') || '—'},
+      {label:'Copies',render:row => num(row,'copies')},
+      {label:'Quote',render:row => typeof row.quote === 'number' ? cash(row.quote) : '—'},
+      {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
+    ]} /> : <section className="panel"><Empty action={!owner && !filter && <button className="text-action" onClick={create}>Start a request <ArrowRight size={15} /></button>}>{filter ? 'No requests match this status.' : 'No requests yet.'}</Empty></section>}
+  </>;
+}
+
+export function NewRequest({ close, saved }: { close: () => void; saved: (row: WorkRecord) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const draft = useRef<WorkRecord | null>(null);
+  const attempt = useRef<{ id:string; payload:string } | null>(null);
+  const [draftSaved, setDraftSaved] = useState(false);
+  return <Modal title="New print request" onClose={close}>
+    <Form fields={draftSaved ? [] : requestFields} close={close} submit={draftSaved ? 'Resume submission' : 'Submit request'} save={async values => {
+      if (!file && !str(values,'modelUrl') && !draft.current) throw new Error('Add a model URL or choose a model file.');
+      if (file && file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
+      const input = { ...values, uploadExpected:Boolean(file) };
+      const payload = JSON.stringify(input);
+      if (attempt.current?.payload !== payload && !draft.current) attempt.current = { id:crypto.randomUUID(),payload };
+      const row = draft.current ?? await post<WorkRecord>('requests',{ ...input,clientRequestId:attempt.current?.id });
+      if (!file && !draft.current) { await saved(row); return; }
+      draft.current = row;
+      setDraftSaved(true);
+      if (file) await api(uploadPath('requests',row.id,file),{ method:'POST',file });
+      const submitted = await post<WorkRecord>('requests/' + row.id + '/submit');
+      await saved(submitted);
+    }}>
+      {pending => <div className="request-attachment">{draftSaved && <p>Your draft is saved. Retry the upload or choose another model file.</p>}
+        <FileInput label="Attach a model (optional with a URL)" onChange={setFile} accept={modelFormats} disabled={pending} />
+        <small>STL, 3MF, OBJ or STEP. Up to 20 MiB.</small>
+      </div>}
+    </Form>
+  </Modal>;
+}
+
+const transitions: Record<string,string[]> = {
+  Submitted:['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  'Under review':['Awaiting clarification','Quoted','Approved','Rejected'],
+  'Awaiting clarification':['Under review','Quoted','Approved','Rejected'],
+  Quoted:['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  Approved:['Cancelled'],Completed:['Collected'],
+};
+
+type RequestRecord = WorkRecord & { messages: Message[] };
+
+export function RequestView({ row, actor, data, close, refresh, printOpened }: {
+  row: WorkRecord; actor: Actor; data?: Workspace; close: () => void; refresh: () => Promise<void>; printOpened: (id: string) => void;
+}) {
+  const [current,setCurrent] = useState<RequestRecord>();
+  const [error,setError] = useState('');
+  const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel'>();
+  const [busy,setBusy] = useState(false);
+  const owner = actor.role === 'owner';
+  const base = 'requests/' + row.id;
+  useEffect(() => {
+    const controller = new AbortController();
+    api<RequestRecord>(base,{ signal:controller.signal }).then(setCurrent).catch(error => { if (!controller.signal.aborted) setError(errorText(error)); });
+    return () => controller.abort();
+  }, [base]);
+  const linkedPrint = data?.prints.find(print => print.requestId === row.id);
+  async function change(step: string, values: unknown = {}) {
+    setBusy(true);setError('');
+    try {
+      if (step === 'convert') {
+        const print = await post<WorkRecord>(base + '/convert',values);
+        await refresh();
+        printOpened(print.id);
+      } else {
+        const result = await post<RequestRecord>(base + '/' + step,values);
+        setCurrent(result);
+        setAction(undefined);
+        await refresh();
+      }
+    } catch (error) {
+      if (action) throw error;
+      setError(errorText(error));
+    } finally { setBusy(false); }
+  }
+
+  const record = current ?? row;
+  const status = str(record,'status');
+  const choices = transitions[status] ?? [];
+  return <Modal onClose={close} title={label(record)} wide><div className="detail-body">
+    <Feedback error={error} />
+    {!current && !error && <p className="loading" role="status">Loading request…</p>}
+    <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}</span>}</div>
+    <dl className="record-facts">
+      <div><dt>Material</dt><dd>{str(record,'material')}</dd></div><div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div>
+      <div><dt>Colour</dt><dd>{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
+      <div><dt>Quote</dt><dd>{typeof record.quote === 'number' ? cash(record.quote) : 'Awaiting quote'}</dd></div>
+      {str(record,'modelUrl') && <div><dt>Model</dt><dd><ExternalLink url={str(record,'modelUrl')}>Open model URL</ExternalLink></dd></div>}
+      {['intendedUse','notes'].map((key,index) => str(record,key) && <div className="full" key={key}><dt>{index ? 'Special requirements' : 'Intended use'}</dt><dd>{str(record,key)}</dd></div>)}
+    </dl>
+    {current && <>
+      <div className="inline-actions detail-actions">
+        {owner && choices.length > 0 && <button className="button" onClick={() => setAction('review')}>Update review</button>}
+        {owner && status === 'Approved' && <button className="button primary" onClick={() => setAction('convert')}>Add to print queue</button>}
+        {owner && linkedPrint && <button className="button" onClick={() => printOpened(linkedPrint.id)}>Open print job</button>}
+        {!owner && status === 'Draft' && <button className="button primary" disabled={busy} onClick={() => void change('submit')}>Submit draft</button>}
+        {!owner && ['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <button className="button" onClick={() => setAction('cancel')}>Cancel request</button>}
+        {!['Draft','Collected','Cancelled','Rejected'].includes(status) && <button className="button" onClick={() => setAction('message')}>Add message</button>}
+      </div>
+      {action === 'review' && <section className="panel inset"><h3>Update review</h3><Form fields={[
+        select('status','New status',choices,choices[0]), input('quote','Quote (SGD)',{ kind:'number',min:0,step:'0.01',initial:typeof record.quote === 'number' ? record.quote : undefined }), notes('message','Message'),
+      ]} close={() => setAction(undefined)} save={values => change('review',values)} submit="Save review" /></section>}
+      {action === 'convert' && <section className="panel inset"><h3>Add a print job</h3><Form fields={[
+        select('material','Print material',materials,str(record,'material')), count('copies','Copies',num(record,'copies'),{ min:1,max:1000 }),
+        input('colour','Colour',{ initial:str(record,'colour') }), input('nozzle','Nozzle (mm)'), input('layer','Layer height (mm)'), notes('notes','Job notes'),
+      ]} close={() => setAction(undefined)} save={values => change('convert',values)} submit="Create queued job" /></section>}
+      {action === 'message' && <section className="panel inset"><Form fields={[{ ...notes('message','Message'),required:true }]} close={() => setAction(undefined)} save={values => change('message',values)} submit="Send message" /></section>}
+      {action === 'cancel' && <section className="panel inset"><Form fields={[]} close={() => setAction(undefined)} save={() => change('cancel')} submit="Confirm cancellation">{() => <p>The workshop will see this request as cancelled.</p>}</Form></section>}
+      <section><h3>Messages</h3>{current.messages.length ? <ul className="history-list">{current.messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : 'Requester'}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul> : <p className="muted-text">No messages yet.</p>}</section>
+      <section><h3>Attachments</h3><FileManager target="requests" id={row.id} owner={owner} canUpload={!owner && ['Draft','Submitted','Awaiting clarification'].includes(status)} /></section>
+    </>}
+  </div></Modal>;
+}

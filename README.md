@@ -1,0 +1,66 @@
+# MakerHub
+
+A private, local-first workshop for engineering projects, stock, purchases and manual 3D print work. The owner workspace and requester portal share a local API with separate permissions.
+
+## Start the workshop
+
+Use Node.js 24.16 or a newer Node 24 release.
+
+```sh
+npm ci
+npm run build
+npm run admin -- account owner owner
+npm start
+```
+
+Open [http://127.0.0.1:4178](http://127.0.0.1:4178) and sign in as `owner` with the password printed by the account command. Run account creation once per username. Store the generated password in your password manager. To test the requester side with your own local data, create a separate requester and sign in from a private window or separate browser profile.
+
+```sh
+npm run admin -- account friend guest
+```
+
+`MAKERHUB_DATA_DIR` sets the database and attachment root. Use the same value for the server, development runner and admin commands. The default is `.data/`. Data persists after restart. The minimum supported storage setup is a single process writing to a local volume with SQLite-compatible locking.
+
+## Explore the isolated demo
+
+```sh
+npm run build
+npm run demo
+```
+
+Open [http://127.0.0.1:4181](http://127.0.0.1:4181). The terminal prints the demo credentials. Use `owner` for the dashboard and `friend` for the request portal. The demo has its own temporary storage and removes it on an ordinary shutdown. Its records are synthetic.
+
+The optional private idea catalogue is a local CSV if delivered with your workspace. In Projects, choose **Import CSV**, open the CSV, preview the rows and confirm the selection. A fresh workspace starts empty.
+
+## Develop and test
+
+```sh
+npm run dev
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196.
+
+## Backup and restore
+
+```sh
+npm run admin -- backup ./backups/workshop-2026-12-29
+npm run admin -- restore ./backups/workshop-2026-12-29 ./restored-workshop
+MAKERHUB_DATA_DIR=./restored-workshop MAKERHUB_PORT=4182 npm start
+```
+
+The restored owner signs in again at [http://127.0.0.1:4182](http://127.0.0.1:4182). Restore needs a path that does not exist. Treat the backup as private and keep a verified copy on another physical disk.
+
+## Documentation
+
+- [Architecture and research](docs/ARCHITECTURE.md)
+- [Feature status, roadmap and test evidence](docs/HANDOVER.md)
+- [Security and privacy](docs/SECURITY.md)
+- [Spreadsheet and Notionary data exchange](docs/DATA_EXCHANGE.md)
+- [Draft GS65 deployment and recovery](docs/DEPLOYMENT.md)
+- [Future public portal and synchronisation](docs/CLOUD.md)

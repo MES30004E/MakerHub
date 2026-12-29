@@ -1,0 +1,115 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowUpRight, Box, Check, ChevronDown, CircleAlert, FileUp, X } from 'lucide-react';
+import { cash, errorText, num, str, type Costs, type Values } from './api';
+import { type Field, startingValues } from './fields';
+import { costPrint } from '../shared/print-cost.mjs';
+
+export function Pill({ status }: { status: string }) {
+  const tone = ['Completed','Done','Ready','Received','Approved','Collected','In stock'].includes(status) ? 'green'
+    : ['In progress','Ordered','Testing','Under review','Printing','Queued'].includes(status) ? 'blue'
+      : ['Urgent','Overdue','Failed','Rejected','Low stock'].includes(status) ? 'red'
+        : ['Planning','To order','Submitted','Awaiting clarification','Quoted','Backlog','Researching'].includes(status) ? 'amber' : 'muted';
+  return <span className={'pill ' + tone}><i />{status || '—'}</span>;
+}
+
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <div className="empty"><Box size={21} /><p>{children}</p>{action}</div>;
+}
+
+export function Feedback({ error, children }: { error?: string; children?: ReactNode }) {
+  if (!error && !children) return null;
+  return <div className={'feedback ' + (error ? 'is-error' : 'is-success')} role={error ? 'alert' : 'status'}>
+    {error ? <CircleAlert size={18} /> : <Check size={18} />}{error || children}
+  </div>;
+}
+
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return <dialog ref={ref} aria-labelledby={titleId} className={wide ? 'modal wide' : 'modal'} onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className="modal-head"><h2 id={titleId}>{title}</h2><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19} /></button></div>
+    {children}
+  </dialog>;
+}
+
+export function FieldControl({ field, values, change, disabled }: { field: Field; values: Values; change: (key: string, value: Values[string]) => void; disabled: boolean }) {
+  const id = useId();
+  const value = values[field.key];
+  const props = { id, required: field.required, disabled, name: field.key, 'aria-describedby': field.help ? id + '-help' : undefined };
+  if (field.kind === 'toggle') return <label className="check-field"><input {...props} type="checkbox" checked={Boolean(value)} onChange={event => change(field.key,event.target.checked)} />{field.label}</label>;
+  return <div className={'field ' + (field.wide ? 'full' : '')}>
+    <label htmlFor={id}>{field.label}{field.required && <span aria-hidden="true"> *</span>}</label>
+    {field.kind === 'select'
+      ? <select {...props} value={String(value ?? '')} onChange={event => change(field.key, field.nullable && !event.target.value ? null : event.target.value)}>
+        {field.options?.map(option => typeof option === 'string'
+          ? <option key={option} value={option}>{option || 'None'}</option>
+          : <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      : field.kind === 'textarea'
+        ? <textarea {...props} value={String(value ?? '')} maxLength={6000} rows={3} onChange={event => change(field.key,event.target.value)} />
+        : <input {...props} value={String(value ?? '')} type={field.kind ?? 'text'} min={field.min} max={field.max} step={field.step}
+          maxLength={field.kind === 'url' ? 2048 : 240} onChange={event => change(field.key, field.kind === 'number' ? event.target.value === '' ? undefined : event.target.valueAsNumber : event.target.value)} />}
+    {field.help && <small id={id + '-help'}>{field.help}</small>}
+  </div>;
+}
+
+export function Form({ fields, initial, save, submit = 'Save', close, children, footer }: {
+  fields: Field[]; initial?: Values; save: (values: Values) => Promise<void>; submit?: string; close?: () => void;
+  children?: (pending: boolean) => ReactNode; footer?: (values: Values) => ReactNode;
+}) {
+  const [values, setValues] = useState(() => startingValues(fields,undefined,initial));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const saving = useRef(false);
+  const advanced = fields.filter(field => field.advanced);
+  function change(key: string, value: Values[string]) { setValues(old => ({ ...old, [key]: value })); }
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
+    setPending(true);
+    setError('');
+    try { await save(values); } catch (error) { setError(errorText(error)); }
+    finally { saving.current = false; setPending(false); }
+  }
+  const control = (field: Field) => <FieldControl key={field.key} field={field} values={values} change={change} disabled={pending} />;
+  return <form onSubmit={onSubmit} className="editor">
+    <Feedback error={error} />
+    <div className="form-grid">{fields.filter(field => !field.advanced).map(control)}</div>
+    {advanced.length > 0 && <details className="form-more"><summary>More details <ChevronDown size={15} /></summary><div className="form-grid">{advanced.map(control)}</div></details>}
+    {children?.(pending)}
+    {footer?.(values)}
+    <div className="form-actions">{close && <button type="button" className="button" onClick={close} disabled={pending}>Cancel</button>}<button className="button primary" disabled={pending}>{pending ? 'Saving…' : submit}</button></div>
+  </form>;
+}
+
+export function CostBreakdown({ values, measured }: { values: Values; measured?: Costs }) {
+  const calculated = measured ?? costPrint({
+    copies: num(values,'copies'), grams: num(values,'grams'), minutes: num(values,'minutes'),
+    ratePerKg: num(values,'ratePerKg'), watts: num(values,'watts'), electricityRate: num(values,'electricityRate'),
+    wastePercent: num(values,'wastePercent'), consumables: num(values,'consumables'), handling: num(values,'handling'),
+    source: str(values,'source'),
+  });
+  return <section className="cost-box">
+    <div><strong>Cost breakdown</strong><span className="muted-text">{calculated.source || 'Estimate'}</span></div>
+    <dl>
+      <dt>Filament</dt><dd>{cash(calculated.filament)}</dd><dt>Electricity</dt><dd>{cash(calculated.electricity)}</dd>
+      <dt>Consumables</dt><dd>{cash(calculated.consumables)}</dd><dt>Waste allowance</dt><dd>{cash(calculated.waste)}</dd>
+      <dt>Handling</dt><dd>{cash(calculated.handling)}</dd><dt className="total">Total per job</dt><dd className="total">{cash(calculated.total)}</dd>
+    </dl>
+    <small>Filament and time use your per-copy inputs. Waste applies to filament and consumables. Rates are in SGD.</small>
+  </section>;
+}
+
+export function FileInput({ label, onChange, accept, disabled }: { label: string; onChange: (file: File | null) => void; accept?: string; disabled?: boolean }) {
+  return <label className="file-input"><FileUp size={19} /><span>{label}</span><input type="file" onChange={event => onChange(event.target.files?.[0] ?? null)} accept={accept} disabled={disabled} /></label>;
+}
+
+export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+  return <a className="text-action" href={url} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight size={14} /></a>;
+}

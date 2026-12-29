@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!web/
+!web/**
+!shared/
+!shared/print-cost.mjs
+!server/
+!server/**

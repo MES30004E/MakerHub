@@ -1,0 +1,23 @@
+services:
+  makerhub:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      MAKERHUB_ORIGIN: http://127.0.0.1:${MAKERHUB_PUBLISHED_PORT:-4178}
+    ports:
+      - "127.0.0.1:${MAKERHUB_PUBLISHED_PORT:-4178}:4178"
+    volumes:
+      - workspace:/app/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "const o=new URL(process.env.MAKERHUB_ORIGIN); require('node:http').get('http://127.0.0.1:4178/api/health',{headers:{host:o.host}},r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>{process.exitCode=1})"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  workspace:
