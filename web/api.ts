@@ -5,7 +5,19 @@ export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined
 export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
 export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings';
 export type Actor = { username: string; role: 'owner' | 'friend' };
-export type Session = { actor: Actor | null; demo: boolean };
+export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
+export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[] };
+
+export function apiUrl(path: string) {
+  const url = new URL('/api/' + path,location.origin);
+  const workspace = new URLSearchParams(location.search).get('workspace');
+  if (workspace !== null) url.searchParams.set('workspace',workspace);
+  return url.pathname + url.search;
+}
+
+export function workshopUrl(id: string) {
+  return id === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace:id });
+}
 export type Settings = { brand: string; dashboard: string[]; currency: 'SGD' };
 export type Workspace = Record<Collection, WorkRecord[]> & { requests: WorkRecord[]; settings: Settings };
 export type Message = { id: string; role: string; message: string; createdAt: string };
@@ -24,7 +36,7 @@ export class ApiError extends Error {
 export async function api<T>(path: string, input: { method?: string; data?: unknown; file?: File; signal?: AbortSignal } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch('/api/' + path, {
+    response = await fetch(apiUrl(path), {
       method: input.method ?? 'GET', signal: input.signal, cache: 'no-store',
       headers: input.file ? { 'Content-Type': 'application/octet-stream' } : input.data !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: input.file ?? (input.data === undefined ? undefined : JSON.stringify(input.data)),

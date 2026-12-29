@@ -9,7 +9,7 @@
 | Hosted Supabase as the primary database | Managed Auth and PostgreSQL | Would make private work depend on connectivity, hosted credentials and quotas. |
 | Browser-only static app | Very portable | Browser storage and static hosting do not deliver shared owner/requester permissions or recoverable server file storage. |
 
-MakerHub uses the first option. The browser talks to a same-origin REST API. The application runs on loopback by default. SQLite holds records, permissions and attachment metadata. On the server, keep the SQLite data directory on a local disk and move backups to another device when approved. The frontend can compile independently of the backend. Private data and local test users never enter the static output.
+MakerHub uses the first option. The browser talks to a same-origin REST API. The application runs on loopback by default. The Personal workshop database holds local authentication and the workspace membership catalogue. Additional workshops have separate SQLite databases and blob directories. Each request authorises a membership before selecting a store. Projects that draw from one physical stock balance belong to the same workspace. No automatic stock replication is used. On the server, keep the SQLite data directory on a local disk and move backups to another device when approved. The frontend can compile independently of the backend. Private data and local test users never enter the static output.
 
 ## Public references reviewed on 29 December 2026
 

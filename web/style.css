@@ -353,3 +353,30 @@ input[type=checkbox] {accent-color:var(--primary);}
   .app-shell .button {max-width:100%;white-space:normal;}
 }
 .project-mark img {width:100%;height:100%;object-fit:cover;border-radius:inherit;}
+
+.workspace-menu nav { display: grid; gap: 2px; margin-bottom: 4px; }
+.workspace-link { color: inherit; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; min-height: 38px; border-radius: 7px; text-decoration: none; font-size: .88rem; }
+.workspace-link:hover, .workspace-link[aria-current=page] { background: var(--side-hover); color: var(--side-text); }
+.workspace-link span, .workspace-picker strong { overflow-wrap: anywhere; }
+.workspace-link svg { flex: none; }
+.workshop-administration { margin-top: 16px; max-width: 690px; }
+.workshop-administration .editor { padding: 0; }
+.workshop-members { display: grid; gap: 6px; list-style: none; padding: 0; }
+.workshop-members li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.requester-workshops { position: relative; }
+.requester-workshops summary { cursor: pointer; max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.requester-workshops .workspace-menu { left: 0; min-width: 205px; }
+
+.workspace-menu { color: var(--side-text); }
+.project-context { display: grid; gap: 12px; }
+.project-context h4 { margin: 0 0 6px; }
+.project-context .inline-actions { justify-content: space-between; }
+.context-links, .context-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 12px; }
+.context-links span { display: grid; gap: 3px; align-content: start; }
+.context-links small, .context-facts dt { color: var(--muted); }
+.context-facts { margin: 0; }
+.context-facts dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-requirement { border-top: 1px solid var(--line); padding-top: 12px; }
+.context-requirement p { margin: 0 0 6px; }
+.context-requirement .inline-actions { justify-content: flex-start; margin-top: 8px; }
+.supplier-offers h4 { margin: 0 0 6px; }

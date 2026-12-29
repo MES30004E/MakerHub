@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp, createAccount } from '../server/app.mjs';
 import { backupWorkspace, restoreWorkspace } from '../server/backup.mjs';
 import { costPrint } from '../server/domain.mjs';
+import { saveRecord, changeStock } from '../server/workspace.mjs';
 
 const password = 'synthetic-test-password-2026';
 async function setup(t, existingRoot) {
@@ -291,4 +294,186 @@ test('restore rejects a damaged attachment and leaves no destination to mistake 
   writeFileSync(join(backup,'blobs',file.value.hash),'tampered contents');
   assert.throws(() => restoreWorkspace(backup,destination),/integrity verification/);
   assert.equal(existsSync(destination),false);
+});
+
+test('workspace membership fences projects, stock, CSV and files, including after revocation', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const friend = await app.signIn('friend');
+  const other = await app.signIn('other');
+  const personal = (await app.api('workspaces', { cookie: owner })).value;
+  assert.deepEqual(personal.map(workshop => [workshop.id, workshop.name, workshop.role]), [
+    ['personal', 'Personal workshop', 'owner'],
+  ]);
+  const privateWorkshop = await app.add(owner, 'workspaces', { name: 'Workshop B' });
+  const scoped = path => path + (path.includes('?') ? '&' : '?') + 'workspace=' + privateWorkshop.id;
+  const p = await app.add(owner, scoped('projects'), { name: 'Private archive' });
+  const part = await app.add(owner, scoped('inventory'), { name: 'Switch', initial: 20 });
+  await app.add(owner, scoped('bom'), { projectId: p.id, itemId: part.id, required: 3 });
+  await app.add(owner, scoped('purchases'), { name: 'Switch supplier', itemId: part.id });
+  await app.add(owner, scoped('prints'), { name: 'Switch enclosure', projectId: p.id });
+  const file = await app.api(scoped('files?target=projects&id=' + p.id + '&name=switch.stl'), {
+    cookie: owner, type: 'application/octet-stream', method: 'POST', raw: 'solid switch\nendsolid switch\n',
+  });
+  assert.equal(file.status, 201);
+  const filePath = 'files/' + file.value.id;
+  assert.equal((await app.api(filePath, { cookie: owner })).status, 404);
+  assert.equal((await app.api(scoped(filePath), { cookie: owner })).status, 200);
+  assert.equal((await app.api(scoped(filePath), { cookie: other })).status, 404);
+  assert.equal((await app.api(scoped('csv/projects'), { cookie: friend })).status, 404);
+  for (const list of ['projects','inventory','bom','purchases','prints','files']) {
+    assert.equal((await app.api(list, { cookie: owner })).value.length, 0);
+    assert.equal((await app.api(scoped(list), { cookie: owner })).value.length, 1);
+  }
+  assert.equal((await app.write(owner, 'stock', { itemId:part.id, kind:'adjust', quantity:1 })).status, 404);
+  assert.equal((await app.write(friend, 'workspaces', { name: 'Unapproved workshop' })).status, 403);
+  const memberPath = 'workspaces/' + privateWorkshop.id + '/members';
+  assert.equal((await app.write(owner, memberPath, { username:'friend', role:'friend' })).status, 200);
+  assert.equal((await app.api(scoped('inventory'), { cookie: friend })).status, 403);
+  const request = await app.add(friend, scoped('requests'), { name:'Fixture request', modelUrl:'https://example.test/fixture' });
+  assert.equal((await app.api('requests/' + request.id, { cookie: friend })).status, 404);
+  assert.equal((await app.api(scoped('requests/' + request.id), { cookie: friend })).status, 200);
+  assert.equal((await app.write(owner, memberPath, { username:'friend', role:null })).status, 200);
+  assert.equal((await app.api(scoped('requests/' + request.id), { cookie: friend })).status, 404);
+  await app.restart();
+  assert.equal((await app.api(scoped('projects'), { cookie: owner })).value[0].id, p.id);
+  await app.write(owner, 'workspaces/' + privateWorkshop.id, { name:'Workshop B archive', archived:true }, 'PATCH');
+  assert.equal((await app.api(scoped('projects'), { cookie: owner })).status, 404);
+  await app.write(owner, 'workspaces/' + privateWorkshop.id, { archived:false }, 'PATCH');
+  assert.equal((await app.api(scoped('projects'), { cookie: owner })).value[0].id, p.id);
+});
+
+test('backup restores workshop catalogue, membership and separate snapshots', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const workshop = await app.add(owner, 'workspaces', { name: 'Storage fixture' });
+  await app.write(owner, 'workspaces/' + workshop.id + '/members', { username:'friend', role:'friend' });
+  const project = await app.add(owner, 'projects?workspace=' + workshop.id, { name: 'Enclosure' });
+  const upload = await app.api('files?workspace=' + workshop.id + '&target=projects&id=' + project.id + '&name=part.stl', {
+    cookie: owner, method:'POST', type:'application/octet-stream', raw:'solid part\nendsolid part\n',
+  });
+  assert.equal(upload.status, 201);
+  const backup = join(app.root, 'backup'), restored = join(app.root, 'restored');
+  backupWorkspace(app.db, app.root, backup);
+  restoreWorkspace(backup, restored);
+  const restoredApp = await setup(t, restored);
+  const restoredOwner = await restoredApp.signIn('owner');
+  const restoredFriend = await restoredApp.signIn('friend');
+  assert.equal((await restoredApp.api('projects?workspace=' + workshop.id,{ cookie:restoredOwner })).value[0].id,project.id);
+  assert.equal((await restoredApp.api('files/' + upload.value.id + '?workspace=' + workshop.id,{ cookie:restoredOwner })).value,'solid part\nendsolid part\n');
+  assert.equal((await restoredApp.api('files/' + upload.value.id + '?workspace=' + workshop.id,{ cookie:restoredFriend })).status,404);
+  assert.equal((await restoredApp.api('requests?workspace=' + workshop.id,{ cookie:restoredFriend })).status,200);
+});
+
+test('migration keeps a phase-one stock reservation, records and requester identity in Personal workshop', async t => {
+  const root = mkdtempSync(join(tmpdir(),'makerhub-phase-one-'));
+  t.after(() => rmSync(root,{ recursive:true,force:true }));
+  const legacy = new DatabaseSync(join(root,'makerhub.sqlite'));
+  let project, part;
+  try {
+    for (const name of ['001_workspace.sql','002_request_submission.sql','003_bom_stock_index.sql']) {
+      legacy.exec(readFileSync(new URL('../server/migrations/' + name,import.meta.url),'utf8'));
+    }
+    legacy.exec('PRAGMA user_version=3');
+    createAccount(legacy,'owner','owner',password);
+    createAccount(legacy,'friend','friend',password);
+    project = saveRecord(legacy,'projects',{ name:'Legacy enclosure' });
+    part = saveRecord(legacy,'inventory',{ name:'Legacy shell', initial:11 });
+    const bom = saveRecord(legacy,'bom',{ projectId:project.id,itemId:part.id,required:7 });
+    changeStock(legacy,{ itemId:part.id,bomId:bom.id,kind:'reserve',quantity:7 });
+    legacy.prepare("INSERT INTO requests (id,account_id,data,status,created_at,updated_at,submitted_at) VALUES (?,(SELECT id FROM accounts WHERE username='friend'),?,'Submitted',?,?,?)")
+      .run(randomUUID(),JSON.stringify({ name:'Old request', copies:1 }),'2026-12-01','2026-12-01','2026-12-01');
+  } finally { legacy.close(); }
+  const app = await setup(t,root);
+  const owner = await app.signIn('owner');
+  const friend = await app.signIn('friend');
+  assert.equal((await app.api('projects?workspace=personal',{ cookie:owner })).value[0].id,project.id);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value[0].id,part.id);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value[0].available,4);
+  assert.equal((await app.api('bom',{ cookie:owner })).value[0].reserved,7);
+  assert.equal((await app.api('requests',{ cookie:friend })).value[0].name,'Old request');
+});
+
+test('project context keeps reusable requirements independent of BOM products with scoped links', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner'), friend = await app.signIn('friend');
+  const first = await app.add(owner,'projects',{ name:'Alarm housing', designDecisions:'Use removable front plate' });
+  const second = await app.add(owner,'projects',{ name:'Control face', subassemblyOf:first.id });
+  const item = await app.add(owner,'inventory',{ name:'SW-12A', initial:4 });
+  const bom = await app.add(owner,'bom',{ projectId:first.id,itemId:item.id,required:2 });
+  const path = 'projects/' + first.id + '/requirements';
+  const linked = await app.write(owner,path,{ quantity:2,bomId:bom.id,specification:{ name:'12 mm normally-open switch', dimensions:'12 mm', connector:'Two pins' } });
+  assert.equal(linked.status,200);
+  const specId = linked.value.specId;
+  const secondPath = 'projects/' + second.id + '/requirements';
+  assert.equal((await app.write(owner,secondPath,{ specId, quantity:2,bomId:bom.id })).status,400);
+  assert.equal((await app.write(owner,secondPath,{ specId, quantity:1 })).status,200);
+  assert.equal((await app.api(secondPath,{ cookie:owner })).value[0].bomId,null);
+  assert.equal((await app.write(owner,'projects/' + first.id,{ subassemblyOf:second.id },'PATCH')).status,409);
+  assert.equal((await app.write(owner,'bom/' + bom.id,{ required:3 },'PATCH')).status,409);
+  const updated = await app.write(owner,'component-specs/' + specId,{ name:'Momentary switch',dimensions:'12 mm',connector:'Two pins' },'PATCH');
+  assert.equal(updated.status,200);
+  assert.equal((await app.api(path,{ cookie:owner })).value[0].name,'Momentary switch');
+  assert.equal((await app.api(path,{ cookie:friend })).status,403);
+  assert.equal((await app.api(path + '?spec=' + specId,{ cookie:owner,method:'DELETE' })).status,200);
+  assert.equal((await app.api(path,{ cookie:owner })).value.length,0);
+  assert.equal((await app.api(secondPath,{ cookie:owner })).value[0].specId,specId);
+  assert.equal((await app.api('bom',{ cookie:owner })).value[0].itemId,item.id);
+});
+
+test('supplier quotes keep pack prices exact, apply price breaks, and receive stock units once', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const stock = await app.add(owner,'inventory',{ name:'4Ω 2W speaker',initial:3 });
+  const path = 'inventory/' + stock.id + '/offers';
+  const offer = await app.add(owner,path,{
+    supplier:'Pinduoduo fixture',variant:'4Ω 2W · two units',currency:'SGD',packSize:2,minimumPacks:1,
+    packPrice:'2.15',tiers:[{ minimumPacks:5,packPrice:'1.90' }],
+  });
+  const base = 'supplier-offers/' + offer.id;
+  const small = await app.write(owner,base + '/quote',{ quantity:1,offerVersion:offer.updatedAt });
+  assert.equal(small.status,200);
+  assert.equal(small.value.packs,1);
+  assert.equal(small.value.orderedUnits,2);
+  assert.equal(small.value.originalTotal,'2.15');
+  assert.equal(small.value.unitSgd,'1.075');
+  const request = { quantity:9,offerVersion:offer.updatedAt,intentId:randomUUID() };
+  const volume = await app.write(owner,base + '/quote',request);
+  assert.equal(volume.value.packs,5);
+  assert.equal(volume.value.orderedUnits,10);
+  assert.equal(volume.value.originalTotal,'9.5');
+  assert.equal(volume.value.tierAt,5);
+  assert.equal((await app.api('purchases',{ cookie:owner })).value.length,0);
+  const { purchase } = await app.add(owner,base + '/plan',request);
+  const retry = await app.add(owner,base + '/plan',request);
+  assert.equal(retry.purchase.id,purchase.id);
+  assert.equal((await app.api('purchases',{ cookie:owner })).value.length,1);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value[0].quantity,3);
+  assert.equal((await app.write(owner,'purchases/' + purchase.id,{ quantity:9 },'PATCH')).status,409);
+  assert.equal((await app.write(owner,'purchases/' + purchase.id,{ status:'Ordered' },'PATCH')).status,200);
+  for (let n=0;n<2;n++) assert.equal((await app.write(owner,'purchases/' + purchase.id + '/receive',{})).status,200);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value[0].quantity,13);
+  assert.equal((await app.api('purchases',{ cookie:owner })).value[0].packSize,2);
+});
+
+test('foreign-currency offers require a supplied rate for planning and reject wrong BOM links', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const part = await app.add(owner,'inventory',{ name:'Switch' });
+  const other = await app.add(owner,'inventory',{ name:'Wrong switch' });
+  const project = await app.add(owner,'projects',{ name:'Fixtures' });
+  const line = await app.add(owner,'bom',{ projectId:project.id,itemId:other.id,required:1 });
+  const offer = await app.add(owner,'inventory/' + part.id + '/offers',{
+    supplier:'Parts supplier',variant:'12 mm',currency:'CNY',packSize:10,minimumPacks:2,packPrice:'6.25',
+  });
+  const base = 'supplier-offers/' + offer.id;
+  const input = { quantity:1,offerVersion:offer.updatedAt };
+  const quote = await app.write(owner,base + '/quote',input);
+  assert.equal(quote.value.orderedUnits,20);
+  assert.equal(quote.value.estimatedSgd,null);
+  assert.equal((await app.write(owner,base + '/plan',input)).status,400);
+  assert.equal((await app.write(owner,base + '/quote',{ ...input,sgdRate:'0.185',bomId:line.id })).status,400);
+  const result = await app.write(owner,base + '/quote',{ ...input,sgdRate:'0.185' });
+  assert.equal(result.value.estimatedSgd,'2.3125');
+  assert.equal(result.value.unitSgd,'0.115625');
 });

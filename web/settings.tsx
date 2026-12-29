@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Download, FileCheck2, FileSpreadsheet } from 'lucide-react';
-import { errorText, patch, post, type Collection, type Settings, type Workspace } from './api';
+import { apiUrl, errorText, patch, post, type Collection, type Settings, type Workspace } from './api';
 import { fields, labels } from './fields';
 import { Feedback, FileInput, Modal } from './ui';
 
@@ -110,7 +110,7 @@ export function SettingsPage({ settings, saved, demo }: { settings: Settings; sa
         <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
       </form>
       <section className="panel inset"><h2>Exports and storage</h2><p>Download CSV records or export scheduled tasks for future Notionary integration.</p>
-        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={'/api/csv/' + kind} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href="/api/tasks/export" className="text-action"><Download size={16} /> Tasks JSON</a></div>
+        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={apiUrl('csv/' + kind)} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href={apiUrl('tasks/export')} className="text-action"><Download size={16} /> Tasks JSON</a></div>
         <hr /><h3>Local backup</h3><p>Use the project’s backup command to copy the database and attachments together.</p><code>npm run admin -- backup ./makerhub-backup</code>
         <p className="muted-text">{demo ? 'This isolated demo uses synthetic data.' : 'MakerHub is using its local database. Printer and server monitoring are unavailable.'}</p>
       </section>

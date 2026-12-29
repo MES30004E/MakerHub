@@ -2,9 +2,13 @@
 
 ## Backup and restore
 
-Run `npm run admin -- backup /path/to/new-backup` with the same `MAKERHUB_DATA_DIR` as the server. The backup starts with a consistent SQLite snapshot, removes live sessions and collects every referenced attachment, including items in trash. The manifest records schema version, database hash and each unique attachment’s hash and size. Original passwords are never stored in plaintext. The backup contains account password hashes and all private records and should be protected as private data.
+Run `npm run admin -- backup /path/to/new-backup` with the same `MAKERHUB_DATA_DIR` as the server. The backup snapshots the workspace catalogue and each registered workshop, strips live sessions and copies referenced attachments including items in trash. Each workspace snapshot is consistent on its own. For a coordinated maintenance checkpoint, stop application writes while taking the backup. The manifest records schema version, database hash and each unique attachment’s hash and size. Original passwords are never stored in plaintext. The backup contains account password hashes and all private records and should be protected as private data.
 
 Run `npm run admin -- restore /path/to/backup /path/to/new-workspace`. Restore checks the database digest, SQLite integrity and foreign keys, then verifies every attachment. You can trial the result on a different port. The command rejects existing destinations. A backup on the same SSD cannot recover from SSD failure. Copy verified backups to separate approved storage. Backup manifests detect accidental corruption. Authenticity depends on custody of the backup.
+
+## Local filesystem
+
+Use an internal disk with SQLite-compatible locking and durability. The external exFAT checkout is suitable for source files. Keep active SQLite, its WAL and attachment data in a dedicated directory on a verified filesystem. `MAKERHUB_DATA_DIR` selects the directory. To relocate a legacy store, back it up from the current directory, restore into a new path on the internal disk, then start with that new path. This preserves the old store for rollback.
 
 ## GS65 container draft
 

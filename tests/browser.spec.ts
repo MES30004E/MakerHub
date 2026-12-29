@@ -174,3 +174,79 @@ test('changing accounts in another tab removes the owner workspace from the firs
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toHaveCount(0);
   await expect(page.getByRole('navigation',{ name:'Workshop' })).toHaveCount(0);
 });
+
+test('owners switch, rename and archive isolated workspaces while preserving Personal workshop', async ({ page }) => {
+  await signIn(page,'owner');
+  await navigate(page,'Projects');
+  const toggle = page.getByRole('button',{ name:'Open navigation' });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole('button',{ name:'Switch workspace, current Personal workshop' }).click();
+  const menu = page.getByRole('navigation',{ name:'Available workspaces' });
+  await expect(menu.getByRole('link',{ name:/Personal workshop/ })).toHaveAttribute('aria-current','page');
+  await page.getByRole('button',{ name:'New workspace',exact:true }).click();
+  await page.getByLabel('Workspace name',{ exact:true }).fill('Electronics bench');
+  await page.getByRole('button',{ name:'Create workspace',exact:true }).click();
+  await expect(page).toHaveURL(/workspace=/);
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  await expect(page.getByText('No active projects yet.')).toBeVisible();
+  await navigate(page,'Settings');
+  const access = page.getByRole('region',{ name:'Workspace access' });
+  await access.getByLabel('Workspace name',{ exact:true }).fill('Prototype bench');
+  await access.getByRole('button',{ name:'Save workspace name' }).click();
+  if (await toggle.isVisible()) {
+    await toggle.click();
+    const current = page.getByRole('button',{ name:'Switch workspace, current Prototype bench' });
+    await expect(current).toBeVisible();
+    await current.click();
+    await page.getByRole('button',{ name:'Workspace settings',exact:true }).click();
+  } else await expect(page.getByRole('button',{ name:'Switch workspace, current Prototype bench' })).toBeVisible();
+  await access.getByRole('button',{ name:'Archive workspace',exact:true }).click();
+  await access.getByRole('button',{ name:'Confirm archive',exact:true }).click();
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  await expect(page).toHaveURL(url => !url.searchParams.has('workspace'));
+  await navigate(page,'Projects');
+  await page.getByRole('textbox',{ name:'Search projects' }).fill('Modular bench lighting');
+  await expect(page.getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Restore Prototype bench',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Restore Prototype bench',exact:true })).toHaveCount(0);
+});
+
+test('project context captures decisions and a component specification without a catalogue product', async ({ page },info) => {
+  await signIn(page,'owner');
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:'New project',exact:true }).click();
+  await page.getByLabel('Project name').fill('Sensor rig ' + info.project.name);
+  await page.getByRole('button',{ name:'Create project',exact:true }).click();
+  await page.getByRole('button',{ name:'Project context',exact:true }).click();
+  await page.getByRole('button',{ name:'Edit context' }).click();
+  await page.getByLabel('Design decisions').fill('Removable upper face');
+  await page.getByRole('button',{ name:'Save context' }).click();
+  await expect(page.getByText('Removable upper face')).toBeVisible();
+  await page.getByRole('button',{ name:'New specification' }).click();
+  await page.getByLabel('Component name').fill('Momentary switch');
+  await page.getByLabel('Dimensions').fill('12 mm');
+  await page.getByRole('button',{ name:'Save specification' }).click();
+  await expect(page.getByText('Momentary switch · 1 required')).toBeVisible();
+  await expect(page.getByText('No BOM part selected')).toBeVisible();
+});
+
+test('a pack quote becomes a purchase only after confirmation and preserves stock-unit quantities', async ({ page },info) => {
+  await signIn(page,'owner');
+  await navigate(page,'Inventory');
+  await page.getByRole('button',{ name:'New part',exact:true }).click();
+  await page.getByLabel('Part name').fill('Speaker ' + info.project.name);
+  await page.getByRole('button',{ name:'Create part',exact:true }).click();
+  await page.getByRole('button',{ name:'Suppliers',exact:true }).click();
+  await page.getByRole('button',{ name:'Add supplier offer',exact:true }).click();
+  await page.getByRole('textbox',{ name:'Supplier',exact:true }).fill('Speaker shop');
+  await page.getByLabel('Selected variant').fill('4Ω 2W pair');
+  await page.getByLabel('Base price per pack').fill('2.15');
+  await page.getByLabel('Units per pack').fill('2');
+  await page.getByRole('button',{ name:'Save supplier offer',exact:true }).click();
+  await page.getByRole('button',{ name:'Calculate purchase',exact:true }).click();
+  await page.getByRole('button',{ name:'Calculate pack cost',exact:true }).click();
+  await expect(page.getByText('1.075',{ exact:true })).toBeVisible();
+  await page.getByRole('button',{ name:'Add to shopping list',exact:true }).click();
+  await expect(page.getByText('1 pack of 2 · SGD 1.075 per stock unit before shipping')).toBeVisible();
+});

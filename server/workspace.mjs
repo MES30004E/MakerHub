@@ -60,9 +60,18 @@ function projectRecord(db, kind, row) {
       shortage: Math.max(0, remaining - (stock.quantity - elsewhere)),
       estimated: Math.round(record.required * JSON.parse(stock.data).unitCost * 100) / 100, ...totals };
   }
-  if (kind === 'purchases') return { ...record, receivedAt: row.received_at, status: row.received_at ? 'Received' : record.status };
+  if (kind === 'purchases') {
+    const quote = db.prepare('SELECT data FROM supplier_order_quotes WHERE purchase_id=?').get(row.id);
+    const terms = quote ? JSON.parse(quote.data) : null;
+    return { ...record, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
+      ...(terms && { supplierOfferId:terms.offerId, packSize:terms.packSize,packs:terms.packs,quotedUnitSgd:terms.unitSgd }) };
+  }
   if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record) };
   return record;
+}
+
+export function recordById(db, kind, id) {
+  return projectRecord(db,kind,rowFor(db,kind,id));
 }
 
 export function listRecords(db, kind) {
@@ -79,6 +88,19 @@ function checkLinks(db, kind, id, data, prior) {
   if (data.relatedId) {
     if (data.relatedId === id) throw new HttpError(400, 'Select a different related project.');
     rowFor(db, 'projects', data.relatedId);
+  }
+  let assembly = data.subassemblyOf;
+  const visited = new Set([id]);
+  while (assembly) {
+    if (visited.has(assembly)) throw new HttpError(409,'A project cannot be its own subassembly.');
+    visited.add(assembly);
+    assembly = JSON.parse(rowFor(db,'projects',assembly).data).subassemblyOf;
+  }
+  if (kind === 'bom' && prior) {
+    const specification = db.prepare('SELECT quantity FROM project_requirements WHERE bom_id=?').get(id);
+    if (specification && specification.quantity !== data.required) {
+      throw new HttpError(409,'Unlink the component requirement before changing the BOM quantity.');
+    }
   }
   if (data.parentId) {
     const parent = rowFor(db, 'tasks', data.parentId);
@@ -115,6 +137,12 @@ function checkLinks(db, kind, id, data, prior) {
   }
   if (kind === 'inventory' && prior && data.unit !== JSON.parse(prior.data).unit) {
     throw new HttpError(409, 'Create a separate part to track stock in a different unit.');
+  }
+  if (kind === 'purchases' && prior && db.prepare('SELECT 1 FROM supplier_order_quotes WHERE purchase_id=?').get(id)) {
+    const previous = JSON.parse(prior.data);
+    if (['projectId','itemId','bomId','quantity','supplier','variant','currency','originalCost','estimatedSgd','url'].some(key => previous[key] !== data[key])) {
+      throw new HttpError(409,'Create a new plan to change a quoted purchase’s part, supplier, quantity or costs.');
+    }
   }
   if (kind === 'purchases' && prior?.received_at) {
     const previous = JSON.parse(prior.data);

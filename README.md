@@ -19,7 +19,13 @@ Open [http://127.0.0.1:4178](http://127.0.0.1:4178) and sign in as `owner` with 
 npm run admin -- account friend guest
 ```
 
-`MAKERHUB_DATA_DIR` sets the database and attachment root. Use the same value for the server, development runner and admin commands. The default is `.data/`. Data persists after restart. The minimum supported storage setup is a single process writing to a local volume with SQLite-compatible locking.
+`MAKERHUB_DATA_DIR` sets the database and attachment root. Use the same value for the server, development runner and admin commands. New installs use the operating system data directory (`~/Library/Application Support/MakerHub` on macOS, and `${XDG_DATA_HOME:-~/.local/share}/MakerHub` on Linux). A checkout with an existing `.data/makerhub.sqlite` keeps that store. Use an explicit path on an internal filesystem for SQLite when the source sits on exFAT. Data persists after restart. The minimum supported storage setup is a single process writing to a local volume with SQLite-compatible locking.
+
+## Manage workspaces
+
+Use the workspace selector to switch workshops or start a new one. Workspace settings control the name, assigned local accounts and archive state. Existing data is in Personal workshop. Projects in one workspace can reserve the same physical part from a common balance.
+
+Project details include **Project context**, where you can record decisions and attach reusable component specifications before selecting a BOM part. Open **Suppliers** from a stock part or BOM line to compare pack prices and confirm a proposed purchase.
 
 ## Explore the isolated demo
 
@@ -59,6 +65,8 @@ The restored owner signs in again at [http://127.0.0.1:4182](http://127.0.0.1:41
 ## Documentation
 
 - [Architecture and research](docs/ARCHITECTURE.md)
+- [Feature matrix](docs/FEATURE_MATRIX.md)
+- [Reference-code audit](docs/REFERENCE_RESEARCH.md)
 - [Feature status, roadmap and test evidence](docs/HANDOVER.md)
 - [Security and privacy](docs/SECURITY.md)
 - [Spreadsheet and Notionary data exchange](docs/DATA_EXCHANGE.md)

@@ -15,3 +15,11 @@ A later friend frontend may use a free static host such as GitHub Pages. Auth an
 5. Delete cloud bytes after confirmed transfer and the retention period. Never time out a record silently. Show paused, full or unavailable staging before telling the friend a request was accepted. Provide an approved manual option for oversized models, such as a shared model URL with an agreed access policy.
 
 The local protocol fixtures exercise outage, attachment integrity, preserved submission time and lost acknowledgements. There is no live worker or cloud schema. Follow-up qualification requires real RLS policies, separate identities, private object permissions, idempotent claims, versioned outbox retries, abuse limits and free-tier availability tests against an approved test project. [Supabase production security checklist](https://supabase.com/docs/guides/security/production-checklist)
+
+## Authentication preparation
+
+MakerHub will keep its local owner credentials and separate the hosted requester identity from local workspace access. A future approved Supabase test project should map each verified Auth subject to a requester identity and bind it to an invitation or explicit workspace membership. Never accept a requested role from a sign-up form or a provider profile.
+
+Notionary's login component, provider-readiness API and callback/recovery routes were inspected read-only. Useful patterns include separate sign-in, sign-up and recovery modes, neutral verification feedback, exact callback routing and hiding a provider unless server configuration and hosted readiness both allow it. MakerHub will use compatible patterns in its own interface. Local access must continue if hosted provider discovery fails.
+
+The future portal needs sign-up, email verification, password sign-in and recovery, a gated Continue with Google action, profile and membership invitations. Apple can remain an optional provider only when an approved account and configuration are available. Verify callback allowlists, token exchange, email recovery, restricted requester defaults, invitation replay and owner access during hosted outages in a test environment before making any listener public.

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Box, CalendarDays, CircleAlert, ClipboardList, Clock3, FolderKanban, Inbox, Layers3, Package, Plus, Printer, ShoppingBag, type LucideIcon } from 'lucide-react';
-import { cash, dateLabel, label, num, str, type Section, type WorkRecord, type Workspace } from './api';
+import { apiUrl, cash, dateLabel, label, num, str, type Section, type WorkRecord, type Workspace } from './api';
 import { Empty, Pill } from './ui';
 
 export const projectIcon = (category: string) => ({
@@ -12,7 +12,7 @@ export function ProjectMark({ row, size = 19 }: { row: WorkRecord; size?: number
   const cover = str(row,'coverFileId');
   const [failed,setFailed] = useState('');
   const Glyph = category === '3D printing' ? Layers3 : category === 'Electronics' ? Box : FolderKanban;
-  return <span className={'project-mark ' + projectIcon(category)}>{cover && failed !== cover ? <img alt="" loading="lazy" src={'/api/files/' + cover + '?preview=1'} onError={() => setFailed(cover)} /> : <Glyph size={size} />}</span>;
+  return <span className={'project-mark ' + projectIcon(category)}>{cover && failed !== cover ? <img alt="" loading="lazy" src={apiUrl('files/' + cover + '?preview=1')} onError={() => setFailed(cover)} /> : <Glyph size={size} />}</span>;
 }
 
 export function Overview({ data, go, open, create }: {

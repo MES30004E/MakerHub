@@ -8,6 +8,9 @@ import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
+import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
+import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
+import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { previewImport, commitImport, undoImport, exportCsv } from './csv.mjs';
 export { createAccount } from './auth.mjs';
 
@@ -90,7 +93,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
   const secure = publicUrl.protocol === 'https:';
   if (demo && (secure || !loopback.has(publicUrl.hostname))) throw new Error('Demo mode requires loopback HTTP.');
   const dataRoot = resolve(root);
-  const db = openWorkspace(dataRoot);
+  const registry = openWorkspace(dataRoot);
+  const stores = workshopStores(registry,dataRoot);
   const throttle = requestLimit();
   let uploads = 0;
 
@@ -116,24 +120,52 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
       throttle('write:' + req.socket.remoteAddress, 240);
     }
     if (kind === 'health' && !key && method === 'GET') {
-      db.prepare('SELECT 1').get();
+      registry.prepare('SELECT 1').get();
       return json(res, 200, { ok: true, demo });
     }
     const cookie = cookieSettings(publicUrl.origin,secure);
-    const actor = currentActor(db, req, cookie);
+    const account = currentActor(registry, req, cookie);
+    function sessionView(account) {
+      if (!account) return { actor:null,demo };
+      return { actor:{ username:account.username,role:account.role },workspaces:listWorkshops(registry,account),demo };
+    }
     if (kind === 'session' && !key) {
-      if (method === 'GET') return json(res, 200, { actor: actor ? { username: actor.username, role: actor.role } : null, demo });
+      if (method === 'GET') return json(res, 200, sessionView(account));
       if (method === 'POST') {
         throttle('login:' + req.socket.remoteAddress, 24);
         const input = await parseJson(req, 8192);
-        return json(res, 200, { actor: atomic(db, () => signIn(db, req, res, cookie, input)), demo });
+        const signed = atomic(registry, () => signIn(registry, req, res, cookie, input));
+        const account = registry.prepare('SELECT id,username,role FROM accounts WHERE username=?').get(signed.username);
+        return json(res, 200, sessionView(account));
       }
       if (method === 'DELETE') {
-        signOut(db, req, res, cookie);
+        signOut(registry, req, res, cookie);
         return json(res, 200, { actor: null, demo });
       }
     }
-    if (!actor) throw new HttpError(401, 'Sign in to continue.');
+    if (!account) throw new HttpError(401, 'Sign in to continue.');
+    function assertSession() {
+      if (currentActor(registry, req, cookie)?.id !== account.id) throw new HttpError(401, 'Sign in to continue.');
+    }
+    if (kind === 'workspaces') {
+      if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
+      if (method === 'GET' && action === 'members') return json(res, 200, stores.members(account,key));
+      const input = await parseJson(req,8192);
+      assertSession();
+      if (method === 'POST' && !key) return json(res, 201, stores.create(account,input));
+      if (method === 'PATCH' && key && !action) return json(res, 200, stores.update(account,key,input));
+      if (method === 'POST' && action === 'members') return json(res, 200, stores.setMember(account,key,input));
+      throw new HttpError(404,'Endpoint not found.');
+    }
+    const requested = url.searchParams.getAll('workspace');
+    if (requested.length > 1) throw new HttpError(400, 'Choose one workspace.');
+    const scope = workshopAccess(registry, account, requested[0] ?? personal);
+    const { db, root: storageRoot } = stores.get(scope.id);
+    const actor = { ...account,role:scope.role };
+    function assertScope() {
+      assertSession();
+      if (workshopAccess(registry,account,scope.id).role !== scope.role) throw new HttpError(403, 'Workspace access changed. Reopen the workspace.');
+    }
     if (actor.role !== 'owner' && !['requests','files'].includes(kind)) throw new HttpError(403, 'Owner access is required.');
 
     if (kind === 'files' && method === 'POST' && !key) {
@@ -141,24 +173,24 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
       uploads += 1;
       try {
         const bytes = await body(req, maxFile, 'application/octet-stream');
-        if (!currentActor(db, req, cookie)) throw new HttpError(401, 'Sign in to continue.');
+        assertScope();
         const target = url.searchParams.get('target');
         const targetId = url.searchParams.get('id');
         const name = url.searchParams.get('name');
-        const result = addFile(db, dataRoot, actor, target, targetId, name, bytes);
+        const result = addFile(db, storageRoot, actor, target, targetId, name, bytes);
         return json(res, result.status, result.value);
       } finally {
         uploads -= 1;
       }
     }
     const input = method === 'POST' || method === 'PATCH' ? await parseJson(req, kind === 'csv' ? 524288 : 65536) : {};
-    if (method !== 'GET' && !currentActor(db, req, cookie)) throw new HttpError(401, 'Sign in to continue.');
+    if (method !== 'GET') assertScope();
     if (kind === 'files') {
       if (method === 'GET' && !key) return json(res, 200, listFiles(db, actor, url.searchParams.get('target'), url.searchParams.get('id')));
       const id = referenceId(key);
       if (method === 'GET' && !action) {
         const preview = url.searchParams.get('preview') === '1';
-        const { file, bytes, type } = download(db, dataRoot, actor, id, preview);
+        const { file, bytes, type } = download(db, storageRoot, actor, id, preview);
         const disposition = preview ? 'inline' : "attachment; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16));
         res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length, 'Content-Disposition': disposition });
@@ -174,6 +206,30 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
         const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
         return json(res, result.status, result.value);
       }
+    }
+    if (kind === 'component-specs' && !action) {
+      if (method === 'GET' && !key) return json(res, 200, componentLibrary(db));
+      if (method === 'PATCH' && key) return json(res, 200, updateSpecification(db,referenceId(key),input));
+    }
+    if (kind === 'projects' && key && action === 'requirements') {
+      const project = referenceId(key);
+      if (method === 'GET') return json(res, 200, projectRequirements(db,project));
+      if (method === 'POST') return json(res, 200, atomic(db, () => saveProjectRequirement(db,project,input)));
+      if (method === 'DELETE') return json(res, 200, unlinkProjectRequirement(db,project,referenceId(url.searchParams.get('spec'))));
+    }
+    if (kind === 'inventory' && key && action === 'offers') {
+      const item = referenceId(key);
+      if (method === 'GET') return json(res, 200, offersFor(db,item));
+      if (method === 'POST') return json(res, 201, saveOffer(db,item,null,input));
+    }
+    if (kind === 'supplier-offers' && key) {
+      const id = referenceId(key);
+      if (method === 'PATCH' && !action) {
+        const { itemId,...terms } = input;
+        return json(res, 200, saveOffer(db,referenceId(itemId),id,terms));
+      }
+      if (method === 'POST' && action === 'quote') return json(res, 200, quoteOffer(db,id,input));
+      if (method === 'POST' && action === 'plan') return json(res, 201, atomic(db, () => planOffer(db,id,input)));
     }
     if (collections.includes(kind)) {
       if (method === 'GET' && !key) return json(res, 200, listRecords(db, kind));
@@ -218,7 +274,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
   });
   server.maxConnections = 60;
   return {
-    db,
+    db: registry,
     get origin() { return publicUrl.origin; },
     listen(port, host = '127.0.0.1') {
       if (demo && host !== '127.0.0.1') throw new Error('Demo mode binds to IPv4 loopback only.');
@@ -236,7 +292,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false 
     },
     async close() {
       if (server.listening) await new Promise(done => server.close(done));
-      db.close();
+      stores.close();
+      registry.close();
     },
   };
 }

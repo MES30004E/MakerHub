@@ -1,7 +1,12 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { existsSync } from 'node:fs';
 
 export function workspaceRoot() {
-  return resolve(process.env.MAKERHUB_DATA_DIR || '.data');
+  if (process.env.MAKERHUB_DATA_DIR) return resolve(process.env.MAKERHUB_DATA_DIR);
+  if (existsSync('.data/makerhub.sqlite')) return resolve('.data');
+  const local = process.platform === 'darwin' ? join(homedir(),'Library','Application Support') : join(homedir(),'.local','share');
+  return join(process.env.XDG_DATA_HOME || local,'MakerHub');
 }
 
 export function listenConfig() {

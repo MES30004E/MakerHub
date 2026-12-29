@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { api, cash, dateLabel, errorText, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
+import { apiUrl, api, cash, dateLabel, errorText, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectMark } from './overview';
 import { Empty, ExternalLink, Feedback, Pill } from './ui';
@@ -46,9 +46,9 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
     <div className="page-heading">
       <div><h1>{labels[kind]}</h1><p>{subtitle[kind]}</p></div>
       <div className="heading-actions">
-        {kind === 'tasks' ? <a className="button" href="/api/tasks/export"><Download size={16} /> Task export</a> : <>
+        {kind === 'tasks' ? <a className="button" href={apiUrl('tasks/export')}><Download size={16} /> Task export</a> : <>
           <button className="button" onClick={importCsv}><FileSpreadsheet size={16} /> Import CSV</button>
-          <a aria-label={'Export ' + labels[kind] + ' CSV'} title="Export CSV" className="button square" href={'/api/csv/' + kind}><Download size={17} /></a>
+          <a aria-label={'Export ' + labels[kind] + ' CSV'} title="Export CSV" className="button square" href={apiUrl('csv/' + kind)}><Download size={17} /></a>
         </>}
         <button className="button primary" onClick={() => create(kind)}><Plus size={17} /> New {singular[kind]}</button>
       </div>

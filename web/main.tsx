@@ -5,14 +5,17 @@ import {
   HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, Sun, Wrench, X,
 } from 'lucide-react';
-import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Section, type Session, type Settings, type Values, type WorkRecord, type Workspace } from './api';
+import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
 import { Overview } from './overview';
+import { ProjectContext } from './project-context';
+import { SupplierOffers } from './supplier-offers';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { CsvImport, SettingsPage } from './settings';
 import { CostBreakdown, Empty, Feedback, Form, Modal, Pill } from './ui';
+import { NewWorkspace, WorkspaceAdministration, WorkspaceLinks, WorkspaceMenu } from './workshops';
 import './style.css';
 
 const nav = [
@@ -34,7 +37,7 @@ type DialogState =
   | { type:'stock'; itemId:string; bomId?:string; back?:{ kind:Collection; id:string } }
   | { type:'csv'; kind:Collection }
   | { type:'request'; row:WorkRecord }
-  | { type:'new-request' | 'search' | 'quick-add' };
+  | { type:'new-request' | 'search' | 'quick-add' | 'new-workspace' };
 
 function loadPreference(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -131,11 +134,23 @@ function App() {
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
   if (!session.actor) return <Login demo={session.demo} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
-  return <Workshop key={session.actor.role + ':' + session.actor.username} actor={session.actor} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo })} />;
+  const workspaces = session.workspaces ?? [];
+  const active = new URLSearchParams(location.search).get('workspace') ?? 'personal';
+  const workshop = workspaces.find(item => item.id === active && !item.archivedAt);
+  if (!workshop) return <main className="shell-loading"><Brand /><h1>Workspace unavailable</h1>
+    <p>Choose an available workspace below or ask its owner for access.</p>
+    <WorkspaceLinks workspaces={workspaces} />
+    <Feedback error={failure} />
+    <button className="button" onClick={() => void api('session',{ method:'DELETE' })
+      .then(() => publish({ actor:null,demo:session.demo })).catch(err => setFailure(errorText(err)))}>Sign out</button>
+  </main>;
+  const actor = { ...session.actor, role:workshop.role };
+  return <Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
+    canCreate={session.actor.role === 'owner'} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo })} />;
 }
 
-function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
-  actor: Actor; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
+function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate }: {
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -213,8 +228,9 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
       <aside className={'sidebar' + (mobile ? ' mobile-open' : '')}>
         <button className="sidebar-brand" onClick={() => go('overview')} aria-label="Workshop overview"><Brand name={data?.settings.brand} /></button>
         <div className="workspace-box">
-          <button className="workspace-picker" aria-expanded={workspaceMenu} onClick={() => setWorkspaceMenu(value => !value)}><span className="workspace-avatar"><Wrench size={17} /></span><span><strong>Personal workshop</strong><small>{demo ? 'Demo workspace' : 'Local workspace'}</small></span><ChevronDown size={16} /></button>
-          {workspaceMenu && <div className="workspace-menu"><button onClick={() => go('settings')}><Settings2 size={15} /> Workspace settings</button><button onClick={() => { create('projects');setWorkspaceMenu(false); }}><Plus size={15} /> New project</button></div>}
+          <button className="workspace-picker" aria-expanded={workspaceMenu} aria-label={'Switch workspace, current ' + workshop.name} onClick={() => setWorkspaceMenu(value => !value)}><span className="workspace-avatar"><Wrench size={17} /></span><span><strong>{workshop.name}</strong><small>{demo ? 'Demo workspace' : 'Local workspace'}</small></span><ChevronDown size={16} /></button>
+          {workspaceMenu && <WorkspaceMenu workshop={workshop} workspaces={workspaces} canCreate={canCreate}
+            settings={() => go('settings')} create={() => { setWorkspaceMenu(false);setDialog({ type:'new-workspace' }); }} />}
         </div>
         <nav aria-label="Workshop">
           {['Workspace','Workshop','Manage'].map(group => <div className="nav-group" key={group}><p>{group}</p>
@@ -234,7 +250,9 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
       <header className="topbar">
         <div className="breadcrumb">
           {owner ? <><button className="icon-button mobile-toggle" onClick={() => setMobile(value => !value)} aria-expanded={mobile} aria-label={mobile ? 'Close navigation' : 'Open navigation'}>{mobile ? <X size={20} /> : <Menu size={21} />}</button>
-            <span className="crumb-workspace">Workspace</span><ChevronRight size={14} /><strong>{nav.find(item => item.id === section)?.title}</strong></> : <Brand />}
+            <span className="crumb-workspace">{workshop.name}</span><ChevronRight size={14} /><strong>{nav.find(item => item.id === section)?.title}</strong></> : <><Brand />{workspaces.filter(row => !row.archivedAt).length > 1 && <details className="requester-workshops">
+              <summary>{workshop.name}</summary><div className="workspace-menu"><WorkspaceLinks workspaces={workspaces} active={workshop.id} /></div>
+            </details>}</>}
         </div>
         <div className="top-actions">
           {owner && <><button className="search-trigger" aria-label="Search workspace" onClick={() => setDialog({ type:'search' })}><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></button>
@@ -254,7 +272,10 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
           {collections.includes(section as Collection) && <CollectionPage key={section} kind={section as Collection} data={data} create={create} open={open} importCsv={() => setDialog({ type:'csv',kind:section as Collection })} />}
           {section === 'files' && <FileManager data={data} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
-          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} />}
+          {section === 'settings' && <>
+            <SettingsPage settings={data.settings} saved={refresh} demo={demo} />
+            <WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} changed={() => authChanged(false)} />
+          </>}
         </>}
       </main>
     </div>
@@ -263,6 +284,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged }: {
     {dialog?.type === 'quick-add' && data && <Modal title="Quick add" onClose={close}><div className="quick-list">
       {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span><ArrowRight size={15} /></button>)}
     </div></Modal>}
+    {dialog?.type === 'new-workspace' && <NewWorkspace close={close} />}
     {dialog?.type === 'new-request' && <NewRequest close={() => { close();void refresh(); }} saved={async row => { await refresh();openRequest(row); }} />}
     {dialog?.type === 'request' && <RequestView key={dialog.row.id} row={dialog.row} actor={actor} data={data} close={close} refresh={refresh} printOpened={id => { go('prints');setDialog({ type:'record',kind:'prints',id }); }} />}
     {dialog?.type === 'csv' && data && <CsvImport kind={dialog.kind} data={data} close={close} refresh={refresh} />}
@@ -287,6 +309,10 @@ function RecordEditor({ kind,data,record,defaults,close,saved }: {
   };
   const config = fields(kind,data,record,defaults).filter(field =>
     record?.status !== 'Received' || ['actualSgd','tracking','warranty','notes'].includes(field.key));
+  if (record?.supplierOfferId && record.status !== 'Received') {
+    const editable = new Set(['name','status','shippingSgd','actualSgd','tracking','warranty','notes']);
+    config.splice(0,config.length,...config.filter(field => editable.has(field.key)));
+  }
   if (record?.status === 'Received') config.forEach(field => { field.advanced = false; });
   const spool = (row: Values) => data.inventory.find(part => part.id === row.spoolId);
   return <Modal title={record ? 'Edit ' + singular[kind] : 'New ' + singular[kind]} onClose={close} wide>
@@ -310,6 +336,7 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
   const [tab,setTab] = useState('Details');
   const title = kind === 'bom' ? label(data.inventory.find(part => part.id === row.itemId) ?? {}) : label(row);
   const files = ['projects','prints','inventory'].includes(kind);
+  const supplierItem = kind === 'inventory' ? row : kind === 'bom' ? data.inventory.find(item => item.id === row.itemId) : undefined;
   const uncovered = num(row,'shortage') - num(row,'ordered') - num(row,'selected');
   return <Modal title={title} onClose={close} wide><div className="detail-body">
     <div className="detail-top">{str(row,'status') && <Pill status={str(row,'status')} />}
@@ -320,18 +347,21 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
         <button className="button" onClick={edit}>{row.status === 'Received' ? 'Edit payment and warranty' : 'Edit ' + singular[kind]}</button>
       </div>
     </div>
-    {files && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Tasks','BOM','Purchases','Files'] : kind === 'inventory' ? ['Details','History','Files'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
+    {(files || kind === 'bom') && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Project context','Tasks','BOM','Purchases','Files'] : kind === 'inventory' ? ['Details','Suppliers','History','Files'] : kind === 'bom' ? ['Details','Suppliers'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
     {tab === 'Details' && <>
       {kind === 'bom' && <div className="bom-meter">{[['Owned',num(row,'owned')],['Issued to project',num(row,'issued')],['Reserved elsewhere',num(row,'elsewhere')],['This reservation',num(row,'reserved')],['Shortage',num(row,'shortage')],['For purchase',num(row,'selected')],['Ordered',num(row,'ordered')],['Received',num(row,'received')],['Estimated',cash(num(row,'estimated'))],['Actual',typeof row.actual === 'number' ? cash(row.actual) : '—']].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</div>}
       {kind === 'bom' && uncovered > 0 && <button className="button primary" onClick={() => create('purchases',{ projectId:str(row,'projectId'),itemId:str(row,'itemId'),bomId:row.id,quantity:uncovered,name:title,status:'To order' })}><ShoppingBag size={16} /> Plan shortage purchase</button>}
       <FieldSummary kind={kind} row={row} data={data} />
       {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
+      {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · SGD {str(row,'quotedUnitSgd')} per stock unit before shipping</p>}
       {kind === 'purchases' && <ReceiveButton row={row} refresh={refresh} />}
     </>}
+    {tab === 'Project context' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('BOM')} showFiles={() => setTab('Files')} />}
     {tab === 'Files' && <>
       <FileManager target={kind} id={row.id} project={kind === 'projects' ? row : undefined} refreshProject={refresh} />
       {kind === 'prints' && str(row,'requestId') && <section><h3>Source request attachments</h3><FileManager target="requests" id={str(row,'requestId')} canUpload={false} /></section>}
     </>}
+    {tab === 'Suppliers' && supplierItem && <SupplierOffers item={supplierItem} workspace={data} bom={kind === 'bom' ? row : undefined} refresh={refresh} openPurchase={purchase => open('purchases',purchase)} />}
     {tab === 'History' && <StockHistory data={data} itemId={row.id} />}
     {kind === 'projects' && ['Tasks','BOM','Purchases'].includes(tab) && (() => {
       const linked = tab === 'Tasks' ? 'tasks' : tab === 'BOM' ? 'bom' : 'purchases';
