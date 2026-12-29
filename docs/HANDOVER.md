@@ -62,6 +62,13 @@ Lint, TypeScript, production build and all 29 Node tests passed. All 24 desktop/
 
 The owner can explicitly send one selected screenshot or recording frame to a trusted Ollama listener on loopback. The adapter targets `qwen3.5:9b`, validates the structured response and uses the regular purchase review and deterministic quote. OCR remains independent. An offline probe leaves the job queued across restarts. Cancellation, a deadline, three total OCR or vision analysis attempts per review, and manual edits are supported.
 
-Local native setup and the proposed restricted GS65-to-GS66 forward are in [Shopping assistant](SHOPPING_ASSISTANT.md). The production configuration remains disabled by default. The desktop/mobile test stub served the speaker fixture and the Node HTTP tests exercised offline restart and malformed or cancelled output. These tests did not run Qwen, use real listing evidence or change SSH configuration. Filament and model improvements are the next local product work. Physical qualification, comparison with PaddleOCR, authentication preparation, Docker execution and extended imports remain pending.
+Local native setup and the proposed restricted GS65-to-GS66 forward are in [Shopping assistant](SHOPPING_ASSISTANT.md). The production configuration remains disabled by default. The desktop/mobile test stub served the speaker fixture and the Node HTTP tests exercised offline restart and malformed or cancelled output. These tests did not run Qwen, use real listing evidence or change SSH configuration. Filament and model improvements are the next local product work. Physical qualification, authentication preparation, Docker execution and extended imports remain pending.
 
 Final verification passed lint, TypeScript and the production build, 31 Node tests and 26 Playwright checks on desktop and mobile Chrome.
+
+
+## Phase 2 OCR comparison and iPhone handoff
+
+The repeatable local benchmark used the same four synthetic captures for Tesseract.js and PaddleOCR. Tesseract.js passed 15 of 16 at 364–448 ms per cold process. PP-OCRv5 mobile passed all 16, including the speaker impedance, at 1,918–2,356 ms per cold process. These are Apple Silicon measurements. MakerHub keeps its Tesseract runtime option and its manual flow. The Paddle dependencies and model files were isolated from the app. The PWA Share Target issue and iPhone Shortcuts capabilities were reviewed. The normal upload is available, and physical iPhone handoff remains unverified. [Benchmark and capture notes](SHOPPING_ASSISTANT.md)
+
+The next local increment can add manufacturer, tare and purchase-cost metadata to existing gram-based stock and link measured print consumption to the transactional inventory ledger. Keep nominal grams, available grams and recorded usage distinct. Use explicit owner actions for weighing and consumption. Model catalogue tags, collections and bounded 3D previews follow as separate work.

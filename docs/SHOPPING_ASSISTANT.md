@@ -33,7 +33,7 @@ Set the environment variable on the server process. During recognition, the help
 
 Use Prepare context to collect project notes, requirements, BOM rows, stock and alternatives. The default JSON excludes raw transcripts, order references and image content. It removes common labelled contact or address lines and redacts recognised contact patterns. Review free text and manually redact any separately downloaded screenshot before sharing it. Paste the returned proposal JSON into Import analysis, preview the validated fields and inspect them before saving. An imported result never approves a purchase.
 
-Set Screenshot retention from the review list. A zero value keeps images until you remove them. Removing a review deletes its evidence references and leaves approved purchases in place. Standard workspace backups include the evidence database. Manage old backups separately.
+Set **Evidence retention** from the review list. A zero value keeps screenshots and recordings until you remove them. Removing a review deletes its evidence references and leaves approved purchases in place. Standard workspace backups include the evidence database. Manage old backups separately.
 
 ## Synthetic benchmark
 
@@ -43,16 +43,31 @@ Run this command from the project directory with the opt-in OCR installation.
 MAKERHUB_OCR_PACKAGE_DIR="$ocr_dir" node scripts/benchmark-purchase-ocr.mjs
 ```
 
-A local Apple Silicon run used Tesseract.js 6.0.1 and four generated Chinese/English captures. The timings include a cold child process per screenshot.
+Both engines processed the same four generated Chinese/English captures on Apple Silicon and used MakerHub's deterministic parser and quote logic. Each time includes a new child process, model initialisation and extraction. PaddleOCR uses CPU with two threads and reports inference separately.
 
-| Fixture | Checks passed | Time |
+| Fixture | Tesseract.js 6.0.1 | PaddleOCR 3.4.0 and PP-OCRv5 mobile |
 | --- | ---: | ---: |
-| Speaker pair | 3/4 | 495 ms |
-| Metal momentary push button | 4/4 | 409 ms |
-| KCD1 master switch | 4/4 | 402 ms |
-| Lithium cell | 4/4 | 477 ms |
+| Speaker pair | 3/4 in 448 ms | 4/4 in 2,139 ms |
+| Metal momentary push button | 4/4 in 379 ms | 4/4 in 1,918 ms |
+| KCD1 master switch | 4/4 in 364 ms | 4/4 in 2,012 ms |
+| Lithium cell | 4/4 in 439 ms | 4/4 in 2,356 ms |
 
-The speaker OCR missed Ω. The impedance stayed blank while the extracted 2 W, two items and S$1.075 per item passed. The KCD1 remained flagged for missing DC current. The lithium fixture kept capacity and energy separate and left voltage and discharge current blank. These fixtures measure controlled recognition and parsing. A generated H.264 clip with two distinct panels passed upload, frame sampling, download, repeat upload and original removal in desktop and mobile Chrome fixtures. Real Pinduoduo recordings, physical iOS codec support and share-sheet handoff, GS65 throughput, PaddleOCR comparison and GS66 vision quality need their own qualification.
+PaddleOCR recovered the speaker's Ω symbol, yielding 4 Ω alongside 2 W, two items and S$1.075 per item. Tesseract.js left impedance blank. Both flagged missing DC current on the master switch and kept lithium capacity and energy distinct. PaddleOCR reported 618–855 ms for inference alone. It emitted an optional ccache warning and a sandbox-denied sysctl warning before completing successfully. The first Paddle startup exceeded a 20-second harness limit. The comparative run used a bounded 60-second allowance per Paddle fixture and retained the normal Tesseract timeout.
+
+For a repeat run, prepare an isolated Python 3.12 environment with `paddleocr==3.4.0`, `paddlepaddle==3.2.0` and `paddlex==3.4.3`. Download PaddlePaddle's published PP-OCRv5 mobile detection and recognition models and unpack them as `PP-OCRv5_mobile_det_infer` and `PP-OCRv5_mobile_rec_infer` beneath the same directory. The optional benchmark uses these local files. [Official detection models](https://www.paddleocr.ai/v3.3.0/en/version3.x/module_usage/text_detection.html) · [Official recognition models](https://www.paddleocr.ai/v3.3.0/en/version3.x/module_usage/text_recognition.html)
+
+```sh
+PADDLE_PDX_CACHE_HOME="$paddle_cache_dir" PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True HF_HUB_OFFLINE=1 \
+  node scripts/benchmark-purchase-ocr.mjs --paddle "$paddle_env/bin/python" "$paddle_models_dir"
+```
+
+Use absolute paths for the Python environment and model directory. These fixtures measure a controlled combination of recognition, parsing and review checks. Real Pinduoduo captures and GS65 throughput need their own measurement. MakerHub still uses the optional lighter Tesseract provider at runtime.
+
+## iPhone capture and handoff
+
+Keep the normal upload as the entry point. In an owner review, use **Upload screenshots** or **Screen recording** to choose the capture. If a capture is unavailable in the browser picker, save it to Files first and choose it there. A PNG or JPEG screenshot remains the fallback for a recording that the browser cannot decode. The tested mobile viewport used Chrome; physical iPhone and MOV codec behaviour still need qualification.
+
+The Safari web-app share-target issue is still open in WebKit. Apple Shortcuts can appear in the Share Sheet and accept Images, Media or Files, so a Shortcut that saves a capture locally before opening MakerHub is a candidate for a physical-device test. An automatic upload would also need a reviewed owner-authorisation flow and an approved private address. MakerHub ships the normal file picker. [WebKit Share Target issue](https://bugs.webkit.org/show_bug.cgi?id=194593) · [Apple Shortcuts share sheet](https://support.apple.com/en-gb/guide/shortcuts/apd163eb9f95/ios) · [Apple Shortcuts input types](https://support.apple.com/guide/shortcuts/input-types-apd7644168e1/ios)
 
 ## Optional local vision
 

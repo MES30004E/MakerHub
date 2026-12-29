@@ -50,13 +50,13 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196.
+Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196 and a synthetic vision fixture on port 4197.
 
-## Review Pinduoduo screenshots
+## Review Pinduoduo screenshots and recordings
 
-Open Shopping assistant in an owner workspace. Create a review, upload PNG or JPEG screenshots and optionally select a project, component requirement or BOM line. Use local OCR if configured, paste the visible text, or enter the product details by hand. Check the selected variant, compatibility and pack price before approving. The approved item appears in Purchases and links back to the evidence.
+Open Shopping assistant in an owner workspace. Create a review, add PNG or JPEG screenshots or sample a short recording, and optionally select a project, component requirement or BOM line. Use the optional local OCR or vision provider, paste visible text, or enter product details by hand. Check the selected variant, compatibility and pack price before approving. The approved item appears in Purchases and links back to the evidence.
 
-[Set up local OCR and run the benchmark](docs/SHOPPING_ASSISTANT.md)
+[Set up the local providers and run the benchmark](docs/SHOPPING_ASSISTANT.md)
 
 ## Backup and restore
 
