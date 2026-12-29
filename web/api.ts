@@ -3,7 +3,7 @@ export type Values = Record<string, Scalar | undefined>;
 export type Costs = { filament: number; electricity: number; waste: number; consumables: number; handling: number; total: number; source: string };
 export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined };
 export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
-export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant';
+export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models';
 export type Actor = { username: string; role: 'owner' | 'friend' };
 export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
 export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[] };
@@ -19,10 +19,14 @@ export function workshopUrl(id: string) {
   return id === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace:id });
 }
 export type Settings = { brand: string; dashboard: string[]; currency: 'SGD' };
-export type Workspace = Record<Collection, WorkRecord[]> & { requests: WorkRecord[]; settings: Settings };
+export type Model = {
+  id:string; name:string; description:string; tags:string[]; collections:string[]; sourceUrl:string; licence:string;
+  parentId:string|null; thumbnailId:string|null; updatedAt:string;
+};
+export type Workspace = Record<Collection, WorkRecord[]> & { requests: WorkRecord[]; settings: Settings; models: Model[] };
 export type Message = { id: string; role: string; message: string; createdAt: string };
 export type RequestDetail = { messages: Message[]; record: WorkRecord };
-export type Attachment = { id: string; target: string; targetId: string; name: string; hash: string; size: number; version: number; deletedAt: string | null; createdAt: string };
+export type Attachment = { id: string; target: string; targetId: string; name: string; hash: string; size: number; version: number; deletedAt: string | null; createdAt: string; identicalModels?: Pick<Model,'id'|'name'>[] };
 export type StockLine = { id: string; itemId: string; bomId: string | null; printId: string | null; kind: string; quantity: number; note: string; createdAt: string };
 
 export class ApiError extends Error {

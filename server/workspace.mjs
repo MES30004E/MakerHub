@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { atomic } from './db.mjs';
+import { modelById } from './models.mjs';
 import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput } from './domain.mjs';
 
 export const collections = ['projects', 'tasks', 'inventory', 'bom', 'purchases', 'prints'];
@@ -22,7 +23,7 @@ const columns = {
   projects: {}, inventory: {}, tasks: { projectId: 'project_id' },
   bom: { projectId: 'project_id', itemId: 'item_id', required: 'required' },
   purchases: { projectId: 'project_id', itemId: 'item_id', bomId: 'bom_id' },
-  prints: { projectId: 'project_id' },
+  prints: { projectId: 'project_id',modelId:'model_id' },
 };
 
 function reservedStock(db, id) {
@@ -93,6 +94,7 @@ export function listRecords(db, kind) {
 
 function checkLinks(db, kind, id, data, prior) {
   if (data.projectId) rowFor(db, 'projects', data.projectId);
+  if (data.modelId) modelById(db,data.modelId);
   if (data.coverFileId && data.coverFileId !== JSON.parse(prior?.data ?? '{}').coverFileId) {
     const cover = db.prepare("SELECT name FROM files WHERE id=? AND target='projects' AND target_id=? AND deleted_at IS NULL").get(data.coverFileId,id);
     if (!cover || !/\.(png|jpe?g|webp)$/i.test(cover.name)) throw new HttpError(400, 'Choose a raster image linked to this project.');

@@ -75,6 +75,7 @@ export function fields(kind: Collection, workspace: Workspace, current?: WorkRec
     name('Print job name'), project, select('status','Job status',['Backlog','Queued','Printing','Completed','Failed','Cancelled'],'Backlog'),
     select('material','Material',materials,'PLA'), input('colour','Colour'), count('copies','Copies',1,{ min: 1, max: 1000 }),
     link('spoolId','Filament spool',spoolOptions), input('batch','Batch label'),
+    link('modelId','Library model',workspace.models.map(model => ({ value:model.id,label:model.name }))),
     select('source','Measurement source',['Estimate','Slicer','Completed print'],'Estimate'),
     decimal('grams','Filament per copy (g)'), decimal('minutes','Printing time per copy (minutes)'),
     decimal('ratePerKg','Filament price (SGD/kg)'), decimal('watts','Average printer power (W)'),

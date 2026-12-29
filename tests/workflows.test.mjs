@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -370,6 +370,8 @@ test('migration keeps a phase-one stock reservation, records and requester ident
   t.after(() => rmSync(root,{ recursive:true,force:true }));
   const legacy = new DatabaseSync(join(root,'makerhub.sqlite'));
   let project, part;
+  const legacyFile = randomUUID();
+  const helloHash = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824';
   try {
     for (const name of ['001_workspace.sql','002_request_submission.sql','003_bom_stock_index.sql']) {
       legacy.exec(readFileSync(new URL('../server/migrations/' + name,import.meta.url),'utf8'));
@@ -378,6 +380,10 @@ test('migration keeps a phase-one stock reservation, records and requester ident
     createAccount(legacy,'owner','owner',password);
     createAccount(legacy,'friend','friend',password);
     project = saveRecord(legacy,'projects',{ name:'Legacy enclosure' });
+    mkdirSync(join(root,'blobs'));
+    writeFileSync(join(root,'blobs',helloHash),'hello');
+    legacy.prepare("INSERT INTO files VALUES (?,'projects',?,'legacy.txt',?,5,2,NULL,?)")
+      .run(legacyFile,project.id,helloHash,'2026-12-01T00:00:00.000Z');
     part = saveRecord(legacy,'inventory',{ name:'Legacy shell', initial:11 });
     const bom = saveRecord(legacy,'bom',{ projectId:project.id,itemId:part.id,required:7 });
     changeStock(legacy,{ itemId:part.id,bomId:bom.id,kind:'reserve',quantity:7 });
@@ -392,6 +398,8 @@ test('migration keeps a phase-one stock reservation, records and requester ident
   assert.equal((await app.api('inventory',{ cookie:owner })).value[0].available,4);
   assert.equal((await app.api('bom',{ cookie:owner })).value[0].reserved,7);
   assert.equal((await app.api('requests',{ cookie:friend })).value[0].name,'Old request');
+  assert.equal((await app.api('files/'+legacyFile,{ cookie:owner })).value,'hello');
+  assert.equal((await app.api('files?target=projects&id='+project.id,{ cookie:owner })).value[0].version,2);
 });
 
 test('project context keeps reusable requirements independent of BOM products with scoped links', async t => {
@@ -516,4 +524,78 @@ test('filament weigh-in and completed print usage preserve reservations and post
   const history = (await app.api('stock',{ cookie:owner })).value;
   assert.deepEqual(history.filter(row => row.printId === job.id).map(row => row.quantity),[80]);
   assert.equal((await app.api('prints',{ cookie:owner })).value[0].filamentUsedGrams,80);
+});
+
+test('model files stay scoped and report duplicate geometry under another name', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const friend = await app.signIn('friend');
+  const workshop = await app.add(owner,'workspaces',{ name:'Fixture workshop' });
+  const scoped = path => path+(path.includes('?') ? '&' : '?')+'workspace='+workshop.id;
+  const original = await app.add(owner,scoped('models'),{
+    name:'Cable guide',tags:['PETG','petg','bench'],collections:['Tooling','Prototypes'],
+    sourceUrl:'https://example.test/cable-guide',licence:'CC BY 4.0',
+  });
+  const copy = await app.add(owner,scoped('models'),{ name:'Workshop guide',parentId:original.id });
+  const geometry = 'solid fixture\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid fixture\n';
+  const upload = (model,name,raw) => app.api(scoped('files?target=models&id='+model.id+'&name='+name),{
+    cookie:owner,method:'POST',type:'application/octet-stream',raw,
+  });
+  const first = await upload(original,'guide.stl',geometry);
+  const duplicate = await upload(copy,'different.stl',geometry);
+  assert.equal(first.status,201);
+  assert.equal(duplicate.status,201);
+  assert.equal(duplicate.value.hash,first.value.hash);
+  assert.deepEqual(duplicate.value.identicalModels,[{ id:original.id,name:'Cable guide' }]);
+  const second = await upload(original,'guide.stl',geometry.replace('vertex 1 0 0','vertex 2 0 0'));
+  assert.equal(second.value.version,2);
+  assert.equal((await app.write(owner,'workspaces/'+workshop.id+'/members',{ username:'friend',role:'friend' })).status,200);
+  assert.equal((await app.api(scoped('models'),{ cookie:friend })).status,403);
+  assert.equal((await app.api(scoped('files/'+first.value.id),{ cookie:friend })).status,404);
+  assert.equal((await app.api('files/'+first.value.id,{ cookie:owner })).status,404);
+  assert.equal((await app.api(scoped('files/'+first.value.id),{ cookie:owner })).value,geometry);
+  assert.equal((await app.write(owner,'prints',{ name:'Outside workshop',modelId:original.id })).status,404);
+  const print = await app.add(owner,scoped('prints'),{ name:'Guide batch',modelId:original.id });
+  assert.equal(print.modelId,original.id);
+  assert.equal((await app.write(owner,scoped('models/'+original.id),{
+    updatedAt:original.updatedAt,parentId:copy.id,
+  },'PATCH')).status,409);
+  await app.restart();
+  const models = (await app.api(scoped('models'),{ cookie:owner })).value;
+  assert.deepEqual(models.find(row => row.id === original.id).tags,['PETG','bench']);
+  assert.deepEqual(models.find(row => row.id === original.id).collections,['Tooling','Prototypes']);
+  assert.equal(models.find(row => row.id === original.id).licence,'CC BY 4.0');
+  assert.equal(models.find(row => row.id === copy.id).parentId,original.id);
+});
+
+test('model thumbnails and geometry survive backup and restore', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const model = await app.add(owner,'models',{ name:'Model to restore' });
+  const other = await app.add(owner,'models',{ name:'Unrelated model' });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=','base64');
+  const upload = (name,raw) => app.api('files?target=models&id='+model.id+'&name='+name,{
+    cookie:owner,method:'POST',type:'application/octet-stream',raw,
+  });
+  const photo = await upload('thumbnail.png',png);
+  assert.equal(photo.status,201);
+  assert.equal((await app.write(owner,'models/'+other.id,{ thumbnailId:photo.value.id,updatedAt:other.updatedAt },'PATCH')).status,400);
+  const updated = await app.write(owner,'models/'+model.id,{ thumbnailId:photo.value.id,updatedAt:model.updatedAt },'PATCH');
+  assert.equal(updated.status,200);
+  const geometry = await upload('fixture.stl','solid fixture\nendsolid fixture\n');
+  assert.equal(geometry.status,201);
+  assert.equal((await app.write(owner,'files/'+photo.value.id+'/trash',{})).status,200);
+  assert.equal((await app.api('models/'+model.id,{ cookie:owner })).value.thumbnailId,null);
+  assert.equal((await app.write(owner,'files/'+photo.value.id+'/restore',{})).status,200);
+  const backup = join(app.root,'model-backup');
+  const restored = join(app.root,'restored-model-backup');
+  backupWorkspace(app.db,app.root,backup);
+  restoreWorkspace(backup,restored);
+  const second = await setup(t,restored);
+  const session = await second.signIn('owner');
+  const record = await second.api('models/'+model.id,{ cookie:session });
+  assert.equal(record.value.thumbnailId,photo.value.id);
+  const preview = await second.api('files/'+photo.value.id+'?preview=1',{ cookie:session });
+  assert.equal(preview.response.headers.get('content-type'),'image/png');
+  assert.equal((await second.api('files/'+geometry.value.id,{ cookie:session })).value,'solid fixture\nendsolid fixture\n');
 });

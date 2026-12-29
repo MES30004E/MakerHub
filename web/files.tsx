@@ -1,13 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download, Eye, File, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
-import { apiUrl, api, dateLabel, errorText, label, patch, post, uploadPath, type Attachment, type WorkRecord, type Workspace } from './api';
+import { apiUrl, api, dateLabel, errorText, label, patch, post, uploadPath, type Attachment, type Model, type WorkRecord, type Workspace } from './api';
 import { Empty, Feedback, FileInput, Modal } from './ui';
+import { ModelPreview } from './model-preview';
 
 const supported = '.stl,.3mf,.obj,.step,.stp,.blend,.pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.zip,.kicad_pcb,.kicad_sch,.ino,.scad';
 export const modelFormats = '.stl,.3mf,.obj,.step,.stp';
+const libraryFormats = modelFormats+',.blend,.scad,.png,.jpg,.jpeg,.webp';
+const raster = /\.(png|jpe?g|webp)$/i;
 
-export function FileManager({ target, id, data, owner = true, canUpload = true, project, refreshProject }: {
+export function FileManager({ target, id, data, owner = true, canUpload = true, project, refreshProject, model, refreshModel }: {
   target?: string; id?: string; data?: Workspace; owner?: boolean; canUpload?: boolean; project?: WorkRecord; refreshProject?: () => Promise<void>;
+  model?: Model; refreshModel?: () => Promise<void>;
 }) {
   const [files, setFiles] = useState<Attachment[]>();
   const [error, setError] = useState('');
@@ -56,6 +60,7 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
       await post('files/' + row.id + (restore ? '/restore' : '/trash'));
       setFresh(value => value + 1);
       setTrash(undefined);
+      if (refreshModel) await refreshModel();
       setNotice(row.name + (restore ? ' restored.' : ' moved to trash.'));
     } catch (error) { setError(errorText(error)); setTrash(undefined); }
     finally { setBusy(false); }
@@ -73,6 +78,28 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
     finally { setBusy(false); }
   }
 
+  async function setModelThumbnail(row: Attachment) {
+    if (!model || !refreshModel) return;
+    setBusy(true);setError('');setNotice('');
+    try {
+      const thumbnailId = model.thumbnailId === row.id ? null : row.id;
+      await patch('models/'+model.id,{ thumbnailId,updatedAt:model.updatedAt });
+      await refreshModel();
+      setNotice(thumbnailId ? 'Model thumbnail saved.' : 'Model thumbnail removed.');
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveModelPreview(image: File) {
+    if (!model || !refreshModel) return;
+    const saved = await api<Attachment>(uploadPath('models',model.id,image),{ method:'POST',file:image });
+    setFresh(value => value + 1);
+    await patch('models/'+model.id,{ thumbnailId:saved.id,updatedAt:model.updatedAt });
+    await refreshModel();
+    setPreview(undefined);
+    setNotice('Model thumbnail saved.');
+  }
+
   return <div className="file-manager">
     {!target && <div className="page-heading"><div><h1>Files</h1><p>Versioned attachments for your projects, parts and prints.</p></div></div>}
     <Feedback error={error}>{notice}</Feedback>
@@ -82,7 +109,7 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
         <label className="field">Record<select required value={link} onChange={event => setLink(event.target.value)}><option value="">Choose…</option>{choices.map(row => <option key={row.id} value={row.id}>{label(row)}</option>)}</select></label>
       </div>}
       <div className="upload-controls">
-        <FileInput key={key} label={target === 'requests' ? 'Choose a model file' : 'Choose an attachment'} onChange={setFile} accept={target === 'requests' ? modelFormats : supported} disabled={busy} />
+        <FileInput key={key} label={target === 'requests' ? 'Choose a model file' : target === 'models' ? 'Choose a model or thumbnail' : 'Choose an attachment'} onChange={setFile} accept={target === 'requests' ? modelFormats : target === 'models' ? libraryFormats : supported} disabled={busy} />
         <button className="button primary" disabled={busy || !file || (!id && !link)}><Upload size={16} />{busy ? 'Uploading…' : 'Upload'}</button>
       </div><small className="muted-text">Up to 20 MiB per file.</small>
     </form>}
@@ -93,18 +120,21 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
     <section className="panel">
       {!files && !error ? <p className="loading" role="status">Loading attachments…</p>
         : rows?.length ? <ul className="attachment-list">{rows.map(row => <li key={row.id}>
-          <File size={18} /><span className="row-copy"><strong>{row.name}</strong><small>Version {row.version} · {(row.size / 1024).toFixed(1)} KiB · {dateLabel(row.createdAt)}</small><small className="hash" title={row.hash}>SHA-256 {row.hash.slice(0,12)}…</small></span>
+          <File size={18} /><span className="row-copy"><strong>{row.name}</strong><small>Version {row.version} · {(row.size / 1024).toFixed(1)} KiB · {dateLabel(row.createdAt)}</small><small className="hash" title={row.hash}>SHA-256 {row.hash.slice(0,12)}…</small>{!!row.identicalModels?.length && <small>Identical file in {row.identicalModels.map(record => record.name).join(', ')}</small>}</span>
           <div className="inline-actions">
-            {!row.deletedAt && /\.(png|jpe?g|webp)$/i.test(row.name) && <button className="icon-button" aria-label={'Preview ' + row.name} onClick={() => setPreview(row)}><Eye size={17} /></button>}
+            {!row.deletedAt && (raster.test(row.name) || (row.target === 'models' && /\.stl$/i.test(row.name))) && <button className="icon-button" aria-label={'Preview ' + row.name} onClick={() => setPreview(row)}><Eye size={17} /></button>}
             {!row.deletedAt && <a className="icon-button" aria-label={'Download ' + row.name} href={apiUrl('files/' + row.id)}><Download size={17} /></a>}
             {project && !row.deletedAt && /\.(png|jpe?g|webp)$/i.test(row.name) && <button className="button" disabled={busy} onClick={() => void setCover(row)}>{project.coverFileId === row.id ? 'Remove cover' : 'Set as cover'}</button>}
+            {model && !row.deletedAt && raster.test(row.name) && <button className="button" disabled={busy} onClick={() => void setModelThumbnail(row)}>{model.thumbnailId === row.id ? 'Remove thumbnail' : 'Use as thumbnail'}</button>}
             {owner && (row.deletedAt
               ? <button className="icon-button" aria-label={'Restore ' + row.name} disabled={busy} onClick={() => void change(row,true)}><RotateCcw size={17} /></button>
               : <button className="icon-button" aria-label={'Trash ' + row.name} disabled={busy} onClick={() => setTrash(row)}><Trash2 size={17} /></button>)}
           </div>
         </li>)}</ul> : <Empty>{showTrash ? 'Trash is empty.' : 'No matching attachments.'}</Empty>}
     </section>
-    {preview && <Modal title={preview.name} onClose={() => setPreview(undefined)}><div className="image-preview"><img src={apiUrl('files/' + preview.id + '?preview=1')} alt={preview.name} /></div></Modal>}
+    {preview && (raster.test(preview.name) ?
+      <Modal title={preview.name} onClose={() => setPreview(undefined)}><div className="image-preview"><img src={apiUrl('files/' + preview.id + '?preview=1')} alt={preview.name} /></div></Modal> :
+      <ModelPreview key={preview.id} file={preview} close={() => setPreview(undefined)} saveThumbnail={model && refreshModel ? saveModelPreview : undefined} />)}
     {trash && <Modal title="Move attachment to trash?" onClose={() => setTrash(undefined)}><div className="editor"><p>{trash.name} can be restored from Trash by an owner.</p><div className="form-actions"><button className="button" onClick={() => setTrash(undefined)}>Cancel</button><button className="button primary" disabled={busy} onClick={() => void change(trash,false)}>Move to trash</button></div></div></Modal>}
   </div>;
 }

@@ -8,6 +8,7 @@ import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
+import { listModels, modelById, saveModel } from './models.mjs';
 import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
@@ -264,6 +265,12 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         worker.cancel(db,id);
         return json(res,200,status);
       }
+    }
+    if (kind === 'models' && !action) {
+      if (method === 'GET' && !key) return json(res,200,listModels(db));
+      if (method === 'GET' && key) return json(res,200,modelById(db,referenceId(key)));
+      if (method === 'POST' && !key) return json(res,201,atomic(db,() => saveModel(db,input)));
+      if (method === 'PATCH' && key) return json(res,200,atomic(db,() => saveModel(db,input,referenceId(key))));
     }
     if (kind === 'files') {
       if (method === 'GET' && !key) return json(res, 200, listFiles(db, actor, url.searchParams.get('target'), url.searchParams.get('id')));

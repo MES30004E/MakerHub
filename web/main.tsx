@@ -1,15 +1,16 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Boxes, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderKanban,
+  ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderKanban,
   HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
 } from 'lucide-react';
-import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
+import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
 import { FilamentStock, PrintFilament } from './filament';
+import { ModelLibrary } from './model-library';
 import { Overview } from './overview';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
@@ -29,6 +30,7 @@ const nav = [
   { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Workshop' },
   { id:'purchase-assistant', title:'Shopping assistant', icon:ScanText, group:'Workshop' },
   { id:'prints', title:'Print queue', icon:Printer, group:'Workshop' },
+  { id:'models', title:'Model library', icon:Box, group:'Workshop' },
   { id:'requests', title:'Print requests', icon:Inbox, group:'Workshop' },
   { id:'files', title:'Files', icon:HardDrive, group:'Manage' },
   { id:'settings', title:'Settings', icon:Settings2, group:'Manage' },
@@ -84,11 +86,11 @@ function sectionFromHash(): Section {
 }
 
 async function loadWorkspace(signal?: AbortSignal): Promise<Workspace> {
-  const [lists,requests,settings] = await Promise.all([
+  const [lists,requests,settings,models] = await Promise.all([
     Promise.all(collections.map(async kind => [kind,await api<WorkRecord[]>(kind,{ signal })] as const)),
-    api<WorkRecord[]>('requests',{ signal }),api<Settings>('settings',{ signal }),
+    api<WorkRecord[]>('requests',{ signal }),api<Settings>('settings',{ signal }),api<Model[]>('models',{ signal }),
   ]);
-  return { ...Object.fromEntries(lists) as Record<Collection,WorkRecord[]>, requests,settings };
+  return { ...Object.fromEntries(lists) as Record<Collection,WorkRecord[]>, requests,settings,models };
 }
 
 function App() {
@@ -277,6 +279,8 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
             const purchase = data.purchases.find(item => item.id === id);
             if (purchase) { go('purchases');open('purchases',purchase); }
           }} />}
+          {section === 'models' && <ModelLibrary models={data.models} refresh={refresh} planPrint={model =>
+            create('prints',{ name:model.name,modelId:model.id,modelUrl:model.sourceUrl,licence:model.licence })} />}
           {section === 'files' && <FileManager data={data} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
           {section === 'settings' && <>

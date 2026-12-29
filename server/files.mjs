@@ -4,6 +4,7 @@ import { extname, join } from 'node:path';
 import { atomic } from './db.mjs';
 import { HttpError, referenceId } from './domain.mjs';
 import { rowFor, visibleRequest } from './workspace.mjs';
+import { modelById } from './models.mjs';
 
 export const maxFile = 20 * 1024 * 1024;
 const maxStorage = 512 * 1024 * 1024;
@@ -11,21 +12,34 @@ export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const allowed = new Set(['.stl','.3mf','.obj','.step','.stp','.blend','.pdf','.jpg','.jpeg','.png','.webp','.txt','.csv','.zip','.kicad_pcb','.kicad_sch','.ino','.scad']);
 const model = new Set(['.stl','.3mf','.obj','.step','.stp']);
+const modelAttachments = new Set([...model,'.blend','.scad','.png','.jpg','.jpeg','.webp']);
 
 function checkTarget(db, actor, target, id) {
   referenceId(id);
   if (target === 'requests') return visibleRequest(db, actor, id);
+  if (target === 'models' && actor.role === 'owner') return modelById(db,id);
   if (actor.role !== 'owner' || !['projects','inventory','prints'].includes(target)) throw new HttpError(404, 'Attachment target not found.');
   return rowFor(db, target, id);
 }
 
 const fieldList = 'id,target,target_id AS targetId,name,hash,size,version,deleted_at AS deletedAt,created_at AS createdAt';
 
+function modelDuplicates(db,file) {
+  if (file.target !== 'models' || !model.has(extname(file.name).toLowerCase()) || file.deletedAt) return file;
+  const identicalModels = db.prepare(`SELECT DISTINCT models.id,json_extract(models.data,'$.name') AS name
+    FROM files JOIN models ON models.id=files.target_id
+    WHERE files.target='models' AND files.hash=? AND files.target_id<>? AND files.deleted_at IS NULL
+      AND (lower(files.name) LIKE '%.stl' OR lower(files.name) LIKE '%.3mf' OR lower(files.name) LIKE '%.obj'
+        OR lower(files.name) LIKE '%.step' OR lower(files.name) LIKE '%.stp')
+    ORDER BY name,models.id LIMIT 12`).all(file.hash,file.targetId);
+  return { ...file,identicalModels };
+}
+
 export function listFiles(db, actor, target, id) {
   if (target || id) {
     checkTarget(db, actor, target, id);
     const query = actor.role === 'owner' ? '' : ' AND deleted_at IS NULL';
-    return db.prepare('SELECT ' + fieldList + ' FROM files WHERE target=? AND target_id=?' + query + ' ORDER BY created_at DESC,version DESC').all(target, id);
+    return db.prepare('SELECT ' + fieldList + ' FROM files WHERE target=? AND target_id=?' + query + ' ORDER BY created_at DESC,version DESC').all(target, id).map(file => modelDuplicates(db,file));
   }
   if (actor.role !== 'owner') throw new HttpError(403, 'Select one of your requests.');
   return db.prepare('SELECT ' + fieldList + " FROM files WHERE target<>'requests' OR EXISTS (SELECT 1 FROM requests WHERE id=files.target_id AND submitted_at IS NOT NULL) ORDER BY created_at DESC,version DESC").all();
@@ -40,7 +54,7 @@ function fileRecord(db, actor, id) {
 
 function validateContent(name, bytes, target) {
   const ext = extname(name).toLowerCase();
-  if (!allowed.has(ext) || (target === 'requests' && !model.has(ext))) throw new HttpError(400, 'This file extension is unsupported.');
+  if (!allowed.has(ext) || (target === 'requests' && !model.has(ext)) || (target === 'models' && !modelAttachments.has(ext))) throw new HttpError(400, 'This file extension is unsupported.');
   if (!bytes.length) throw new HttpError(400, 'Choose a non-empty file.');
   const head = bytes.subarray(0, 24);
   const text = head.toString('utf8');
@@ -75,7 +89,7 @@ export function addFile(db, root, actor, target, targetId, inputName, bytes) {
   return atomic(db, () => {
     const existing = db.prepare('SELECT ' + fieldList + ' FROM files WHERE target=? AND target_id=? AND name=? AND hash=? AND deleted_at IS NULL ORDER BY version DESC LIMIT 1')
       .get(target, targetId, name, hash);
-    if (existing) return { value: existing, status: 200 };
+    if (existing) return { value: modelDuplicates(db,existing), status: 200 };
     const size = db.prepare('SELECT coalesce(sum(size),0) AS total FROM (SELECT size FROM files GROUP BY hash)').get().total;
     const destination = join(root, 'blobs', hash);
     const knownBlob = db.prepare('SELECT 1 FROM files WHERE hash=?').get(hash);
@@ -94,7 +108,7 @@ export function addFile(db, root, actor, target, targetId, inputName, bytes) {
     const { version } = db.prepare('SELECT coalesce(max(version),0)+1 AS version FROM files WHERE target=? AND target_id=? AND name=?').get(target, targetId, name);
     const value = { id: randomUUID(), target, targetId, name, hash, size: bytes.length, version, deletedAt: null, createdAt: new Date().toISOString() };
     db.prepare('INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?)').run(value.id, target, targetId, name, hash, bytes.length, version, null, value.createdAt);
-    return { value, status: 201 };
+    return { value:modelDuplicates(db,value), status: 201 };
   });
 }
 

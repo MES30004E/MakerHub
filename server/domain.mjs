@@ -72,7 +72,7 @@ export const schemas = {
     variant: small, tracking: small, warranty: small, notes: note,
   }),
   prints: z.object({
-    name: title, projectId: optionalId, spoolId: optionalId, status: status(printStates), copies: z.int().min(1).max(1000).default(1),
+    name: title, projectId: optionalId, spoolId: optionalId, modelId: optionalId, status: status(printStates), copies: z.int().min(1).max(1000).default(1),
     material: status(materials), colour: small, modelUrl: webUrl, licence: small, batch: small, reprintOf: optionalId,
     nozzle: small, layer: small, infill: z.number().min(0).max(100).default(20), supports: z.boolean().default(false),
     source: status(['Estimate','Slicer','Completed print']), grams: z.number().min(0).max(1_000_000).default(0),

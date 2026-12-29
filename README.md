@@ -64,6 +64,12 @@ Create a stock part with unit `g` and set its filament material in More details.
 
 Assign the spool when creating a print job. The editor can copy its purchase rate into the job estimate. For a completed or failed job, use **Record filament use** to enter measured total grams across all copies. Confirm **Deduct from spool** to record one stock movement; it appears in the spool's History tab.
 
+## Organise models
+
+Use **Model library** to add a source and licence, assign tags and collections, and link a remix to its source model. Upload geometry and images from the model's entry. Files keep their checksums and versions. Identical geometry in other models in this workshop is shown beside the attachment.
+
+Open an STL preview to rotate or tilt it, then use **Use as thumbnail** to save the current view. You can also choose an image attached to the model. **Use in print job** opens the existing print editor with the library entry, source and licence prefilled.
+
 ## Backup and restore
 
 ```sh

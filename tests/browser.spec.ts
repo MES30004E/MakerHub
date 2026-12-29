@@ -381,3 +381,59 @@ test('owner reconciles a spool weight and records measured use for a completed p
   await page.getByRole('button',{ name:'History',exact:true }).click();
   await expect(page.getByText(/Print filament used · Workshop PETG bracket/)).toBeVisible();
 });
+
+test('owner catalogues a model, rotates its STL preview and links it to a print job', async ({ page },testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror',error => errors.push(error.message));
+  await signIn(page,'owner');
+  await navigate(page,'Model library');
+  await expect(page).toHaveTitle(/MakerHub · Model library/);
+  const name = 'Bench guide '+testInfo.project.name;
+  await page.getByRole('button',{ name:'New model',exact:true }).click();
+  await page.getByRole('textbox',{ name:'Model name' }).fill(name);
+  await page.getByLabel('Tags',{ exact:true }).fill('PETG, enclosure');
+  await page.getByLabel('Collections',{ exact:true }).fill('Bench tooling, Prototypes');
+  await page.getByLabel('Source URL',{ exact:true }).fill('https://example.test/bench-guide');
+  await page.getByLabel('Licence',{ exact:true }).fill('CC BY 4.0');
+  await page.getByRole('button',{ name:'Create model' }).click();
+  const model = page.getByRole('dialog',{ name });
+  await expect(model.getByRole('heading',{ name })).toBeVisible();
+  const vertices = ['0 0 0','4 0 0','0 3 0','0 0 2'];
+  const faces = [[0,2,1],[0,1,3],[0,3,2],[1,2,3]];
+  const triangles = faces.map(face => 'facet normal 0 0 0\nouter loop\n'+face.map(index => 'vertex '+vertices[index]).join('\n')+'\nendloop\nendfacet').join('\n');
+  const geometry = Buffer.from('solid guide\n'+triangles+'\nendsolid guide\n');
+  await model.getByLabel('Choose a model or thumbnail').setInputFiles({
+    name:'bench-guide.stl',mimeType:'application/octet-stream',buffer:geometry,
+  });
+  await model.getByRole('button',{ name:'Upload',exact:true }).click();
+  await expect(model.getByText(/^Version 1 ·/)).toBeVisible();
+  await model.getByRole('button',{ name:'Preview bench-guide.stl' }).click();
+  const preview = page.getByRole('dialog',{ name:'bench-guide.stl' });
+  const canvas = preview.getByRole('img',{ name:'3D preview of bench-guide.stl' });
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.evaluate(node => {
+    const context = (node as HTMLCanvasElement).getContext('2d')!;
+    const corner = context.getImageData(0,0,1,1).data;
+    const centre = context.getImageData(360,240,1,1).data;
+    return centre.some((value,index) => value !== corner[index]);
+  })).toBe(true);
+  const initial = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
+  await preview.getByRole('button',{ name:'Rotate right' }).click();
+  await expect.poll(() => canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL())).not.toBe(initial);
+  await page.screenshot({ path:testInfo.outputPath('model-preview.png') });
+  await preview.getByRole('button',{ name:'Use as thumbnail' }).click();
+  await expect(model.getByRole('img',{ name:'Thumbnail for '+name })).toBeVisible();
+  await model.getByRole('button',{ name:'Close',exact:true }).click();
+  await page.getByLabel('Filter by collection').selectOption('Bench tooling');
+  await page.getByLabel('Filter by tag').selectOption('PETG');
+  await expect(page.getByRole('button',{ name:'Open '+name })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('model-library.png') });
+  await page.getByRole('button',{ name:'Open '+name }).click();
+  await model.getByRole('button',{ name:'Use in print job' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Library model')).toHaveValue(/^[a-f0-9-]{36}$/);
+  await page.getByRole('button',{ name:'Create print job' }).click();
+  const job = page.getByRole('dialog',{ name });
+  await expect(job.getByText('Library model',{ exact:true })).toBeVisible();
+  await expect(job.getByText(name,{ exact:true }).last()).toBeVisible();
+  expect(errors).toEqual([]);
+});
