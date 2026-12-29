@@ -13,9 +13,9 @@ import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
 import { localOcr, startPurchaseWorker } from './purchase-ocr.mjs';
-import { addEvidence, approveReview, cancelReview, contextPackage, createReview, deleteReview, getEvidence,
-  getReview, listReviews, queueReview, rejectReview, removeEvidence, retentionDays, saveReview, saveTranscript,
-  screenshotLimit, setRetention } from './purchase-reviews.mjs';
+import { addEvidence, addRecording, approveReview, cancelReview, contextPackage, createReview, deleteReview, getEvidence,
+  getRecording, getReview, listReviews, queueReview, rejectReview, removeEvidence, removeRecording, retentionDays, saveReview, saveTranscript,
+  recordingLimit, screenshotLimit, setRetention } from './purchase-reviews.mjs';
 import { previewImport, commitImport, undoImport, exportCsv } from './csv.mjs';
 export { createAccount } from './auth.mjs';
 
@@ -83,7 +83,7 @@ function serveStatic(req, res, path, directory) {
   let data;
   try { data = readFileSync(join(directory, name)); }
   catch { throw new HttpError(path === '/' ? 503 : 404, path === '/' ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:; connect-src 'self'");
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length,
     'Cache-Control': path === '/' ? 'no-store' : 'public, max-age=31536000, immutable' });
   res.end(req.method === 'HEAD' ? undefined : data);
@@ -178,13 +178,16 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }
     if (actor.role !== 'owner' && !['requests','files'].includes(kind)) throw new HttpError(403, 'Owner access is required.');
 
-    if (kind === 'purchase-reviews' && key && action === 'evidence' && method === 'POST') {
+    if (kind === 'purchase-reviews' && key && ['evidence','recording'].includes(action) && method === 'POST') {
       if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');
       uploads += 1;
       try {
-        const bytes = await body(req,screenshotLimit,'application/octet-stream');
+        const bytes = await body(req,action === 'recording' ? recordingLimit : screenshotLimit,'application/octet-stream');
         assertScope();
-        const result = atomic(db,() => addEvidence(db,referenceId(key),url.searchParams.get('name'),bytes));
+        const id = referenceId(key);
+        const name = url.searchParams.get('name');
+        const result = atomic(db,() => action === 'recording' ? addRecording(db,id,name,bytes)
+          : addEvidence(db,id,name,bytes,url.searchParams.get('at'),url.searchParams.get('recording')));
         return json(res,result.duplicate ? 200 : 201,result.review);
       } finally { uploads -= 1; }
     }
@@ -213,6 +216,17 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         if (method === 'PATCH') return json(res,200,setRetention(db,input));
       }
       const id = referenceId(key);
+      if (action === 'recording') {
+        if (method === 'GET') {
+          const file = getRecording(db,id);
+          const name = encodeURIComponent(file.name).replace(/['()*]/g,char => '%' + char.charCodeAt(0).toString(16));
+          res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+          res.writeHead(200,{ 'Content-Type':file.type,'Content-Length':file.bytes.length,
+            'Content-Disposition':"attachment; filename*=UTF-8''" + name });
+          return res.end(file.bytes);
+        }
+        if (method === 'DELETE') return json(res,200,atomic(db,() => removeRecording(db,id)));
+      }
       if (action === 'evidence') {
         const image = referenceId(url.searchParams.get('image'));
         if (method === 'GET') {

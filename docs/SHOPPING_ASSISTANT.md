@@ -4,6 +4,10 @@ Open Shopping assistant in an owner workspace. Add screenshots or paste image fi
 
 Choose a project and link a component requirement or BOM line. The review shows the selected variant, relevant requirements, existing stock and alternatives. Enter the number of packs and units per pack separately. The checkout price already includes adjustments. With a pack price, enter any shipping and discount in the listing currency. Foreign-currency estimates use the exchange rate you enter. Approving saves one `To order` item in Purchases. The purchase can link to an inventory item through a BOM line. Final order and receiving actions remain in the existing workflow.
 
+Open **Screen recording** to choose a short MP4, MOV or WebM. The browser reads at most ten sample times from a clip up to 60 seconds and retains up to six visually distinct frames, subject to the eight-screenshot review limit. The recording may be up to 16 MiB and 8.3 megapixels. Short-lived screens can fall between samples. Upload screenshots directly for any screen the sampler misses or the browser cannot decode.
+
+The owner can download or remove the private original. The workshop stores at most one original per review and 64 MiB of originals in total. If some frame uploads fail, select the same recording to resume. Removing the original preserves its already sampled frames and timestamps. Evidence retention applies to both originals and frames. The OCR worker receives the sampled screenshots; analysis still requires owner initiation and approval still requires owner review.
+
 The extractor uses labelled text and retains unknown values. Conflicting selected-variant lines need owner review. The controls let you correct fields and enter translations from verified sources. The battery and power-switch checks flag missing electrical evidence. An owner must confirm the actual datasheet before recording approval for these components.
 
 ## Local OCR
@@ -48,4 +52,4 @@ A local Apple Silicon run used Tesseract.js 6.0.1 and four generated Chinese/Eng
 | KCD1 master switch | 4/4 | 402 ms |
 | Lithium cell | 4/4 | 477 ms |
 
-The speaker OCR missed Ω. The impedance stayed blank while the extracted 2 W, two items and S$1.075 per item passed. The KCD1 remained flagged for missing DC current. The lithium fixture kept capacity and energy separate and left voltage and discharge current blank. These fixtures measure controlled recognition and parsing. Real Pinduoduo images, screen recordings, iOS share-sheet handoff, GS65 throughput, PaddleOCR comparison and GS66 vision quality need their own qualification.
+The speaker OCR missed Ω. The impedance stayed blank while the extracted 2 W, two items and S$1.075 per item passed. The KCD1 remained flagged for missing DC current. The lithium fixture kept capacity and energy separate and left voltage and discharge current blank. These fixtures measure controlled recognition and parsing. A generated H.264 clip with two distinct panels passed upload, frame sampling, download, repeat upload and original removal in desktop and mobile Chrome fixtures. Real Pinduoduo recordings, physical iOS codec support and share-sheet handoff, GS65 throughput, PaddleOCR comparison and GS66 vision quality need their own qualification.

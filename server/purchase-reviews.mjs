@@ -7,6 +7,7 @@ import { recordById, rowFor, saveRecord } from './workspace.mjs';
 import { compatibilityFindings, extractPurchase, proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
 
 export const screenshotLimit = 8 * 1024 * 1024;
+export const recordingLimit = 16 * 1024 * 1024;
 export const reviewTextLimit = 16000;
 const imageBudget = 64 * 1024 * 1024;
 const maxImages = 8;
@@ -47,7 +48,7 @@ function assertContext(db,{ projectId,bomId,specId }) {
 }
 
 function images(db,id) {
-  return db.prepare(`SELECT i.id,e.name,i.type,length(i.bytes) AS size FROM purchase_evidence e
+  return db.prepare(`SELECT i.id,e.name,i.type,length(i.bytes) AS size,e.recording_ms AS at,e.recording_id AS recordingId FROM purchase_evidence e
     JOIN purchase_images i ON i.id=e.image_id WHERE e.review_id=? ORDER BY e.created_at,i.id`).all(id);
 }
 
@@ -62,7 +63,7 @@ function reviewView(db,row) {
   return {
     id:row.id,title:row.title,projectId:row.project_id,bomId:row.bom_id,specId:row.spec_id,
     purchaseId:row.purchase_id,status:row.status,revision:row.revision,attempts:row.attempts,
-    error:row.error,transcript:row.transcript,evidence:images(db,row.id),updatedAt:new Date(row.updated_at).toISOString(),
+    error:row.error,transcript:row.transcript,evidence:images(db,row.id),recording:recordingMetadata(db,row.id),updatedAt:new Date(row.updated_at).toISOString(),
     proposal,quote,findings,
   };
 }
@@ -141,9 +142,60 @@ function imageType(bytes) {
   throw new HttpError(415,'Choose a PNG or JPEG screenshot.');
 }
 
-export function addEvidence(db,id,name,bytes) {
+function displayName(name,fallback) {
+  return Array.from((name ?? '').replace(/[\x00-\x1f\x7f/\\]/g,' ').trim() || fallback).slice(0,120).join('');
+}
+
+function recordingMetadata(db,id) {
+  return db.prepare('SELECT id,name,type,length(bytes) AS size,sha256 FROM purchase_recordings WHERE review_id=?').get(id) ?? null;
+}
+
+function recordingType(bytes) {
+  if (bytes.length >= 24 && bytes.toString('ascii',4,8) === 'ftyp' && bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= bytes.length) {
+    return bytes.toString('ascii',8,12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  }
+  if (bytes.length > 12 && bytes.readUInt32BE(0) === 0x1a45dfa3 && bytes.subarray(4,128).includes(Buffer.from('webm'))) return 'video/webm';
+  throw new HttpError(415,'Choose an MP4, MOV or WebM recording.');
+}
+
+export function addRecording(db,id,name,bytes) {
+  mayEdit(findReview(db,id));
+  const type = recordingType(bytes);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const old = recordingMetadata(db,id);
+  if (old?.sha256 === digest) return { duplicate:true,review:getReview(db,id) };
+  if (old) throw new HttpError(409,'Remove the current recording before adding a different one.');
+  const usage = db.prepare('SELECT COALESCE(SUM(length(bytes)),0) AS total FROM purchase_recordings').get().total;
+  if (usage + bytes.length > 4*recordingLimit) throw new HttpError(409,'Remove older recordings to free up space.');
+  db.prepare('INSERT INTO purchase_recordings VALUES (?,?,?,?,?,?,?)').run(randomUUID(),id,digest,type,displayName(name,'Screen recording'),bytes,Date.now());
+  db.prepare('UPDATE purchase_reviews SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(),id);
+  return { duplicate:false,review:getReview(db,id) };
+}
+
+export function getRecording(db,id) {
+  const row = db.prepare('SELECT name,type,bytes,sha256 FROM purchase_recordings WHERE review_id=?').get(id);
+  if (!row) throw new HttpError(404,'Screen recording not found.');
+  if (createHash('sha256').update(row.bytes).digest('hex') !== row.sha256) throw new HttpError(500,'Screen recording integrity check failed.');
+  return row;
+}
+
+export function removeRecording(db,id) {
+  if (pending.includes(findReview(db,id).status)) throw new HttpError(409,'Cancel analysis before removing a recording.');
+  if (!db.prepare('DELETE FROM purchase_recordings WHERE review_id=?').run(id).changes) throw new HttpError(404,'Screen recording not found.');
+  db.prepare('UPDATE purchase_reviews SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(),id);
+  return getReview(db,id);
+}
+
+export function addEvidence(db,id,name,bytes,at = null,sourceRecording = null) {
   mayEdit(findReview(db,id));
   const type = imageType(bytes);
+  const recording = at === null ? null : recordingMetadata(db,id);
+  if (at !== null && (!sourceRecording || !/^\d{1,5}$/.test(at) || Number(at) > 60000)) {
+    throw new HttpError(400,'Associate sampled frames with an existing recording and a valid time.');
+  }
+  if (at !== null && sourceRecording !== recording?.id) {
+    throw new HttpError(409,'The source recording changed. Reopen the review before adding frames.');
+  }
   const sha = createHash('sha256').update(bytes).digest('hex');
   const old = db.prepare('SELECT id FROM purchase_images WHERE sha256=?').get(sha);
   if (old && db.prepare('SELECT 1 FROM purchase_evidence WHERE review_id=? AND image_id=?').get(id,old.id)) {
@@ -156,8 +208,8 @@ export function addEvidence(db,id,name,bytes) {
     if (usage + bytes.length > imageBudget) throw new HttpError(409,'Free up screenshot storage by removing evidence from old reviews.');
     db.prepare('INSERT INTO purchase_images VALUES (?,?,?,?)').run(image,sha,type,bytes);
   }
-  const cleanName = Array.from((name ?? '').replace(/[\x00-\x1f\x7f/\\]/g,' ').trim() || 'Screenshot').slice(0,120).join('');
-  db.prepare('INSERT INTO purchase_evidence VALUES (?,?,?,?)').run(id,image,cleanName,Date.now());
+  db.prepare('INSERT INTO purchase_evidence (review_id,image_id,name,created_at,recording_id,recording_ms) VALUES (?,?,?,?,?,?)')
+    .run(id,image,displayName(name,'Screenshot'),Date.now(),recording?.id ?? null,at === null ? null : Number(at));
   db.prepare('UPDATE purchase_reviews SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(),id);
   return { duplicate:false,review:getReview(db,id) };
 }
@@ -290,6 +342,8 @@ export function pruneEvidence(db,now) {
     const result = db.prepare(`DELETE FROM purchase_evidence WHERE created_at<=? AND review_id IN
       (SELECT id FROM purchase_reviews WHERE status NOT IN ('queued','working'))`).run(now - days*86_400_000);
     if (result.changes) discardUnusedImages(db);
+    db.prepare(`DELETE FROM purchase_recordings WHERE created_at<=? AND review_id IN
+      (SELECT id FROM purchase_reviews WHERE status NOT IN ('queued','working'))`).run(now - days*86_400_000);
   });
 }
 

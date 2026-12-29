@@ -274,3 +274,43 @@ test('owner reviews private purchasing evidence and approves a shopping item',as
   await page.getByRole('link',{ name:'Open screenshot review' }).click();
   await expect(page.getByRole('img',{ name:'speakers.png' })).toBeVisible();
 });
+
+test('owner samples distinct recording frames and retains the original separately',async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  await navigate(page,'Shopping assistant');
+  await page.getByRole('button',{ name:'New review' }).click();
+  await page.getByText('Screen recording',{ exact:true }).click();
+  const clip = 'tests/fixtures/purchasing/screen-recording.mp4';
+  const input = page.getByLabel('Upload screen recording');
+  await input.setInputFiles({ name:'unreadable.mp4',mimeType:'video/mp4',buffer:Buffer.from('Unreadable clip') });
+  await expect(page.getByText('This browser could not read the recording.')).toBeVisible();
+  const download = page.getByRole('link',{ name:'Download original recording' });
+  await expect(download).toHaveCount(0);
+  const frames = page.getByRole('button',{ name:/^Frame at/ });
+  let frameUploads = 0;
+  await page.route(url => url.pathname.endsWith('/evidence') && url.searchParams.has('recording'),route => {
+    if (++frameUploads === 2) return route.fulfill({ status:503,json:{ error:'Synthetic interruption.' } });
+    return route.continue();
+  });
+  await input.setInputFiles(clip);
+  await expect(page.getByRole('alert')).toContainText('Select the same recording to resume sampling.');
+  await expect(download).toBeVisible();
+  await expect(frames).toHaveCount(1);
+  await page.getByLabel('Reselect the same recording').setInputFiles(clip);
+  await expect(page.getByText('2 distinct frames saved.')).toBeVisible();
+  await expect(frames).toHaveCount(2);
+  await frames.last().click();
+  await expect(frames.last()).toHaveAttribute('aria-pressed','true');
+  const file = page.waitForEvent('download');
+  await download.click();
+  expect((await file).suggestedFilename()).toBe('screen-recording.mp4');
+  await page.getByLabel('Reselect the same recording').setInputFiles(clip);
+  await expect(page.getByText('2 distinct frames saved.')).toBeVisible();
+  await expect(frames).toHaveCount(2);
+  await page.evaluate(() => window.scrollTo(0,0));
+  await page.screenshot({ path:testInfo.outputPath('recording-review.png'),fullPage:true });
+  await page.getByRole('button',{ name:'Remove original recording' }).click();
+  await expect(download).toHaveCount(0);
+  await expect(frames).toHaveCount(2);
+  await expect(page.getByRole('button',{ name:'Approve and add to purchases' })).toBeDisabled();
+});

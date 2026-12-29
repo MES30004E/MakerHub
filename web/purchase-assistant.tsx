@@ -1,7 +1,8 @@
-import { useEffect, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, Camera, Check, FileText, Plus, Upload } from 'lucide-react';
 import { api, apiUrl, errorText, label, num, patch, post, str, type WorkRecord, type Workspace } from './api';
 import { Empty, Feedback, Modal, Pill } from './ui';
+import { sampleRecording } from './recording-frames';
 
 type Proposal = {
   name: string; variant: string; specifications: string; translation: string;
@@ -14,7 +15,8 @@ type Status = 'draft' | 'queued' | 'working' | 'review' | 'failed' | 'cancelled'
 type Entry = { id:string; title:string; status:Status; purchaseId:string|null };
 type Review = Entry & {
   projectId:string|null; bomId:string|null; specId:string|null; revision:number; attempts:number; error:string; transcript:string;
-  evidence:{ id:string; name:string; size:number; type:string }[]; proposal:Proposal;
+  evidence:{ id:string; name:string; size:number; type:string; at:number|null; recordingId:string|null }[]; proposal:Proposal;
+  recording:{ id:string; name:string; size:number; type:string }|null;
   quote:{ units:number|null; original:string|null; estimatedSgd:string|null; unitSgd:string|null };
   findings:{ level:string; field:string; reason:string; evidence:string }[];
 };
@@ -65,6 +67,8 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
   const [verified,setVerified] = useState(false);
   const [dialog,setDialog] = useState<'reject'|'delete'>();
   const [reload,setReload] = useState(0);
+  const recordingTransfer = useRef<AbortController | null>(null);
+  useEffect(() => () => recordingTransfer.current?.abort(),[]);
   const path = review ? prefix + '/' + review.id : '';
 
   function apply(next:Review) {
@@ -138,7 +142,7 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
 
   if (!review || !draft) return <>
     <div className="page-heading">
-      <div><h1>Shopping assistant</h1><p>Review Pinduoduo screenshots before adding items to purchases.</p></div>
+      <div><h1>Shopping assistant</h1><p>Review Pinduoduo screenshots and recordings before adding items to purchases.</p></div>
       <button className="button primary" disabled={busy} onClick={() => void run(async () => {
         apply(await post<Review>(prefix,{ title:'New purchase review' }));
         setTranscript(undefined);setSelectedImage(undefined);setExported('');setImported('');setVerified(false);
@@ -152,18 +156,18 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
       <button key={entry.id} type="button" className="button purchase-list-entry" disabled={busy} onClick={() => void run(() => selectReview(entry.id))}>
         <span>{entry.title}</span><Pill status={stages[entry.status]} />
       </button>)}</div>}
-    {options && <details className="panel inset purchase-retention"><summary>Screenshot retention</summary>
+    {options && <details className="panel inset purchase-retention"><summary>Evidence retention</summary>
       <form className="purchase-fields" onSubmit={event => {
         event.preventDefault();
         void run(async () => {
           await patch(prefix+'/options',{ days:Number(retention) });
-          setMessage('Screenshot retention saved.');
+          setMessage('Evidence retention saved.');
         });
       }}>
-        <Field label="Retain screenshots for days"><input type="number" min={0} max={3650} required value={retention} onChange={event => setRetention(event.target.value)} /></Field>
+        <Field label="Retain evidence for days"><input type="number" min={0} max={3650} required value={retention} onChange={event => setRetention(event.target.value)} /></Field>
         <button className="button" disabled={busy}>Save retention</button>
       </form>
-      <p className="muted-text">Set 0 to keep screenshots until you remove them. Saved backups follow their own retention.</p>
+      <p className="muted-text">Set 0 to keep screenshots and recordings until you remove them. Saved backups follow their own retention.</p>
     </details>}
   </>;
 
@@ -206,6 +210,43 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
       setMessage(latest.evidence.length === initial.evidence.length ? 'These screenshots are already attached.' : 'Screenshots saved.');
     });
   }
+  async function uploadRecording(file:File) {
+    if (!review || locked) return;
+    const currentRecording = review.recording;
+    const otherImages = review.evidence.filter(image => !currentRecording || image.recordingId !== currentRecording.id);
+    await run(async () => {
+      const controller = new AbortController();
+      recordingTransfer.current = controller;
+      const { signal } = controller;
+      let saved = false;
+      try {
+        setMessage('Sampling recording…');
+        const frames = await sampleRecording(file,8 - otherImages.length,signal);
+        const params = new URLSearchParams({ name:file.name });
+        let latest = await api<Review>(path+'/recording?'+params,{ method:'POST',file,signal });
+        const recording = latest.recording;
+        if (!recording) throw new Error('The original recording could not be confirmed.');
+        saved = true;
+        setReview(latest);
+        for (const frame of frames) {
+          const query = new URLSearchParams({ name:frame.file.name,at:String(frame.at),recording:recording.id });
+          latest = await api<Review>(path+'/evidence?'+query,{ method:'POST',file:frame.file,signal });
+          setReview(latest);
+        }
+        const attached = latest.evidence.filter(image => image.recordingId === recording.id);
+        setSelectedImage((attached[0] ?? latest.evidence[0])?.id);
+        setMessage(attached.length === 1 ? 'One distinct frame saved.' :
+          attached.length ? attached.length+' distinct frames saved.' : 'The corresponding screenshots are already attached.');
+      } catch (err) {
+        if (signal.aborted) return;
+        setMessage('');
+        if (saved) throw new Error('Original recording saved. Select the same recording to resume sampling. '+errorText(err));
+        throw err;
+      } finally {
+        recordingTransfer.current = null;
+      }
+    });
+  }
   function paste(event:ClipboardEvent<HTMLDivElement>) {
     if (locked) return;
     const files = Array.from(event.clipboardData.files);
@@ -237,7 +278,7 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
             <img className="purchase-evidence" src={apiUrl(path+'/evidence?image='+currentImage.id)} alt={currentImage.name} />
           </a>
           <div className="purchase-image-actions">
-            {review.evidence.map((image,index) => <button key={image.id} className="button" aria-pressed={currentImage.id === image.id} onClick={() => setSelectedImage(image.id)}>{index+1}. {image.name}</button>)}
+            {review.evidence.map((image,index) => <button key={image.id} className="button" aria-pressed={currentImage.id === image.id} onClick={() => setSelectedImage(image.id)}>{image.at === null ? (index+1)+'. '+image.name : image.name.replace(/\.png$/,'')}</button>)}
           </div>
           {!active && <button className="button" disabled={busy} onClick={() => void run(async () => {
             const next = await api<Review>(path+'/evidence?image='+currentImage.id,{ method:'DELETE' });
@@ -257,6 +298,26 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
               onClick={() => void action('analyse')}><Upload size={15} /> {review.attempts ? 'Retry local OCR' : 'Read screenshots locally'}</button>
               : <p className="muted-text">Local OCR is unavailable. Paste text or enter the details on the right.</p>}
         </>}
+        <details className="purchase-details" open={review.recording ? true : undefined}>
+          <summary>Screen recording</summary>
+          {review.recording && <div className="purchase-image-actions">
+            <a className="button" href={apiUrl(path+'/recording')} download>Download original recording</a>
+            {!active && <button type="button" className="button" disabled={busy} onClick={() => void run(async () => {
+              setReview(await api<Review>(path+'/recording',{ method:'DELETE' }));
+              setMessage('Original recording removed. Sampled screenshots are still attached.');
+            })}>Remove original recording</button>}
+          </div>}
+          {!terminal(review.status) && <>
+            <Field label={review.recording ? 'Reselect the same recording' : 'Upload screen recording'}>
+              <input type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" disabled={locked} onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void uploadRecording(file);
+              }} />
+            </Field>
+            <p className="muted-text">MP4, MOV or WebM up to 60 seconds and 16 MiB. MakerHub samples up to six distinct frames on this device and keeps the original in this workshop.</p>
+          </>}
+        </details>
         <details className="purchase-details">
           <summary>Screenshot text</summary>
           <Field label="Original text or transcript"><textarea rows={7} maxLength={16000} disabled={locked} value={transcript ?? review.transcript}

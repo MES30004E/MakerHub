@@ -163,3 +163,28 @@ test('files remain local to their workspace and removing evidence retains the re
   assert.equal((await api(path)).status,200);
   assert.equal((await api(evidence)).status,404);
 });
+
+test('private recordings retain the original and label sampled evidence without creating a purchase', async t => {
+  const { api,send,login,cookie } = await setup(t);
+  const created = await api('purchase-reviews','POST',{ title:'Recording review' });
+  const path = 'purchase-reviews/' + created.value.id;
+  const movie = Buffer.from([0,0,0,24,102,116,121,112,105,115,111,109,0,0,0,0,105,115,111,109,109,112,52,49]);
+  const upload = await send(path+'/recording?name=capture.mp4',{ method:'POST',bytes:movie,cookie });
+  assert.equal(upload.status,201,JSON.stringify(upload.value));
+  assert.equal(upload.value.recording.size,movie.length);
+  assert.equal((await send(path+'/recording?name=capture.mp4',{ method:'POST',bytes:movie,cookie })).status,200);
+  assert.equal((await send(path+'/recording',{ cookie:await login('friend') })).status,403);
+  assert.equal((await api(path+'/recording')).value.equals(movie),true);
+  const target = path+'/evidence?name=Frame.png&at=1300&recording=';
+  assert.equal((await send(target+created.value.id,{ method:'POST',bytes:screenshot,cookie })).status,409);
+  const frame = await send(target+upload.value.recording.id,{ method:'POST',bytes:screenshot,cookie });
+  assert.equal(frame.value.evidence[0].at,1300);
+  assert.equal(frame.value.evidence[0].recordingId,upload.value.recording.id);
+  assert.equal((await api('purchases')).value.length,0);
+  assert.equal((await api(path+'/recording','DELETE')).value.recording,null);
+  assert.equal((await api(path+'/recording')).status,404);
+  const remaining = (await api(path)).value.evidence;
+  assert.equal(remaining.length,1);
+  assert.equal(remaining[0].recordingId,null);
+  assert.equal(remaining[0].at,1300);
+});
