@@ -14,10 +14,14 @@ export function Pill({ status }: { status: string }) {
 
 // Finishes say nothing about the colour, so "Silk dark blue" still finds dark blue.
 const finishes = new Set(['basic','gloss','glossy','matt','matte','metallic','satin','silk']);
-const filamentColours: Record<string,string> = { orange:'#f2701d',graphite:'#4a4d50',charcoal:'#36393c',natural:'#e8e0cd',bronze:'#8c6239',copper:'#b87333' };
+// Plain names get typical filament shades, which are softer than the pure web colours.
+const filamentColours: Record<string,string> = {
+  red:'#cf2e2e',blue:'#2563b8',darkblue:'#1f3a6e',navy:'#1c2d54',lightblue:'#7db4dc',green:'#2f8f4e',darkgreen:'#1f5236',yellow:'#f2c318',purple:'#7443a8',pink:'#ee87ad',
+  black:'#1c1d1f',grey:'#8d9296',gray:'#8d9296',brown:'#6f4a30',orange:'#f2701d',graphite:'#4a4d50',charcoal:'#36393c',natural:'#e8e0cd',bronze:'#8c6239',copper:'#b87333',
+};
 const notColours = new Set(['currentcolor','inherit','initial','revert','transparent','unset']);
 
-function colourOf(name: string) {
+export function colourOf(name: string) {
   const text = name.trim().toLowerCase();
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(text)) return text;
   const key = text.split(/[\s-]+/).filter(word => !finishes.has(word)).join('');
@@ -31,8 +35,8 @@ export function Swatch({ colour }: { colour: string }) {
   return value ? <span className="swatch" style={{ backgroundColor:value }} title={colour} aria-hidden="true" /> : null;
 }
 
-export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div className="empty"><Box size={21} /><p>{children}</p>{action}</div>;
+export function Empty({ children, action, picture }: { children: ReactNode; action?: ReactNode; picture?: ReactNode }) {
+  return <div className="empty">{picture || <Box size={21} />}<p>{children}</p>{action}</div>;
 }
 
 export function Feedback({ error, children }: { error?: string; children?: ReactNode }) {

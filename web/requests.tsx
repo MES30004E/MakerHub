@@ -5,6 +5,7 @@ import { count, input, materials, notes, requestFields, select } from './fields'
 import { FileManager, modelFormats } from './files';
 import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quotes';
 import { RecordTable } from './collections';
+import { BuildPicture, PrintPicture, StageBar } from './pictures';
 import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill, Swatch } from './ui';
 
 export function RequestFacts({ record }: { record: WorkRecord }) {
@@ -46,13 +47,13 @@ export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkR
       {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
     {share}
     {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
-    {filtered.length ? <RecordTable rows={filtered} open={open} columns={[
-      {label:'Status',render:row => <Pill status={str(row,'status')} />},
+    {filtered.length ? <RecordTable rows={filtered} open={open} mark={row => <PrintPicture row={row} />} columns={[
+      {label:'Status',render:row => { const at = stepOf[str(row,'status')];return <span className="stage"><Pill status={str(row,'status')} />{at !== undefined && <StageBar at={Math.min(at,steps.length - 1)} of={steps.length} />}</span>; }},
       {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : str(row,'material') || '—'},
       {label:'Copies',render:row => num(row,'copies')},
       {label:'Quote',render:row => typeof row.quote === 'number' ? cash(row.quote) : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
-    ]} /> : <section className="panel"><Empty action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
+    ]} /> : <section className="panel"><Empty picture={!filter && <BuildPicture category="3D printing" />} action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
   </>;
 }
 

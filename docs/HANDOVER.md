@@ -7,7 +7,7 @@ Updated by Claude Code. Start here; the sections below this one are earlier chec
 ### Checkout
 
 - Version 0.2.0 is released locally, with the owner's approval, as tag `v0.2.0` on `main`. Nothing is published. The agent completed [the QA checklist](QA.md) in Chrome at both sizes and fixed what it found.
-- Branch `feat/app-cleanup`, from `main`, holds the 0.2.1 clean-up described below. It is committed but not merged or released. `package.json` still says 0.2.0.
+- Branch `feat/app-cleanup`, from `main`, holds the 0.2.1 clean-up described below. The first two passes are commit `7900321`, and the third, which adds the pictures, is the commit after it. Nothing is merged or released. `package.json` still says 0.2.0.
 - [The 0.3.0 plan](plans/0.3.0.md) is written and waits for the owner's approval. None of it is built.
 - `feat/requirement-part-suppliers` holds the same commits as `main` and is no longer needed.
 - The repository has no remote, so its history exists only where this folder is stored or backed up.
@@ -27,11 +27,22 @@ The owner found the app messy and could not find guest requests. Only the interf
 The owner then asked for a cleaner look, with ideas from similar apps.
 
 - Colours in `web/style.css` each have one job: orange is the main action, green is the current place and progress, and a tinted label means a problem. The menu is light and shadows are gone. Keep to this when adding screens.
-- The overview starts with **Needs your attention**: new and approved requests, failed prints that have no reprint, overdue tasks and low stock. It follows the overview choices in Settings. Overdue tasks no longer repeat under **Upcoming tasks**.
+- The overview has **Needs your attention**: new and approved requests, failed prints that have no reprint, overdue tasks and low stock. It follows the overview choices in Settings. Overdue tasks do not repeat under **Coming up**.
 - `RequestSteps` (`web/requests.tsx`) shows Sent, Review, Approved, Printing and Ready to the owner, friends and guests. Drafts and stopped requests show no line.
-- `Swatch` (`web/ui.tsx`) draws a recorded colour name or hex code. It is an approximation, and a name it cannot match shows no square. A spool shows a level bar only when its new filament weight is recorded.
+- `colourOf` (`web/ui.tsx`) turns a recorded colour name or hex code into a colour. It is an approximation, and a name it cannot match is drawn grey.
 - The ideas came from Linear (quieter menu and lines), Spoolman (colour squares and level bars), Shopify (what needs attention first) and order tracking pages.
-- Observed: `npm run verify` passed with 72 server tests and 48 browser tests. The walkthrough passed 19 of 19 steps at both sizes. Every page and the main dialogs were viewed at both sizes, in light and dark.
+
+The owner still found it bland and too full of text, so the third pass draws the records.
+
+- `web/pictures.tsx` holds every drawing. They are plain SVG made from recorded data, with no image files or new packages. They are hidden from screen readers, and the same facts are in words beside them.
+- `ProjectCover` shows the cover photo, or an object for the project's category made of 16 printed layers. The solid layers are the share of tasks done.
+- `Spool` winds a reel by the share of filament left. Broken lines mean the full weight is not recorded. The last few grams show as a thin ring, slightly larger than scale, so they can be seen.
+- `Meter` is a bar against a real limit: stock against its minimum, BOM cover, and project spend against budget. A part without a minimum has no bar.
+- The overview has a row of project cards, **Coming up** (14 days, and pressing a day filters its tasks) and a **Filament** shelf. **Filament and low stock** in Settings controls that shelf.
+- Inventory lists filament on a shelf and everything else in a table. The project budget bar counts only purchases linked to a project.
+- `scripts/demo-data.mjs` has three more sample reels and uses local dates, because UTC dates were a day early before 08:00 in Singapore.
+- The ideas came from Bambu Handy (reels in their own colour), Spoolstock (reels drawn by the amount left) and Nielsen Norman Group (pictures help when they are large enough to tell items apart).
+- Observed on the final code: `npm run verify` passed with 72 server tests and 52 browser tests, and the walkthrough passed 19 of 19 steps at both sizes. Every page and the main dialogs were viewed at both sizes, in light and dark; some of those views came before the last change to the reels' edge and thin ring. None of 1,158 pieces of text measured on ten pages was below the 4.5:1 contrast limit (3:1 for large text). Long names, a cover photo and empty and nearly empty reels were also viewed at 1440 and 320 pixels, and an over-budget project at 1440.
 
 ### Completed: requirement to part to supplier
 
@@ -91,7 +102,7 @@ Run locally on the clean-up branch, with synthetic data:
 | --- | --- |
 | Lint, TypeScript and production build | Passed |
 | Node tests | 72 passed, 18 of them for quotes |
-| Desktop and mobile Chrome checks | 46 passed. The requester and guest journeys now cover quotes |
+| Desktop and mobile Chrome checks | 52 passed, including the project drawings, coming days and reels |
 | QA steps scripted in Chrome at 1440 and 390 pixels wide | 19 of 19 at each size |
 | Every page and the main dialogs, both sizes and themes | Inspected from screenshots; no page scrolls sideways |
 
@@ -115,7 +126,7 @@ The requirement tests cover simultaneous confirmation, a stale quantity, an alre
 
 ### Next
 
-1. The owner does the short check at the top of [the QA checklist](QA.md). Fix what they find, then ask before committing and releasing 0.2.1.
+1. The owner does the short check at the top of [the QA checklist](QA.md). Fix what they find, then ask before releasing 0.2.1.
 2. Before opening a real workspace with this version, back it up. The schema goes up to 15 and earlier versions cannot open it afterwards.
 3. Get the owner's approval of [the 0.3.0 plan](plans/0.3.0.md), then build it on a new branch.
 

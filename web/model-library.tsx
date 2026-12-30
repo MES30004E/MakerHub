@@ -3,6 +3,7 @@ import { Box, Download, Plus, Search } from 'lucide-react';
 import { apiUrl, patch, post, type Model, type Values } from './api';
 import { input, link, notes } from './fields';
 import { FileManager } from './files';
+import { BuildPicture } from './pictures';
 import { Empty, ExternalLink, Form, Modal } from './ui';
 
 export function ModelLibrary({ models,refresh,planPrint }: { models:Model[]; refresh:() => Promise<void>; planPrint:(model:Model) => void }) {
@@ -45,7 +46,7 @@ export function ModelLibrary({ models,refresh,planPrint }: { models:Model[]; ref
       aria-label={'Open '+row.name} onClick={() => selectModel(row.id)}>
       <div className="model-thumbnail">{row.thumbnailId ? <img src={apiUrl('files/'+row.thumbnailId+'?preview=1')} alt="" loading="lazy" /> : <Box size={33} aria-hidden="true" />}</div>
       <div className="model-card-body"><strong>{row.name}</strong>{row.collections.length > 0 && <small>{row.collections.join(' · ')}</small>}</div>
-    </button>)}</div> : <section className="panel"><Empty>{models.length ? 'No models match these filters.' : 'Add a model to organise its files, source and licence.'}</Empty></section>}
+    </button>)}</div> : <section className="panel"><Empty picture={!models.length && <BuildPicture category="CAD and Blender" />}>{models.length ? 'No models match these filters.' : 'Add a model to organise its files, source and licence.'}</Empty></section>}
     {editing ? <ModelEditor key={model?.id ?? 'new'} model={model} models={models} close={() => setEditing(false)} saved={async record => {
       await refresh();
       selectModel(record.id);

@@ -1,17 +1,19 @@
 # QA checklist: 0.2.1
 
-This version tidies the screens and gives them a calmer look, with a few new ways to see what needs doing. The agent walked sections 1 to 4 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records, and all 19 scripted steps passed at both sizes. It also looked at every page and the main dialogs in the light and dark themes.
+This version tidies the screens and draws the workshop from its records: projects, filament, stock and the coming days. The agent walked sections 1 to 4 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records, and all 19 scripted steps passed at both sizes. It also looked at every page and the main dialogs in the light and dark themes.
 
 ## Your short check
 
 These are the parts only you can judge. They take a few minutes.
 
 - [ ] Open **Print requests** and use **Create request link**, then **See what friends see**. Is it easy to find, and would a friend understand the form?
-- [ ] Look at the **Overview**. Does **Needs your attention** list the right things first? Click one to open it.
+- [ ] Look at the **Overview**. Does it still feel like a wall of text? Does **Needs your attention** list the right things first?
+- [ ] Look at the project drawings. Is it clear that they fill up from the bottom as tasks are finished? A cover photo replaces the drawing.
+- [ ] In **Coming up**, press a marked day. Only that day's tasks are listed. Press it again to see them all.
 - [ ] Go through the menu. Is everything in the group where you would look for it?
 - [ ] Open a project and switch between its tabs, then open a request. Does anything still jump, feel crowded or look out of place?
 - [ ] Follow a request as a friend. Does the line from **Sent** to **Ready** make its progress clear?
-- [ ] In **Inventory** and **Print queue**, do the colour squares look close enough to your real filament?
+- [ ] In **Inventory** and **Print queue**, do the reel colours look close enough to your real filament? A reel drawn with broken lines has no full weight recorded, so MakerHub does not guess how much is left.
 
 ## Start
 
@@ -87,6 +89,17 @@ The second pass, on 31 December 2026, changed the look:
 | Every status had a coloured box, so real problems did not stand out | Normal |
 | Overdue tasks, new requests and low stock were spread over three places on the overview | Normal |
 | Friends saw a status word but not how far their request had come | Normal |
+
+The third pass, on 31 December 2026, replaced text with pictures:
+
+| Problem | Level |
+| --- | --- |
+| The screens were still mostly text, with nothing to tell projects or filament apart at a glance | Normal |
+| Stock, budgets and parts needed were numbers with no sense of how close they were to a limit | Normal |
+| A nearly empty reel looked completely empty | Normal |
+| White filament could not be seen on the light reel, or grey on the dark one | Normal |
+| Between midnight and 08:00 in Singapore, the demo's sample deadlines were a day early | Normal |
+| The browser tab had no icon | Normal |
 
 ## Report
 

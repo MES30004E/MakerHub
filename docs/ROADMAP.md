@@ -43,7 +43,7 @@ The order puts work first if it finishes something already started, is needed by
 
 ### 0.2.1: Tidier screens
 
-No database change. The friend request link moved from the bottom of Settings to the top of Print requests, the menu is grouped by job, and crowded screens were simplified. The look is calmer, the overview starts with what needs attention, requests show their progress, and filament shows its colour and the amount left.
+No database change. The friend request link moved from the bottom of Settings to the top of Print requests, the menu is grouped by job, and crowded screens were simplified. The overview shows what needs attention and the next 14 days. Projects are drawn as objects that fill up as tasks are finished, filament as reels in its colour with the amount left, and stock and budgets as bars against their limits.
 
 ### 0.3.0: Payment and handover
 

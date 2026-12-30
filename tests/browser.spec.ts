@@ -215,10 +215,52 @@ test('the overview, stock list and request tracker show what needs doing at a gl
   await expect(steps.locator('[aria-current=step]')).toContainText('Sent');
   await page.getByRole('button',{ name:'Close',exact:true }).click();
   await navigate(page,'Inventory');
-  const spool = page.getByRole('row',{ name:/PETG · graphite/ });
-  await expect(spool.locator('.swatch')).toHaveCSS('background-color','rgb(74, 77, 80)');
-  await expect(spool.getByRole('progressbar',{ name:'Filament left' })).toHaveAttribute('value','460');
-  await expect(page.getByRole('row',{ name:/M3 × 12 socket screw/ }).locator('.swatch')).toHaveCount(0);
+  const shelf = page.getByRole('region',{ name:'Filament' });
+  const spool = shelf.getByRole('listitem').filter({ hasText:'PETG · graphite' });
+  await expect(spool.locator('.spool-wound')).toHaveCSS('fill','rgb(74, 77, 80)');
+  await expect(spool).toContainText('460 g of 1,000 g');
+  // An unrecorded full weight is drawn as unknown instead of a level.
+  await expect(shelf.getByRole('listitem').filter({ hasText:'PETG · dark blue' }).locator('.spool.is-unknown')).toHaveCount(1);
+  await expect(page.getByRole('row',{ name:/M3 × 12 socket screw/ }).getByRole('meter')).toHaveAttribute('aria-valuetext','3 pcs available, minimum 12');
+  await expect(page.getByRole('row',{ name:/PETG · graphite/ })).toHaveCount(0);
+});
+
+test('projects are drawn by progress and the coming days pick out their tasks', async ({ page }) => {
+  await signIn(page,'owner');
+  const projects = page.getByRole('region',{ name:'Active projects' });
+  const sensor = projects.getByRole('button',{ name:/Sensor enclosure/ });
+  await expect(sensor).toContainText('2 of 3 tasks done');
+  await expect(sensor.locator('.build-done')).toHaveAttribute('data-layers','11');
+  const coming = page.getByRole('region',{ name:'Coming up' });
+  await expect(coming.getByRole('button',{ name:/Draft assembly notes/ })).toBeVisible();
+  const tomorrow = coming.getByRole('button',{ name:/Tomorrow, 1 task/ });
+  await tomorrow.click();
+  await expect(tomorrow).toHaveAttribute('aria-pressed','true');
+  await expect(coming.getByRole('button',{ name:/Test dimming at low power/ })).toBeVisible();
+  await expect(coming.getByRole('button',{ name:/Draft assembly notes/ })).toHaveCount(0);
+  await tomorrow.click();
+  await expect(coming.getByRole('button',{ name:/Draft assembly notes/ })).toBeVisible();
+  await expect(page.getByRole('meter',{ name:'Project budgets used' })).toHaveAttribute('aria-valuetext','S$36.00 of S$445.00');
+  await sensor.click();
+  await expect(page.getByRole('dialog').getByText('2 of 3 tasks done')).toBeVisible();
+  await expect(page.getByRole('dialog').locator('.build-done')).toHaveAttribute('data-layers','11');
+});
+
+test('a nearly empty reel keeps its colour and an empty one does not',async ({ page }) => {
+  await signIn(page,'owner');
+  const origin = demoOrigin();
+  for (const [name,initial] of [['Red offcut',15],['Red finished',0]] as const) {
+    const response = await page.request.post(origin + '/api/inventory',{ headers:{ Origin:origin },data:{ name,initial,minimum:0,unit:'g',material:'PLA',colour:'Red',spoolNominalGrams:1000 } });
+    expect(response.ok()).toBe(true);
+  }
+  await page.reload();
+  await navigate(page,'Inventory');
+  const reel = (name: string) => page.getByRole('region',{ name:'Filament' }).getByRole('listitem').filter({ hasText:name });
+  // The hub covers a radius of 8, so anything wound has to reach past it.
+  await expect(reel('Red offcut')).toContainText('15 g of 1,000 g');
+  expect(Number(await reel('Red offcut').locator('.spool-wound').getAttribute('r'))).toBeGreaterThanOrEqual(10);
+  await expect(reel('Red finished')).toContainText('0 g of 1,000 g');
+  await expect(reel('Red finished').locator('.spool-wound')).toHaveCount(0);
 });
 
 test('workshop overview, stored filters, search and both themes render without overflow', async ({ page },testInfo) => {

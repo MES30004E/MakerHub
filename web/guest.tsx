@@ -3,6 +3,7 @@ import { File, RefreshCw } from 'lucide-react';
 import { api, errorText, label, str, type Message, type Pricing, type WorkRecord } from './api';
 import { input, notes, requestFields } from './fields';
 import { modelFormats } from './files';
+import { BuildPicture } from './pictures';
 import { QuotePanel } from './quotes';
 import { RequestFacts, RequestMessages, RequestSteps } from './requests';
 import { CopyLink, Feedback, FileInput, Form, Pill } from './ui';
@@ -64,7 +65,7 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
   },[link]);
   if (!workshop) return <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section>;
   return <section className="panel guest-form">
-    <header><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account, and nothing is printed until the workshop approves it.</p></header>
+    <header><BuildPicture category="3D printing" done={11} total={16} /><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account, and nothing is printed until the workshop approves it.</p></header>
     <Form fields={guestFields} submit="Send request" save={async values => {
       if (!file && !str(values,'modelUrl')) throw new Error('Add a model URL or choose a model file.');
       if (file && file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');

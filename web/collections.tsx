@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
-import { PanelTitle, ProjectMark } from './overview';
-import { ActionMenu, Empty, ExternalLink, Feedback, Pill, Swatch } from './ui';
+import { PanelTitle, ProjectCard } from './overview';
+import { BuildPicture, Meter, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
+import { ActionMenu, Empty, ExternalLink, Feedback, Pill } from './ui';
 
 type Column = { label: string; key?: string; render: (row: WorkRecord) => ReactNode };
 export type AddRecord = (kind: Collection, defaults?: Values) => void;
@@ -44,6 +45,12 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
     purchases:'Track wishlist items, orders and received stock.', prints:'Plan P2S jobs, log slicer inputs and calculate print costs.',
   };
 
+  const spools = kind === 'inventory' ? rows.filter(row => str(row,'material')) : [];
+  const listed = rows.filter(row => !spools.includes(row));
+  const owner = (row: WorkRecord) => kind === 'projects' ? row : data.projects.find(item => item.id === row.projectId);
+  const mark = kind === 'prints' ? (row: WorkRecord) => <PrintPicture row={row} data={data} />
+    : kind === 'tasks' || kind === 'projects' ? (row: WorkRecord) => { const project = owner(row);return project && <ProjectMark row={project} />; } : undefined;
+
   return <>
     <div className="page-heading">
       <div><h1>{labels[kind]}</h1><p>{subtitle[kind]}</p></div>
@@ -66,7 +73,7 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
       {kind === 'inventory' && <button className="button" aria-pressed={history} onClick={() => setHistory(value => !value)}>Stock history</button>}
     </div>
     {history && kind === 'inventory' && <StockHistory data={data} />}
-    {!rows.length ? <section className="panel"><Empty action={query || filter ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
+    {!rows.length ? <section className="panel"><Empty picture={query || filter ? undefined : emptyPicture(kind)} action={query || filter ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
       : <button className="button" onClick={() => create(kind)}>Add {singular[kind]}</button>}>{query || filter ? 'Nothing matches these filters.' : 'No ' + labels[kind].toLowerCase() + ' yet.'}</Empty></section>
       : kind === 'projects' && view === 'Cards' ? <div className="cards">{rows.map(row => <ProjectCard key={row.id} row={row} data={data} onClick={() => open(kind,row)} />)}</div>
         : kind === 'projects' && view === 'Board' ? <div className="board">
@@ -75,9 +82,27 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
             <button className="text-action" onClick={() => create(kind,{ status })}><Plus size={14} /> Add project</button>
           </section>)}
         </div>
-          : <RecordTable rows={rows} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} mark={kind === 'inventory' ? row => str(row,'material') && <Swatch colour={str(row,'colour')} /> : undefined} />}
+          : <>
+            {spools.length > 0 && <SpoolShelf rows={spools} open={row => open(kind,row)} />}
+            {listed.length > 0 && <>{spools.length > 0 && <h2 className="list-heading">Other parts</h2>}
+              <RecordTable rows={listed} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} mark={mark} /></>}
+          </>}
   </>;
 }
+
+function SpoolShelf({ rows,open }: { rows: WorkRecord[]; open: (row: WorkRecord) => void }) {
+  return <section aria-labelledby="filament-heading" className="shelf"><h2 id="filament-heading" className="list-heading">Filament</h2><ul>{rows.map(row => {
+    const { full } = spoolOf(row);
+    return <li key={row.id}><Spool {...spoolOf(row)} />
+      <button className="record-link" onClick={() => open(row)}>{label(row)}</button>
+      <span>{num(row,'available').toLocaleString('en-GB')} {str(row,'unit')}{full && ' of ' + full.toLocaleString('en-GB') + ' g'}</span>
+      <small>{[str(row,'location'),num(row,'reserved') > 0 && num(row,'reserved').toLocaleString('en-GB') + ' reserved'].filter(Boolean).join(', ')}</small>
+      {filterValue('inventory',row) === 'Low stock' && <Pill status="Low stock" />}
+    </li>;
+  })}</ul></section>;
+}
+
+const emptyPicture = (kind: Collection) => kind === 'prints' || kind === 'inventory' ? <Spool colour="" left={1} full={1} /> : <BuildPicture category={kind === 'projects' ? '3D printing' : ''} />;
 
 function recordName(row: WorkRecord, kind: Collection, data: Workspace) {
   return kind === 'bom' ? label(data.inventory.find(item => item.id === row.itemId) ?? {}) : label(row);
@@ -97,18 +122,18 @@ function getColumns(kind: Collection, data: Workspace): Column[] {
   if (kind === 'projects') return [text('Category','category'),status,text('Priority','priority'),{label:'Target',render:row => dateLabel(str(row,'targetDate'))}];
   if (kind === 'tasks') return [project,status,text('Priority','priority'),{ label:'Deadline',render:row => dateLabel(str(row,'deadline')) }];
   if (kind === 'inventory') return [text('Location','location'),{label:'Available',render:row => <StockLevel row={row} />},quantity('Reserved','reserved'),status];
-  if (kind === 'bom') return [project,quantity('Required','required'),quantity('Reserved','reserved'),quantity('Shortage','shortage')];
-  if (kind === 'purchases') return [text('Supplier','supplier'),status,{ ...project,render:row => row.shares?.length ? row.shares.map(share => label(data.projects.find(item => item.id === share.projectId) ?? {})).join(', ') : project.render(row) },{label:'Order value',render:row => cash(num(row,'originalCost'),str(row,'currency') || 'SGD')}];
-  return [{ label:'Material',render:row => <span className="with-swatch"><Swatch colour={str(row,'colour')} />{[str(row,'material'),str(row,'colour')].filter(Boolean).join(', ') || '—'}</span> },quantity('Copies','copies'),status,{label:'Cost (SGD)',render:row => cash(typeof row.costs === 'object' && row.costs ? row.costs.total : 0)}];
+  if (kind === 'bom') return [project,{ label:'Covered',render:row => { const covered = Math.max(0,num(row,'required') - num(row,'shortage')), text = covered.toLocaleString('en-GB') + ' of ' + num(row,'required').toLocaleString('en-GB');
+    return <span className="stock-level"><span>{text}</span><Meter name="Requirement covered" value={covered} max={num(row,'required')} text={text} problem={num(row,'shortage') > 0} /></span>; } },quantity('Reserved','reserved'),quantity('Shortage','shortage')];
+  if (kind === 'purchases') return [text('Supplier','supplier'),{ ...status,render:row => { const at = purchaseSteps.indexOf(str(row,'status'));return <span className="stage"><Pill status={str(row,'status')} />{at >= 0 && <StageBar at={at} of={purchaseSteps.length} />}</span>; } },{ ...project,render:row => row.shares?.length ? row.shares.map(share => label(data.projects.find(item => item.id === share.projectId) ?? {})).join(', ') : project.render(row) },{label:'Order value',render:row => cash(num(row,'originalCost'),str(row,'currency') || 'SGD')}];
+  return [{ label:'Material',render:row => [str(row,'material'),str(row,'colour')].filter(Boolean).join(', ') || '—' },quantity('Copies','copies'),status,{label:'Cost (SGD)',render:row => cash(typeof row.costs === 'object' && row.costs ? row.costs.total : 0)}];
 }
 
-// Only a spool with its new weight recorded has a known full amount to draw a bar against.
 function StockLevel({ row }: { row: WorkRecord }) {
-  const full = num(row,'spoolNominalGrams');
-  const amount = num(row,'available').toLocaleString('en-GB') + ' ' + str(row,'unit');
-  if (full) return <span className="stock-level"><span>{amount} <small>of {full.toLocaleString('en-GB')} g</small></span><progress value={num(row,'available')} max={full} aria-label="Filament left" /></span>;
-  return <>{amount}{num(row,'available') < num(row,'minimum') && <small className="muted-text"> minimum {num(row,'minimum').toLocaleString('en-GB')}</small>}</>;
+  const low = num(row,'available') < num(row,'minimum');
+  return <span className="stock-level"><span>{num(row,'available').toLocaleString('en-GB')} {str(row,'unit')}{low && <small> minimum {num(row,'minimum').toLocaleString('en-GB')}</small>}</span><StockMeter row={row} /></span>;
 }
+
+const purchaseSteps = ['To order','Ordered','Shipped','Received'];
 
 export function RecordTable({ rows, columns, open, name = label, mark }: {
   rows: WorkRecord[]; columns: Column[]; open: (row: WorkRecord) => void; name?: (row: WorkRecord) => string; mark?: (row: WorkRecord) => ReactNode;
@@ -116,17 +141,6 @@ export function RecordTable({ rows, columns, open, name = label, mark }: {
   return <div className="table-wrap panel"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Name</th>{columns.map(column => <th key={column.label} role="columnheader" scope="col">{column.label}</th>)}</tr></thead>
     <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row"><th role="rowheader" scope="row">{mark?.(row)}<button className="record-link" onClick={() => open(row)}>{name(row)}</button></th>
       {columns.map(column => { const value = column.render(row);return <td key={column.label} role="cell" data-label={column.label} className={value === '—' ? 'blank' : undefined}>{value}</td>; })}</tr>)}</tbody></table></div>;
-}
-
-function ProjectCard({ row,data,onClick }: { row: WorkRecord; data: Workspace; onClick: () => void }) {
-  const tasks = data.tasks.filter(task => task.projectId === row.id);
-  const done = tasks.filter(task => task.status === 'Done').length;
-  return <button className="project-card panel" onClick={onClick}>
-    <div className="card-top"><ProjectMark row={row} /><Pill status={str(row,'status')} /></div>
-    <strong>{label(row)}</strong><small>{str(row,'category')}</small>
-    {str(row,'description') && <p>{str(row,'description')}</p>}
-    <span className="card-bottom"><progress value={tasks.length ? done / tasks.length : 0} max="1" aria-label="Task progress" /><small>{done}/{tasks.length} tasks</small></span>
-  </button>;
 }
 
 export function StockHistory({ data, itemId }: { data: Workspace; itemId?: string }) {
@@ -146,7 +160,7 @@ export function StockHistory({ data, itemId }: { data: Workspace; itemId?: strin
 }
 
 export function FieldSummary({ kind, row, data }: { kind: Collection; row: WorkRecord; data: Workspace }) {
-  const summaries = fields(kind,data,row).filter(field => !['name','title','status'].includes(field.key) && row[field.key] !== '' && row[field.key] !== undefined && row[field.key] !== null);
+  const summaries = fields(kind,data,row).filter(field => !['name','title','status',...(kind === 'projects' ? ['budget','targetDate'] : [])].includes(field.key) && row[field.key] !== '' && row[field.key] !== undefined && row[field.key] !== null);
   return <dl className="record-facts">{summaries.map(field => {
     const value = row[field.key];
     const option = field.options?.find(option => typeof option !== 'string' && option.value === value);

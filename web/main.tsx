@@ -5,14 +5,15 @@ import {
   HardDrive, House, Inbox, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
 } from 'lucide-react';
-import { api, ApiError, cash, collections, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
+import { api, ApiError, cash, collections, dateLabel, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
 import { FilamentStock, PrintFilament } from './filament';
 import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
-import { Overview } from './overview';
+import { Overview, spentOn } from './overview';
+import { BuildPicture, Meter, PrintPicture, ProjectCover, Spool, projectTasks, spoolOf } from './pictures';
 import { RequestLink } from './request-link';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
@@ -80,7 +81,7 @@ function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: bool
   return <main className="login-page">
     <PublicHeader theme={theme} toggleTheme={toggleTheme} />
     <div className="login-layout">
-      <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop, <br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
+      <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop, <br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-scene" aria-hidden="true"><BuildPicture category="3D printing" done={11} total={16} /></div></section>
       {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
         history.replaceState(null,'',location.pathname+location.search);
         setRequester(false);
@@ -389,7 +390,8 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
   const supplierItem = kind === 'inventory' ? row : kind === 'bom' ? data.inventory.find(item => item.id === row.itemId) : undefined;
   const uncovered = num(row,'shortage') - num(row,'ordered') - num(row,'selected');
   return <Modal title={title} onClose={close} wide><div className="detail-body">
-    <div className="detail-top">{str(row,'status') && <Pill status={str(row,'status')} />}
+    {kind === 'projects' && <ProjectBanner row={row} data={data} />}
+    <div className="detail-top">{kind === 'prints' && <PrintPicture row={row} data={data} />}{kind === 'inventory' && str(row,'material') && <span className="print-picture"><Spool {...spoolOf(row)} /></span>}{str(row,'status') && <Pill status={str(row,'status')} />}
       {kind === 'inventory' && <><strong>{num(row,'available')} {str(row,'unit')} available</strong><span>{num(row,'reserved')} reserved</span></>}
       <div className="inline-actions">
         {kind === 'inventory' && <button className="button" onClick={() => stock(row.id)}>Record stock movement</button>}
@@ -427,6 +429,16 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
       </section>;
     })()}
   </div></Modal>;
+}
+
+function ProjectBanner({ row,data }: { row:WorkRecord; data:Workspace }) {
+  const budget = num(row,'budget'), spent = spentOn(row,data);
+  const { done,total,text } = projectTasks(row,data);
+  return <div className="project-banner"><ProjectCover row={row} data={data} /><dl>
+    <div><dt>Tasks</dt><dd>{text}</dd>{total > 0 && <Meter name="Tasks done" value={done} max={total} text={text} />}</div>
+    {(budget > 0 || spent > 0) && <div><dt>Recorded spend</dt><dd>{cash(spent)}{budget > 0 && ' of ' + cash(budget)}</dd>{budget > 0 && <Meter name="Budget used" value={spent} max={budget} problem={spent > budget} text={cash(spent) + ' of ' + cash(budget)} />}</div>}
+    {str(row,'targetDate') && <div><dt>Target</dt><dd>{dateLabel(str(row,'targetDate'))}</dd></div>}
+  </dl></div>;
 }
 
 function StockEditor({ data,itemId,bomId,close,refresh }: { data:Workspace; itemId:string; bomId?:string; close:() => void; refresh:() => Promise<void> }) {

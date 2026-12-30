@@ -12,7 +12,8 @@ export function seedDemo(db) {
     const days = (offset) => {
       const date = new Date();
       date.setDate(date.getDate() + offset);
-      return date.toISOString().slice(0,10);
+      // The app compares deadlines with the local date, which is not always the UTC one.
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0,10);
     };
     const light = saveRecord(db,'projects',{ name:'Modular bench lighting',category:'Electronics',status:'In progress',description:'Build adjustable lighting for the soldering bench.',budget:120,targetDate:days(10) });
     const wall = saveRecord(db,'projects',{ name:'Workshop storage wall',category:'Room improvements',status:'Planning',description:'Prototype a modular organiser for tools and fasteners.',budget:190,targetDate:days(21) });
@@ -21,6 +22,8 @@ export function seedDemo(db) {
     const screw = saveRecord(db,'inventory',{ name:'M3 × 12 socket screw',model:'M3-12-SH',initial:8,minimum:12,location:'Fastener drawer B2',unitCost:0.18,category:'Fasteners' });
     const sensor = saveRecord(db,'inventory',{ name:'Digital temperature sensor',initial:2,minimum:3,location:'Parts bin E1',unitCost:3.4 });
     const spool = saveRecord(db,'inventory',{ name:'PETG · graphite',initial:460,minimum:200,unit:'g',material:'PETG',colour:'Graphite',spoolNominalGrams:1000,category:'Filament',location:'Dry box 1',unitCost:0.028 });
+    for (const [name,material,colour,initial,spoolNominalGrams] of [['PLA · orange','PLA','Orange',820,1000],['PLA · white','PLA','White',270,1000],['PETG · dark blue','PETG','Dark blue',350]])
+      saveRecord(db,'inventory',{ name,initial,unit:'g',material,colour,...(spoolNominalGrams ? { spoolNominalGrams } : {}),category:'Filament',location:'Dry box 2' });
     const line = saveRecord(db,'bom',{ projectId:wall.id,itemId:screw.id,required:18,notes:'Reserve fasteners before assembling samples.' });
     changeStock(db,{ itemId:screw.id,bomId:line.id,kind:'reserve',quantity:5 });
     saveRecord(db,'bom',{ projectId:caseProject.id,itemId:sensor.id,required:1 });

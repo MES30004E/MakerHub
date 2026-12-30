@@ -95,7 +95,7 @@ export function CsvImport({ kind, data, close, refresh }: { kind: Collection; da
 }
 
 const options = [
-  ['requests','Print requests'],['tasks','Tasks'],['prints','Print queue'],['inventory','Low stock'],
+  ['requests','Print requests'],['tasks','Tasks'],['prints','Print queue'],['inventory','Filament and low stock'],
   ['projects','Active projects'],['purchases','Purchases'],['spend','Budget and spend'],['activity','Recent activity'],
 ];
 
