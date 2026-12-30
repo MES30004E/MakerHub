@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html vite.config.ts ./
 COPY web ./web
-COPY shared/print-cost.mjs ./shared/print-cost.mjs
+COPY shared ./shared
 RUN npm run build
 
 FROM node:24.16.0-bookworm-slim

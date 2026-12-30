@@ -3,12 +3,13 @@ import { Download, FileCheck2, FileSpreadsheet } from 'lucide-react';
 import { apiUrl, errorText, patch, post, type Collection, type Settings, type Workspace } from './api';
 import { fields, labels } from './fields';
 import { Feedback, FileInput, Modal } from './ui';
+import { WorkbookPicker } from './workbook-picker';
 
 const csvKinds: Collection[] = ['projects','inventory','purchases','bom','prints'];
 type Preview = { headers: string[]; rows: { index: number; data: Record<string,unknown>; error: string | null }[] };
 const previewFields: Record<string,string[]> = {
-  projects:['name','category','status','description','priority','startDate','targetDate','budget','referenceUrl','goals','requirements','milestones','research','testing','progress','relatedId'],
-  inventory:['name','model','initial','minimum','unit','location','category','condition','supplier','supplierUrl','unitCost','datasheet','specifications','notes','material','colour','barcode'],
+  projects:['name','category','status','description','priority','startDate','targetDate','budget','referenceUrl','goals','requirements','milestones','research','testing','progress','relatedId','subassemblyOf','constraints','technicalSpecifications','designDecisions','rejectedAlternatives','questions','datasheetUrl','wiringUrl'],
+  inventory:['name','model','initial','minimum','unit','location','category','condition','supplier','supplierUrl','unitCost','datasheet','specifications','notes','material','colour','barcode','manufacturer','spoolNominalGrams','spoolTareGrams','spoolPurchaseSgd'],
   bom:['projectId','itemId','required','usage','alternativeId','notes'],
 };
 
@@ -59,9 +60,18 @@ export function CsvImport({ kind, data, close, refresh }: { kind: Collection; da
   }
 
   return <Modal title={'Import ' + labels[kind].toLowerCase()} onClose={close} wide><div className="editor csv-editor">
-    <p className="muted-text">Export a sheet as CSV with headers. Review up to 500 rows before importing.</p>
+    <p className="muted-text">Choose a CSV or select a worksheet from an Excel workbook. Review up to 500 rows before importing.</p>
     <Feedback error={error}>{notice}</Feedback>
     <FileInput label="Choose CSV" onChange={file => void read(file)} accept=".csv,text/csv" disabled={busy || Boolean(result)} />
+    <WorkbookPicker collection={kind} disabled={busy || Boolean(result)} prepared={data => {
+      upload.current += 1;
+      setCsv(data.csv);
+      setMapping(data.mapping);
+      setPreview(undefined);
+      setNeedsPreview(true);
+      setError('');
+      setNotice(data.formulaCount ? 'Worksheet ready. Formula cells use the values saved with the workbook.' : 'Worksheet ready to preview.');
+    }} />
     <label className="field">CSV contents<textarea rows={6} value={csv} maxLength={450000} onChange={event => { ++upload.current;setCsv(event.target.value);setNeedsPreview(true);setPreview(undefined); }} disabled={busy || Boolean(result)} /></label>
     {preview && <details className="form-more" open={needsPreview || !preview.rows.some(row => !row.error)}><summary>Map columns</summary><div className="form-grid">
       {keys.map(key => <label className="field" key={key}>{config.find(field => field.key === key)?.label ?? key}
@@ -110,7 +120,7 @@ export function SettingsPage({ settings, saved, demo }: { settings: Settings; sa
         <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
       </form>
       <section className="panel inset"><h2>Exports and storage</h2><p>Download CSV records or export scheduled tasks for future Notionary integration.</p>
-        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={apiUrl('csv/' + kind)} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href={apiUrl('tasks/export')} className="text-action"><Download size={16} /> Tasks JSON</a></div>
+        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={apiUrl('csv/' + kind)} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href={apiUrl('csv/models')} className="text-action"><Download size={16} /> Model library CSV</a><a href={apiUrl('tasks/export')} className="text-action"><Download size={16} /> Tasks JSON</a></div>
         <hr /><h3>Local backup</h3><p>Use the project’s backup command to copy the database and attachments together.</p><code>npm run admin -- backup ./makerhub-backup</code>
         <p className="muted-text">{demo ? 'This isolated demo uses synthetic data.' : 'MakerHub is using its local database. Printer and server monitoring are unavailable.'}</p>
       </section>

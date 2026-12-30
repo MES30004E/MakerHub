@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { atomic } from './db.mjs';
 import { HttpError, schemas, validate } from './domain.mjs';
 import { listRecords, saveRecord } from './workspace.mjs';
+import { listModels } from './models.mjs';
 
 const kinds = ['projects','inventory','purchases','bom','prints'];
 const request = z.object({
@@ -11,8 +12,8 @@ const request = z.object({
   mapping: z.record(z.string().max(80), z.string().max(180)).default({}),
   selected: z.array(z.int().min(0)).max(500).optional(),
 });
-const numeric = new Set(['initial','quantity','required','minimum','budget','unitCost','originalCost','estimatedSgd','actualSgd','shippingSgd','copies','grams','minutes','ratePerKg','watts','electricityRate','consumables','handling','wastePercent','infill','actualCost','actualGrams']);
-const relations = new Set(['relatedId','projectId','itemId','bomId','spoolId','reprintOf','alternativeId']);
+const numeric = new Set(['initial','quantity','required','minimum','budget','unitCost','originalCost','estimatedSgd','actualSgd','shippingSgd','copies','grams','minutes','ratePerKg','watts','electricityRate','consumables','handling','wastePercent','infill','actualCost','actualGrams','spoolNominalGrams','spoolTareGrams','spoolPurchaseSgd']);
+const relations = new Set(['relatedId','projectId','itemId','bomId','spoolId','reprintOf','alternativeId','subassemblyOf','modelId']);
 const keyFor = (kind, data) => {
   const keys = {
     projects: [data.name], inventory: [data.name,data.model,data.location], purchases: [data.name,data.supplier,data.variant,data.projectId],
@@ -28,7 +29,7 @@ function mappedRow(schema, mapping, input) {
     const value = header ? input[header]?.trim() : undefined;
     if (!value || key === 'coverFileId') continue;
     if (numeric.has(key)) {
-      if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(value)) throw new HttpError(400, key + ' must be a number using a decimal point.');
+      if (!/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) throw new HttpError(400, key + ' must be a number using a decimal point.');
       row[key] = Number(value);
     } else if (key === 'supports') {
       if (!/^(true|false)$/i.test(value)) throw new HttpError(400, 'Supports must be true or false.');
@@ -122,14 +123,21 @@ export function undoImport(db, id) {
   });
 }
 
+const escapeFormulae = /^[\s]*[=+\-@\t\r]/;
+
 export function exportCsv(db, kind) {
+  if (kind === 'models') {
+    const fields = ['id','name','description','sourceUrl','licence','parentId','tags','collections','updatedAt'];
+    const data = listModels(db).map(row => fields.map(field => Array.isArray(row[field]) ? JSON.stringify(row[field]) : row[field]));
+    return Papa.unparse({ fields,data },{ escapeFormulae });
+  }
   if (!kinds.includes(kind)) throw new HttpError(404, 'Export not found.');
   const exportFields = {
-    inventory: ['quantity','reserved','available'], bom: ['owned','issued','remaining','reserved','elsewhere','shortage','ordered','received','estimated','actual'],
-    purchases: ['receivedAt'], prints: ['requestId'], projects: [],
+    inventory: ['quantity','reserved','available','spoolCostPerGram'], bom: ['owned','issued','remaining','reserved','elsewhere','shortage','ordered','received','estimated','actual'],
+    purchases: ['receivedAt'], prints: ['requestId','filamentUsedGrams'], projects: [],
   };
   const fields = ['id', ...Object.keys(schemas[kind].shape).filter(field => !['initial','coverFileId'].includes(field)), ...exportFields[kind]];
   const rows = listRecords(db, kind).map(row =>
     fields.map(field => relations.has(field) ? row[field] ?? '' : row[field]));
-  return Papa.unparse({ fields, data: rows }, { escapeFormulae: /^[\s]*[=+\-@\t\r]/ });
+  return Papa.unparse({ fields, data: rows }, { escapeFormulae });
 }

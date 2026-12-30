@@ -425,3 +425,5 @@ input[type=checkbox] {accent-color:var(--primary);}
 .requester-switch {margin-top:15px;}
 .requester-invites {display:grid;gap:10px;}
 .requester-invites li>span {overflow-wrap:anywhere;min-width:0;}
+.workbook-picker {display:grid;gap:9px;}
+.workbook-picker .button {justify-self:start;}

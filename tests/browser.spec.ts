@@ -498,3 +498,24 @@ test('requester completes a simulated Google redirect with the initiating browse
     await expect(page.getByRole('heading',{ name:'Workspace access' })).toBeVisible();
   } finally { await guest.close(); }
 });
+
+test('owner imports a synthetic XLSX worksheet through the existing preview and undo', async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  await navigate(page,'Print queue');
+  await page.getByRole('button',{ name:'Import CSV or Excel' }).click();
+  const dialog = page.getByRole('dialog',{ name:'Import print queue' });
+  await dialog.getByLabel('Choose XLSX').setInputFiles('tests/fixtures/workbooks/synthetic-print-planner.xlsx');
+  await expect(dialog.getByLabel('Worksheet')).toHaveValue('Print jobs');
+  await expect(dialog.getByLabel('Header row')).toHaveValue('5');
+  await dialog.getByRole('button',{ name:'Use worksheet' }).click();
+  await dialog.getByRole('button',{ name:'Preview rows' }).click();
+  await expect(dialog.getByText('1 flagged',{ exact:false })).toBeVisible();
+  await expect(dialog.getByText('Duplicate record.',{ exact:true })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('workbook-preview.png') });
+  await dialog.getByRole('button',{ name:'Import selected' }).click();
+  await expect(dialog.getByText('1 records imported.',{ exact:true })).toBeVisible();
+  await dialog.getByRole('button',{ name:'Undo import' }).click();
+  await expect(dialog.getByText('1 records removed.',{ exact:true })).toBeVisible();
+  await dialog.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Blue bracket',exact:true })).toHaveCount(0);
+});

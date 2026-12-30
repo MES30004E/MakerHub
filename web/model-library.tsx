@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Plus, Search } from 'lucide-react';
+import { Box, Download, Plus, Search } from 'lucide-react';
 import { apiUrl, patch, post, type Model, type Values } from './api';
 import { input, link, notes } from './fields';
 import { FileManager } from './files';
@@ -27,7 +27,10 @@ export function ModelLibrary({ models,refresh,planPrint }: { models:Model[]; ref
   return <>
     <div className="page-heading">
       <div><h1>Model library</h1></div>
-      <button className="button primary" onClick={() => { setSelected(undefined);setEditing(true); }}><Plus size={17} />New model</button>
+      <div className="heading-actions">
+        <a className="button" href={apiUrl('csv/models')}><Download size={16} /> Export CSV</a>
+        <button className="button primary" onClick={() => { setSelected(undefined);setEditing(true); }}><Plus size={17} />New model</button>
+      </div>
     </div>
     <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input aria-label="Search models" placeholder="Search models" value={query} onChange={event => setQuery(event.target.value)} /></label>

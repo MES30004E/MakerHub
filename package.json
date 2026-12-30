@@ -20,10 +20,13 @@
   },
   "dependencies": {
     "@supabase/auth-js": "2.121.0",
+    "fflate": "0.8.4",
     "lucide-react": "0.468.0",
     "papaparse": "5.7.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "read-excel-file": "9.3.34",
+    "saxen": "12.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

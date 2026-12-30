@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import Papa from 'papaparse';
 import { createApp, createAccount } from '../server/app.mjs';
 import { backupWorkspace, restoreWorkspace } from '../server/backup.mjs';
 import { costPrint } from '../server/domain.mjs';
@@ -679,4 +680,25 @@ test('Google fixture matches the PKCE verifier and consumes the browser flow onc
   assert.equal(actor.requester,true);
   const replay = await fetch(callback,{ headers:{ Cookie:flow },redirect:'manual' });
   assert.equal(replay.headers.get('location'),'/#requester?error=sign-in');
+});
+
+test('exports model metadata and imports measured spool fields through the reviewed CSV boundary', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const friend = await app.signIn('friend');
+  const model = await app.add(owner,'models',{ name:'=Formula-like name',tags:['PETG','bench'],licence:'CC BY 4.0' });
+  const exported = await app.api('csv/models',{ cookie:owner });
+  assert.equal(exported.status,200);
+  assert.match(exported.response.headers.get('content-disposition'),/models\.csv/);
+  const [row] = Papa.parse(exported.value,{ header:true }).data;
+  assert.deepEqual([row.id,row.name,row.licence,JSON.parse(row.tags)],[model.id,"'=Formula-like name",'CC BY 4.0',['PETG','bench']]);
+  assert.equal((await app.api('csv/models',{ cookie:friend })).status,403);
+
+  const csv = 'name,unit,material,spoolNominalGrams,spoolTareGrams,spoolPurchaseSgd,initial\nFixture spool,g,PETG,1000,220,28.50,430';
+  const preview = await app.write(owner,'csv/preview',{ kind:'inventory',csv });
+  assert.equal(preview.value.rows[0].error,null);
+  assert.equal(preview.value.rows[0].data.spoolTareGrams,220);
+  assert.equal((await app.write(owner,'csv/import',{ kind:'inventory',csv,selected:[0] })).value.count,1);
+  const [spool] = Papa.parse((await app.api('csv/inventory',{ cookie:owner })).value,{ header:true }).data;
+  assert.deepEqual([spool.quantity,spool.spoolCostPerGram],['430','0.0285']);
 });

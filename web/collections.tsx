@@ -47,7 +47,7 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
       <div><h1>{labels[kind]}</h1><p>{subtitle[kind]}</p></div>
       <div className="heading-actions">
         {kind === 'tasks' ? <a className="button" href={apiUrl('tasks/export')}><Download size={16} /> Task export</a> : <>
-          <button className="button" onClick={importCsv}><FileSpreadsheet size={16} /> Import CSV</button>
+          <button className="button" onClick={importCsv}><FileSpreadsheet size={16} /> Import CSV or Excel</button>
           <a aria-label={'Export ' + labels[kind] + ' CSV'} title="Export CSV" className="button square" href={apiUrl('csv/' + kind)}><Download size={17} /></a>
         </>}
         <button className="button primary" onClick={() => create(kind)}><Plus size={17} /> New {singular[kind]}</button>
