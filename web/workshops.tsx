@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Plus, Settings2 } from 'lucide-react';
 import { api, errorText, patch, post, workshopUrl, type WorkshopSummary } from './api';
 import { Feedback, Modal } from './ui';
+import { RequesterInvitations } from './requester-account';
 
 type Member = { username: string; role: WorkshopSummary['role'] };
 
@@ -45,8 +46,8 @@ export function NewWorkspace({ close }: { close: () => void }) {
   </Modal>;
 }
 
-export function WorkspaceAdministration({ username, workshop, workspaces, changed }: {
-  username: string; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; changed: () => void;
+export function WorkspaceAdministration({ username, workshop, workspaces, changed, requesterAuth }: {
+  username: string; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; changed: () => void; requesterAuth?:boolean;
 }) {
   const [title,setTitle] = useState(workshop.name);
   const [member,setMember] = useState('');
@@ -102,6 +103,7 @@ export function WorkspaceAdministration({ username, workshop, workspaces, change
         <button className="button" disabled={busy}>Save member access</button>
       </form>
     </div>
+    {requesterAuth && <RequesterInvitations key={workshop.id} workshopId={workshop.id} />}
     {workshop.id !== 'personal' && <div>
       {!confirmed ? <button className="button" disabled={busy} onClick={() => setConfirmed(true)}>Archive workspace</button>
         : <div className="form editor"><p>Archiving hides this workspace until an owner restores it. Its records are retained.</p>

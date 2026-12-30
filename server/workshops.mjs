@@ -112,6 +112,9 @@ export function workshopStores(registry,root) {
     const { username,role } = validate(memberInput,input);
     const account = registry.prepare('SELECT id,username FROM accounts WHERE username=?').get(username);
     if (!account) throw new HttpError(404,'Create this local account before assigning workspace access.');
+    if (role === 'owner' && registry.prepare('SELECT 1 FROM requester_identities WHERE account_id=?').get(account.id)) {
+      throw new HttpError(403,'Invite-based accounts only have requester access.');
+    }
     if (account.id === actor.id) throw new HttpError(409,'Another workspace owner can change your access.');
     if (role === null) {
       registry.prepare('DELETE FROM workshop_members WHERE workshop_id=? AND account_id=?').run(id,account.id);
@@ -127,6 +130,7 @@ export function workshopStores(registry,root) {
 
   return {
     get, create, update, members, setMember,
+    ensureRequester(db,account) { if (db !== registry) mirrorAccount(db,account,'friend'); },
     close() { for (const { db } of stores.values()) db.close(); },
   };
 }

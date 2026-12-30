@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
-import { cookieSettings, currentActor, signIn, signOut } from './auth.mjs';
+import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
+import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
 import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
@@ -91,7 +92,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig() }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -99,8 +100,10 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   }
   const secure = publicUrl.protocol === 'https:';
   if (demo && (secure || !loopback.has(publicUrl.hostname))) throw new Error('Demo mode requires loopback HTTP.');
+  const portal = authProvider(requesterAuth,publicUrl);
   const dataRoot = resolve(root);
   const registry = openWorkspace(dataRoot);
+  const requester = createRequesterFlow(portal,registry);
   const stores = workshopStores(registry,dataRoot);
   const worker = startPurchaseWorker(() => registry.prepare('SELECT id FROM workshops WHERE archived_at IS NULL ORDER BY id').all()
     .flatMap(({ id }) => {
@@ -138,8 +141,59 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const cookie = cookieSettings(publicUrl.origin,secure);
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
-      if (!account) return { actor:null,demo };
-      return { actor:{ username:account.username,role:account.role },workspaces:listWorkshops(registry,account),demo };
+      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal) };
+      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
+    }
+    if (kind === 'requester-auth' && !action) {
+      if (!key && method === 'GET') {
+        const status = portal ? await portal.options() : { configured:false,available:false,email:false,signup:false,google:false,apple:false };
+        return json(res,200,status);
+      }
+      if (key === 'profile' && account && ['GET','PATCH'].includes(method)) {
+        const changes = method === 'PATCH' ? await parseJson(req,8192) : undefined;
+        if (currentActor(registry,req,cookie)?.id !== account.id) throw new HttpError(401,'Sign in to continue.');
+        return json(res,200,profile(registry,account,changes));
+      }
+      const callback = '/api/requester-auth/callback';
+      const oauthCookie = cookie.name+'_oauth';
+      const flowCookie = (value,expires) => oauthCookie+'='+value+'; Path=/; Max-Age='+expires+'; HttpOnly; SameSite=Lax'+(secure ? '; Secure' : '');
+      const finish = ({ verified,inviteHash,canEnrol }) => atomic(registry,() => {
+        if (account || currentActor(registry,req,cookie)) throw new HttpError(409,'Sign out of MakerHub before changing accounts.');
+        const selected = requestAccount(registry,verified,inviteHash,canEnrol);
+        const header = createSession(registry,req,cookie,selected.account.id,verified.lifetime);
+        return { ...selected,header };
+      });
+      function browserFlow() {
+        const prefix = oauthCookie+'=';
+        const values = (req.headers.cookie ?? '').split(';').map(value => value.trim()).filter(value => value.startsWith(prefix));
+        return values.length === 1 ? values[0].slice(prefix.length) : undefined;
+      }
+      if (key === 'callback' && method === 'GET') {
+        throttle('requester-auth:'+req.socket.remoteAddress,24);
+        try {
+          if (account) throw new HttpError(401,'Sign-in expired.');
+          const next = await requester.complete(browserFlow(),url.searchParams);
+          res.writeHead(303,{ Location:'/#requester?resume=1','Set-Cookie':flowCookie(next,120) });
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          res.writeHead(303,{ Location:'/#requester?error=sign-in','Set-Cookie':flowCookie('',0) });
+        }
+        return res.end();
+      }
+      if (method === 'POST' && key) {
+        throttle('requester-auth:'+req.socket.remoteAddress,24);
+        if (account) throw new HttpError(409,'Sign out of MakerHub before changing accounts.');
+        const input = await parseJson(req,8192);
+        const result = key === 'finish' ? requester.finish(browserFlow()) : await requester.submit(key,input,new URL(callback,publicUrl).href);
+        if (result.verified) {
+          const { account:member,workspace,header } = finish(result);
+          res.setHeader('Set-Cookie',key === 'finish' ? [header,flowCookie('',0)] : header);
+          return json(res,200,{ ...sessionView(member),workspace });
+        }
+        if (result.secret) res.setHeader('Set-Cookie',flowCookie(result.secret,600));
+        return json(res,result.status,result.data);
+      }
+      throw new HttpError(404,'Requester action not found.');
     }
     if (kind === 'session' && !key) {
       if (method === 'GET') return json(res, 200, sessionView(account));
@@ -152,7 +206,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       }
       if (method === 'DELETE') {
         signOut(registry, req, res, cookie);
-        return json(res, 200, { actor: null, demo });
+        return json(res,200,sessionView(null));
       }
     }
     if (!account) throw new HttpError(401, 'Sign in to continue.');
@@ -162,8 +216,16 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (kind === 'workspaces') {
       if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
       if (method === 'GET' && action === 'members') return json(res, 200, stores.members(account,key));
+      if (action === 'invites' && key && portal && method === 'GET') return json(res,200,inviteList(registry,account,key));
       const input = await parseJson(req,8192);
       assertSession();
+      if (action === 'invites' && key && portal) {
+        if (method === 'POST') return json(res,201,createInvite(registry,account,key,input,publicUrl));
+        if (method === 'PATCH') {
+          revokeInvite(registry,account,key,input);
+          return json(res,200,inviteList(registry,account,key));
+        }
+      }
       if (method === 'POST' && !key) return json(res, 201, stores.create(account,input));
       if (method === 'PATCH' && key && !action) return json(res, 200, stores.update(account,key,input));
       if (method === 'POST' && action === 'members') return json(res, 200, stores.setMember(account,key,input));
@@ -287,7 +349,10 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }
     if (kind === 'requests') {
       if (method === 'GET' && !key) return json(res, 200, requests(db, actor));
-      if (method === 'POST' && !key && actor.role === 'friend') return json(res, 201, atomic(db, () => addRequest(db, actor, input)));
+      if (method === 'POST' && !key && actor.role === 'friend') return json(res,201,atomic(db,() => {
+        if (actor.requester) stores.ensureRequester(db,actor);
+        return addRequest(db,actor,input);
+      }));
       if (key && method === 'GET' && !action) return json(res, 200, requestDetail(db, actor, referenceId(key)));
       if (key && action && method === 'POST') {
         const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));

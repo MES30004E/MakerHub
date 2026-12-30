@@ -16,6 +16,7 @@ import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
 import { NewRequest, RequestsPage, RequestView } from './requests';
+import { RequesterLogin, RequesterProfile } from './requester-account';
 import { CsvImport, SettingsPage } from './settings';
 import { CostBreakdown, Empty, Feedback, Form, Modal, Pill } from './ui';
 import { NewWorkspace, WorkspaceAdministration, WorkspaceLinks, WorkspaceMenu } from './workshops';
@@ -42,7 +43,7 @@ type DialogState =
   | { type:'stock'; itemId:string; bomId?:string; back?:{ kind:Collection; id:string } }
   | { type:'csv'; kind:Collection }
   | { type:'request'; row:WorkRecord }
-  | { type:'new-request' | 'search' | 'quick-add' | 'new-workspace' };
+  | { type:'new-request' | 'search' | 'quick-add' | 'new-workspace' | 'requester-profile' };
 
 function loadPreference(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -56,8 +57,11 @@ function Brand({ name = 'MakerHub' }: { name?: string }) {
   return <span className="brand"><span className="brand-icon"><Layers3 size={21} strokeWidth={2.25} /></span><strong>{name}</strong></span>;
 }
 
-function Login({ demo, signed, theme, toggleTheme }: { demo: boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
+function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
   const [error,setError] = useState('');
+  const params = new URLSearchParams(location.hash.split('?')[1]);
+  const invite = params.get('invite') ?? undefined;
+  const [requester,setRequester] = useState(() => location.hash.startsWith('#requester'));
   const [busy,setBusy] = useState(false);
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();setBusy(true);setError('');
@@ -70,12 +74,16 @@ function Login({ demo, signed, theme, toggleTheme }: { demo: boolean; signed: (s
     <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>
     <div className="login-layout">
       <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop,<br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
-      <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
+      {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
+        history.replaceState(null,'',location.pathname+location.search);
+        setRequester(false);
+      }} /> : <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
         <form onSubmit={signIn}><Feedback error={error} /><label className="field">Username<input required name="username" autoComplete="username" /></label>
           <label className="field">Password<input required name="password" type="password" autoComplete="current-password" /></label>
           <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={17} /></button>
         </form>
-      </section>
+        {requesterAuth && <button className="text-action requester-switch" onClick={() => setRequester(true)}>Requester account</button>}
+      </section>}
     </div>
   </main>;
 }
@@ -138,7 +146,7 @@ function App() {
   },[recheck]);
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
-  if (!session.actor) return <Login demo={session.demo} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
+  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
   const workspaces = session.workspaces ?? [];
   const active = new URLSearchParams(location.search).get('workspace') ?? 'personal';
   const workshop = workspaces.find(item => item.id === active && !item.archivedAt);
@@ -147,15 +155,15 @@ function App() {
     <WorkspaceLinks workspaces={workspaces} />
     <Feedback error={failure} />
     <button className="button" onClick={() => void api('session',{ method:'DELETE' })
-      .then(() => publish({ actor:null,demo:session.demo })).catch(err => setFailure(errorText(err)))}>Sign out</button>
+      .then(() => publish({ actor:null,demo:session.demo,requesterAuth:session.requesterAuth })).catch(err => setFailure(errorText(err)))}>Sign out</button>
   </main>;
   const actor = { ...session.actor, role:workshop.role };
   return <Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo })} />;
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo,requesterAuth:session.requesterAuth })} />;
 }
 
-function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate }: {
-  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
+function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth }: {
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -263,6 +271,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
           {owner && <><button className="search-trigger" aria-label="Search workspace" onClick={() => setDialog({ type:'search' })}><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></button>
             <button className="button quick-button" aria-label="Quick add" onClick={() => setDialog({ type:'quick-add' })}><Plus size={17} /><span>Quick add</span></button></>}
           <button className="icon-button theme-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} title="Change theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+          {actor.requester && <button className="button" onClick={() => setDialog({ type:'requester-profile' })}>Requester profile</button>}
           <button className="account-button" onClick={() => void signOut()} disabled={busyOut} title={'Sign out ' + actor.username} aria-label="Sign out"><span>{actor.username.slice(0,2).toUpperCase()}</span><LogOut size={15} /></button>
         </div>
       </header>
@@ -285,7 +294,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
           {section === 'settings' && <>
             <SettingsPage settings={data.settings} saved={refresh} demo={demo} />
-            <WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} changed={() => authChanged(false)} />
+            <WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />
           </>}
         </>}
       </main>
@@ -295,6 +304,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
     {dialog?.type === 'quick-add' && data && <Modal title="Quick add" onClose={close}><div className="quick-list">
       {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span><ArrowRight size={15} /></button>)}
     </div></Modal>}
+    {dialog?.type === 'requester-profile' && <RequesterProfile close={close} />}
     {dialog?.type === 'new-workspace' && <NewWorkspace close={close} />}
     {dialog?.type === 'new-request' && <NewRequest close={() => { close();void refresh(); }} saved={async row => { await refresh();openRequest(row); }} />}
     {dialog?.type === 'request' && <RequestView key={dialog.row.id} row={dialog.row} actor={actor} data={data} close={close} refresh={refresh} printOpened={id => { go('prints');setDialog({ type:'record',kind:'prints',id }); }} />}

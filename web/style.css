@@ -421,3 +421,7 @@ input[type=checkbox] {accent-color:var(--primary);}
 .model-viewer canvas {width:100%;height:auto;display:block;border-radius:8px;touch-action:none;cursor:grab;}
 .model-viewer canvas:active {cursor:grabbing;}
 .model-viewer > a {justify-self:start;}
+.requester-links {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;}
+.requester-switch {margin-top:15px;}
+.requester-invites {display:grid;gap:10px;}
+.requester-invites li>span {overflow-wrap:anywhere;min-width:0;}

@@ -39,21 +39,26 @@ function tokenHash(req, cookie) {
 export function currentActor(db, req, cookie) {
   const token = tokenHash(req, cookie);
   if (!token) return null;
-  return db.prepare('SELECT a.id,a.role,a.username FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.digest=? AND s.expires>?')
+  return db.prepare('SELECT a.id,a.role,a.username,EXISTS(SELECT 1 FROM requester_identities WHERE account_id=a.id) AS requester FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.digest=? AND s.expires>?')
     .get(token, Date.now()) ?? null;
 }
 
 export function signIn(db, req, res, cookie, input) {
   const { username, password } = validate(loginSchema, input);
   const account = db.prepare('SELECT id,role,username,password FROM accounts WHERE username=?').get(username);
-  const [salt, stored] = account?.password.split(':') ?? ['00000000000000000000000000000000', '0'.repeat(64)];
+  const [salt, stored] = /^[a-f0-9]{32}:[a-f0-9]{64}$/.test(account?.password ?? '')
+    ? account.password.split(':') : ['00000000000000000000000000000000','0'.repeat(64)];
   const matches = timingSafeEqual(hashPassword(password, salt), Buffer.from(stored, 'hex'));
-  if (!matches || !account) throw new HttpError(401, 'Check your username and password.');
+  if (!matches || !account || account.password === '!') throw new HttpError(401, 'Check your username and password.');
+  res.setHeader('Set-Cookie',createSession(db,req,cookie,account.id,ttl));
+  return { role:account.role,username:account.username };
+}
+
+export function createSession(db,req,cookie,accountId,lifetime) {
   const token = randomBytes(32).toString('hex');
-  db.prepare('DELETE FROM sessions WHERE expires<=? OR digest=?').run(Date.now(), tokenHash(req, cookie));
-  db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(digest(token), account.id, Date.now() + ttl * 1000);
-  res.setHeader('Set-Cookie', cookieHeader(token, ttl, cookie));
-  return { role: account.role, username: account.username };
+  db.prepare('DELETE FROM sessions WHERE expires<=? OR digest=?').run(Date.now(),tokenHash(req,cookie));
+  db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(digest(token),accountId,Date.now()+lifetime*1000);
+  return cookieHeader(token,lifetime,cookie);
 }
 
 export function signOut(db, req, res, cookie) {

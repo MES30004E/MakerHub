@@ -437,3 +437,64 @@ test('owner catalogues a model, rotates its STL preview and links it to a print 
   await expect(job.getByText(name,{ exact:true }).last()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('owner shares an invitation and the verified requester manages their profile', async ({ page,browser },testInfo) => {
+  const email = 'requester-'+testInfo.project.name+'@example.test';
+  const password = 'synthetic requester password';
+  await signIn(page,'owner');
+  await navigate(page,'Settings');
+  await page.getByLabel('Invite email').fill(email);
+  await page.getByRole('button',{ name:'Create invitation' }).click();
+  const link = await page.getByLabel('Invitation link').inputValue();
+  expect(link).toContain('/#requester?invite=');
+
+  const context = await browser.newContext({ ...testInfo.project.use });
+  const requester = await context.newPage();
+  try {
+    await requester.goto(link);
+    const account = requester.getByRole('region',{ name:'Requester account' });
+    await expect(account.getByRole('button',{ name:'Continue with Google' })).toBeVisible();
+    await expect(account.getByRole('button',{ name:'Continue with Apple' })).toHaveCount(0);
+    await account.getByRole('button',{ name:'Create account',exact:true }).click();
+    await account.getByLabel('Email',{ exact:true }).fill(email);
+    await account.getByLabel('Password',{ exact:true }).fill(password);
+    await account.getByRole('button',{ name:'Send verification code' }).click();
+    await account.getByLabel('Verification code').fill('000000');
+    await account.getByRole('button',{ name:'Verify email',exact:true }).click();
+    await expect(account.getByRole('alert')).toContainText('Check your verification code');
+    await requester.screenshot({ path:testInfo.outputPath('requester-verification.png') });
+    await account.getByLabel('Verification code').fill('123456');
+    await account.getByRole('button',{ name:'Verify email',exact:true }).click();
+    await expect(requester.getByRole('heading',{ name:'My print requests' })).toBeVisible();
+    await expect(requester.getByRole('navigation',{ name:'Workshop' })).toHaveCount(0);
+    await requester.getByRole('button',{ name:'Requester profile' }).click();
+    const profile = requester.getByRole('dialog',{ name:'Requester profile' });
+    await expect(profile.getByText(email,{ exact:true })).toBeVisible();
+    await profile.getByLabel('Display name').fill('Bench requester');
+    await profile.getByRole('button',{ name:'Save profile' }).click();
+    await expect(profile.getByText('Profile saved.')).toBeVisible();
+    await requester.screenshot({ path:testInfo.outputPath('requester-profile.png') });
+    await profile.getByRole('button',{ name:'Close',exact:true }).click();
+    await requester.getByRole('button',{ name:'New request' }).click();
+    await expect(requester.getByLabel('Model URL')).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('requester completes a simulated Google redirect with the initiating browser', async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  await navigate(page,'Settings');
+  await page.getByLabel('Invite email').fill('google-fixture@example.test');
+  await page.getByRole('button',{ name:'Create invitation' }).click();
+  const link = await page.getByLabel('Invitation link').inputValue();
+  const guest = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const requester = await guest.newPage();
+    await requester.goto(link);
+    await requester.getByRole('button',{ name:'Continue with Google' }).click();
+    await expect(requester.getByRole('heading',{ name:'Complete requester sign-in' })).toBeVisible();
+    await requester.getByRole('button',{ name:'Finish signing in' }).click();
+    await expect(requester.getByRole('heading',{ name:'My print requests' })).toBeVisible();
+    await expect(requester.getByRole('navigation',{ name:'Workshop' })).toHaveCount(0);
+    await expect(page.getByRole('heading',{ name:'Workspace access' })).toBeVisible();
+  } finally { await guest.close(); }
+});

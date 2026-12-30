@@ -9,15 +9,16 @@ import { createApp, createAccount } from '../server/app.mjs';
 import { backupWorkspace, restoreWorkspace } from '../server/backup.mjs';
 import { costPrint } from '../server/domain.mjs';
 import { saveRecord, changeStock } from '../server/workspace.mjs';
+import { authFixture } from './fixtures/auth/supabase.mjs';
 
 const password = 'synthetic-test-password-2026';
-async function setup(t, existingRoot) {
+async function setup(t, existingRoot, options = {}) {
   const root = existingRoot ?? mkdtempSync(join(tmpdir(), 'makerhub-test-'));
   if (!existingRoot) t.after(() => rmSync(root, { recursive: true, force: true }));
   let app;
   let origin;
   async function start(seed) {
-    app = createApp({ root, origin: origin ?? 'http://127.0.0.1:0' });
+    app = createApp({ root, origin: origin ?? 'http://127.0.0.1:0', ...options });
     if (seed) {
       for (const [username, role] of [['owner', 'owner'], ['friend', 'friend'], ['other', 'friend']]) {
         createAccount(app.db, username, role, password);
@@ -598,4 +599,84 @@ test('model thumbnails and geometry survive backup and restore', async t => {
   const preview = await second.api('files/'+photo.value.id+'?preview=1',{ cookie:session });
   assert.equal(preview.response.headers.get('content-type'),'image/png');
   assert.equal((await second.api('files/'+geometry.value.id,{ cookie:session })).value,'solid fixture\nendsolid fixture\n');
+});
+
+test('verified requester invitations grant only the invited workshop and survive provider outage', async t => {
+  const provider = authFixture();
+  const url = await provider.start();
+  t.after(() => provider.close());
+  const app = await setup(t,undefined,{ requesterAuth:{ url,key:'sb_publishable_fixture',google:true } });
+  const owner = await app.signIn('owner');
+  const workshop = await app.add(owner,'workspaces',{ name:'Requester workshop' });
+  const path = 'workspaces/'+workshop.id+'/invites';
+  const scoped = name => name+'?workspace='+workshop.id;
+  const email = 'invited@example.test';
+  const password = 'initial password for requester';
+  const invitation = await app.add(owner,path,{ email });
+  const invite = new URLSearchParams(new URL(invitation.link).hash.split('?')[1]).get('invite');
+  assert.match(invite,/^[\da-f]{64}$/);
+  const call = (action,data) => app.write(null,'requester-auth/'+action,data);
+  assert.equal((await call('sign-up',{ email:'wrong@example.test',password,invite })).status,403);
+  assert.equal((await call('sign-up',{ email,password,invite })).status,202);
+  assert.equal((await call('sign-in',{ email,password,invite })).status,401);
+  const verified = await call('verify',{ email,code:'123456',invite });
+  assert.equal(verified.status,200,JSON.stringify(verified.value));
+  assert.equal(verified.value.actor.role,'friend');
+  assert.equal(verified.value.actor.requester,true);
+  assert.deepEqual(verified.value.workspaces.map(row => [row.id,row.role]),[[workshop.id,'friend']]);
+  const requester = verified.response.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await app.api('requests',{ cookie:requester })).status,404);
+  assert.equal((await app.api(scoped('inventory'),{ cookie:requester })).status,403);
+  assert.equal((await app.api(path,{ cookie:requester })).status,403);
+  assert.equal((await app.write(owner,'workspaces/'+workshop.id+'/members',{
+    username:verified.value.actor.username,role:'owner',
+  })).status,403);
+  const print = await app.add(requester,scoped('requests'),{ name:'Handle',modelUrl:'https://example.test/model' });
+  assert.equal((await app.api(scoped('requests/'+print.id),{ cookie:requester })).status,200);
+  const profile = await app.write(requester,'requester-auth/profile',{ displayName:'Example maker' },'PATCH');
+  assert.deepEqual(profile.value,{ email,displayName:'Example maker' });
+  assert.equal((await call('sign-in',{ email,password,invite })).status,403);
+  assert.equal((await call('recover',{ email })).status,202);
+  const newPassword = 'changed requester password';
+  assert.equal((await call('reset',{ email,code:'654321',password:newPassword })).status,200);
+  assert.equal((await app.api('session',{ cookie:requester })).value.actor,null);
+  assert.equal((await call('sign-in',{ email,password:newPassword })).status,200);
+  provider.setOffline(true);
+  assert.equal((await call('sign-in',{ email,password:newPassword })).status,503);
+  assert.ok(await app.signIn('owner'));
+  assert.equal((await app.api('inventory',{ cookie:owner })).status,200);
+});
+
+test('Google fixture matches the PKCE verifier and consumes the browser flow once', async t => {
+  const provider = authFixture();
+  const url = await provider.start();
+  t.after(() => provider.close());
+  const app = await setup(t,undefined,{ requesterAuth:{ url,key:'sb_publishable_fixture',google:true,apple:true } });
+  const owner = await app.signIn('owner');
+  const invitation = await app.add(owner,'workspaces/personal/invites',{ email:'google-fixture@example.test' });
+  const invite = new URLSearchParams(new URL(invitation.link).hash.split('?')[1]).get('invite');
+  assert.equal((await app.api('requester-auth')).value.apple,false);
+  const begin = await app.write(null,'requester-auth/oauth',{ provider:'google',invite });
+  assert.equal(begin.status,200);
+  const flow = begin.response.headers.getSetCookie()[0].split(';')[0];
+  const external = await fetch(begin.value.url,{ redirect:'manual' });
+  const callback = external.headers.get('location');
+  assert.equal(external.status,303);
+  const withoutFlow = await fetch(callback,{ redirect:'manual' });
+  assert.equal(withoutFlow.headers.get('location'),'/#requester?error=sign-in');
+  const completed = await fetch(callback,{ headers:{ Cookie:flow },redirect:'manual' });
+  assert.equal(completed.headers.get('location'),'/#requester?resume=1');
+  const staged = completed.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await app.api('session',{ cookie:staged })).value.actor,null);
+  assert.equal((await app.write(owner+'; '+staged,'requester-auth/finish',{})).status,409);
+  assert.equal((await app.api('session',{ cookie:owner })).value.actor.role,'owner');
+  const finished = await app.write(staged,'requester-auth/finish',{});
+  assert.equal(finished.status,200);
+  const session = finished.response.headers.getSetCookie().find(value => !value.split('=')[0].endsWith('_oauth')).split(';')[0];
+  assert.equal((await app.write(staged,'requester-auth/finish',{})).status,401);
+  const actor = (await app.api('session',{ cookie:session })).value.actor;
+  assert.equal(actor.role,'friend');
+  assert.equal(actor.requester,true);
+  const replay = await fetch(callback,{ headers:{ Cookie:flow },redirect:'manual' });
+  assert.equal(replay.headers.get('location'),'/#requester?error=sign-in');
 });

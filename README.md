@@ -50,7 +50,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196 and a synthetic vision fixture on port 4197.
+Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196, a synthetic vision fixture on port 4197 and a synthetic Auth fixture on port 4198.
 
 ## Review Pinduoduo screenshots and recordings
 
@@ -69,6 +69,10 @@ Assign the spool when creating a print job. The editor can copy its purchase rat
 Use **Model library** to add a source and licence, assign tags and collections, and link a remix to its source model. Upload geometry and images from the model's entry. Files keep their checksums and versions. Identical geometry in other models in this workshop is shown beside the attachment.
 
 Open an STL preview to rotate or tilt it, then use **Use as thumbnail** to save the current view. You can also choose an image attached to the model. **Use in print job** opens the existing print editor with the library entry, source and licence prefilled.
+
+## Test requester sign-in
+
+The owner can generate requester invitations when the development Auth adapter is configured. Set up a separate loopback Supabase test stack, then follow the verification and recovery steps. Local workshop credentials are available on the sign-in page. [Requester authentication setup](docs/CLOUD.md#requester-authentication-preparation)
 
 ## Backup and restore
 

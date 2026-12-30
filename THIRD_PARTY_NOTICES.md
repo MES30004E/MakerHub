@@ -8,6 +8,7 @@ Phase 2 uses the original MakerHub source and the dependencies pinned by `packag
 | lucide-react 0.468.0 | ISC | [Lucide source and notices](https://github.com/lucide-icons/lucide) |
 | Papa Parse 5.7.2 | MIT | [Papa Parse source](https://github.com/mholt/PapaParse) |
 | Zod 4.6.7 | MIT | [Zod source](https://github.com/colinhacks/zod) |
+| Supabase Auth JS 2.121.0 | MIT · Copyright 2020 Supabase | [Auth JS package](https://www.npmjs.com/package/@supabase/auth-js/v/2.121.0) |
 
 The package distributions carry their copyright and licence files. See the lockfile for direct and transitive dependencies including the Vite, TypeScript and Playwright toolchain. MakerHub does not redistribute the reference projects.
 

@@ -4,9 +4,9 @@ export type Costs = { filament: number; electricity: number; waste: number; cons
 export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined };
 export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
 export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models';
-export type Actor = { username: string; role: 'owner' | 'friend' };
+export type Actor = { username: string; role: 'owner' | 'friend'; requester?:boolean };
 export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
-export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[] };
+export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean };
 
 export function apiUrl(path: string) {
   const url = new URL('/api/' + path,location.origin);
@@ -50,7 +50,8 @@ export async function api<T>(path: string, input: { method?: string; data?: unkn
     throw new ApiError(0, 'MakerHub could not be reached. Check the local server and try again.');
   }
   const content = await response.json().catch(() => null);
-  if (response.status === 401 && path !== 'session') window.dispatchEvent(new Event('makerhub-auth-expired'));
+  const signInAction = path === 'session' || (path.startsWith('requester-auth/') && path !== 'requester-auth/profile');
+  if (response.status === 401 && !signInAction) window.dispatchEvent(new Event('makerhub-auth-expired'));
   if (!response.ok || content === null) {
     throw new ApiError(response.status, content?.error || 'MakerHub returned an unexpected response.');
   }
