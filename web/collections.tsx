@@ -93,7 +93,7 @@ function getColumns(kind: Collection, data: Workspace): Column[] {
   if (kind === 'tasks') return [project,status,text('Priority','priority'),{ label:'Deadline',render:row => dateLabel(str(row,'deadline')) }];
   if (kind === 'inventory') return [text('Location','location'),{label:'Available',render:row => num(row,'available') + ' ' + str(row,'unit')},quantity('Reserved','reserved'),status];
   if (kind === 'bom') return [project,quantity('Required','required'),quantity('Reserved','reserved'),quantity('Shortage','shortage')];
-  if (kind === 'purchases') return [text('Supplier','supplier'),status,project,{label:'Order value',render:row => cash(num(row,'originalCost'),str(row,'currency') || 'SGD')}];
+  if (kind === 'purchases') return [text('Supplier','supplier'),status,{ ...project,render:row => row.shares?.length ? row.shares.map(share => label(data.projects.find(item => item.id === share.projectId) ?? {})).join(', ') : project.render(row) },{label:'Order value',render:row => cash(num(row,'originalCost'),str(row,'currency') || 'SGD')}];
   return [text('Material','material'),quantity('Copies','copies'),status,{label:'Cost (SGD)',render:row => cash(typeof row.costs === 'object' && row.costs ? row.costs.total : 0)}];
 }
 

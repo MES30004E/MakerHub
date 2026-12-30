@@ -10,11 +10,13 @@ import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddReco
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
 import { FilamentStock, PrintFilament } from './filament';
+import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
 import { Overview } from './overview';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
+import { PurchaseSplit } from './purchase-split';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
 import { CsvImport, SettingsPage } from './settings';
@@ -57,6 +59,10 @@ function Brand({ name = 'MakerHub' }: { name?: string }) {
   return <span className="brand"><span className="brand-icon"><Layers3 size={21} strokeWidth={2.25} /></span><strong>{name}</strong></span>;
 }
 
+function PublicHeader({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
+  return <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>;
+}
+
 function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
   const [error,setError] = useState('');
   const params = new URLSearchParams(location.hash.split('?')[1]);
@@ -71,7 +77,7 @@ function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: bool
     finally { setBusy(false); }
   }
   return <main className="login-page">
-    <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>
+    <PublicHeader theme={theme} toggleTheme={toggleTheme} />
     <div className="login-layout">
       <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop,<br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
       {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
@@ -101,8 +107,24 @@ async function loadWorkspace(signal?: AbortSignal): Promise<Workspace> {
   return { ...Object.fromEntries(lists) as Record<Collection,WorkRecord[]>, requests,settings,models };
 }
 
-function App() {
+function Root() {
   const [theme,setTheme] = useState(() => loadPreference('makerhub-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const [guest,setGuest] = useState(guestRoute);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    savePreference('makerhub-theme',theme);
+  }, [theme]);
+  useEffect(() => {
+    const change = () => setGuest(guestRoute());
+    window.addEventListener('hashchange',change);
+    return () => window.removeEventListener('hashchange',change);
+  },[]);
+  const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
+  if (guest) return <main className="login-page"><PublicHeader theme={theme} toggleTheme={toggleTheme} /><GuestPage route={guest} moved={() => setGuest(guestRoute())} /></main>;
+  return <App theme={theme} toggleTheme={toggleTheme} />;
+}
+
+function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
   const [session,setSession] = useState<Session>();
   const [failure,setFailure] = useState('');
   const sessionRequest = useRef<AbortController | null>(null);
@@ -124,10 +146,6 @@ function App() {
     savePreference(sessionChangeKey,crypto.randomUUID());
   },[]);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    savePreference('makerhub-theme',theme);
-  }, [theme]);
-  useEffect(() => {
     const onStorage = (event: StorageEvent) => { if (event.key === sessionChangeKey) recheck(true); };
     const onFocus = () => { if (document.visibilityState === 'visible') recheck(); };
     const onExpired = () => recheck(true);
@@ -144,7 +162,6 @@ function App() {
       sessionRequest.current?.abort();
     };
   },[recheck]);
-  const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
   if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
   const workspaces = session.workspaces ?? [];
@@ -330,6 +347,7 @@ function RecordEditor({ kind,data,record,defaults,close,saved }: {
   };
   const config = fields(kind,data,record,defaults).filter(field =>
     (record?.status !== 'Received' || ['actualSgd','tracking','warranty','notes'].includes(field.key)) &&
+    (!record?.shares?.length || !['projectId','itemId','bomId'].includes(field.key)) &&
     (!record?.filamentUsedGrams || !['spoolId','actualGrams'].includes(field.key)));
   if (record?.supplierOfferId && record.status !== 'Received') {
     const editable = new Set(['name','status','shippingSgd','actualSgd','tracking','warranty','notes']);
@@ -388,11 +406,12 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
       {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
       {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · SGD {str(row,'quotedUnitSgd')} per stock unit before shipping</p>}
       {kind === 'purchases' && <>
+        <PurchaseSplit purchase={row} data={data} refresh={refresh} />
         {row.purchaseReviewId && <a className="button" href={'#purchase-assistant?review=' + str(row,'purchaseReviewId')} onClick={close}>Open screenshot review</a>}
         <ReceiveButton row={row} refresh={refresh} />
       </>}
     </>}
-    {tab === 'Project context' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('BOM')} showFiles={() => setTab('Files')} />}
+    {tab === 'Project context' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('BOM')} showFiles={() => setTab('Files')} openPurchase={purchase => open('purchases',purchase)} />}
     {tab === 'Files' && <>
       <FileManager target={kind} id={row.id} project={kind === 'projects' ? row : undefined} refreshProject={refresh} />
       {kind === 'prints' && str(row,'requestId') && <section><h3>Source request attachments</h3><FileManager target="requests" id={str(row,'requestId')} canUpload={false} /></section>}
@@ -401,9 +420,9 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
     {tab === 'History' && <StockHistory data={data} itemId={row.id} />}
     {kind === 'projects' && ['Tasks','BOM','Purchases'].includes(tab) && (() => {
       const linked = tab === 'Tasks' ? 'tasks' : tab === 'BOM' ? 'bom' : 'purchases';
-      const rows = data[linked].filter(child => child.projectId === row.id);
+      const rows = data[linked].filter(child => child.projectId === row.id || child.shares?.some(share => share.projectId === row.id));
       return <section className="panel"><div className="panel-title"><h3>{tab}</h3><button className="text-action" onClick={() => create(linked,{ projectId:row.id })}><Plus size={16} /> Add {singular[linked]}</button></div>
-        {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}><span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong></span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}
+        {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}><span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong>{child.shares?.filter(share => share.projectId === row.id).map(share => <small key={share.bomId}>{share.quantity} of {num(child,'quantity')} for this project</small>)}</span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}
       </section>;
     })()}
   </div></Modal>;
@@ -441,4 +460,4 @@ function SearchDialog({ data,close,open,request }: { data:Workspace; close:() =>
   </div></Modal>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>);

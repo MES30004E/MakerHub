@@ -1,6 +1,81 @@
-# MakerHub 0.1.0 handover
+# MakerHub handover
 
-## Delivered
+## Current state — 30 December 2026
+
+Updated by Claude Code. Start here; the sections below this one are earlier checkpoints. Development rules are in [AGENTS.md](../AGENTS.md) and next steps are in [the roadmap](ROADMAP.md).
+
+### Checkout
+
+- Branch `feat/requirement-part-suppliers`, created from `main` at `887c041`. The work below is committed there. `main` is unchanged.
+- The repository has no remote, so its history exists only where this folder is stored or backed up.
+- `node_modules` was missing four locked packages and was restored from the lockfile. `package-lock.json` did not change.
+
+### Completed: requirement to part to supplier
+
+This finishes the next step named in the assembly planning checkpoint.
+
+- An unfilled requirement in **Project context** has **Choose stock part**. It shows the quantity required, unreserved stock, the amount still to buy and the part's recorded specifications. The owner judges whether the part is suitable.
+- Confirming creates and links the BOM line in one transaction. A repeat returns the same line. An unassigned BOM line for that part is reused only if its quantity already matches; MakerHub never changes an existing BOM quantity. Stock is not reserved or ordered.
+- **Compare suppliers** then opens the part's offers against that BOM line. **Compare offers** prices all of them for one quantity, including pack rounding, minimums and price breaks, and sorts by whole-order SGD total.
+- Offers without an exchange rate, or beyond the order limits, stay visible at the end. Totals exclude shipping. **Use this offer** carries the quantity and rate into the existing estimate and confirmation.
+- API: `POST projects/:id/requirements` accepts `specId`, `itemId` and `quantity`. `POST inventory/:id/compare-offers` is owner-only and writes nothing. This part needed no schema change.
+
+### Completed: one purchase shared between projects
+
+- An open purchase of a stock part used by two or more projects has a **Project split** panel. The owner enters each project's quantity; the rest is shown as **General stock**, so the parts always equal the ordered quantity.
+- Each BOM line counts only its share as selected, ordered or received. The project's Purchases tab lists the order with that project's share.
+- Estimated and actual SGD costs are divided by quantity in whole cents, and the parts add up to the total. Costs not entered stay unknown. Shipping is not divided.
+- Receiving still adds the full quantity to stock once. A split does not reserve stock.
+- The split is fixed after receipt or cancellation. Clear it before changing the purchase's part, project or BOM line, and reduce it before lowering the quantity. Quoted purchases can be split; their quote stays fixed.
+- Giving one project the whole order restores an ordinary linked purchase. Existing purchases are unchanged.
+- API: `POST purchases/:id/shares` takes `updatedAt` and `shares` (`bomId`, `quantity`), is owner-only and can be retried safely.
+- Migration `013_purchase_shares.sql` adds one table and raises the SQLite schema to 13. Earlier releases refuse to open an upgraded workspace, so back up before upgrading.
+
+### Completed: guest print requests
+
+- **Settings** has one request link per workspace. The owner can copy, replace or turn it off. Requests already sent can still be followed.
+- The guest form takes a name, optional contact details and budget, and the existing request fields. Signed-in requesters also get the budget field.
+- After sending, the page becomes the tracking page: status, quote, messages, files and cancellation. If an upload fails, the request stays a draft the owner cannot see until a file is added and sent.
+- The owner sees the guest's name and contact details with a **Guest** label, and can issue a new tracking link. Review, approval and conversion are unchanged.
+- API: `guest/form`, `guest/requests`, `guest/request`, `guest/files`, `guest/message`, `guest/submit` and `guest/cancel` take an `X-Guest-Key` header. The owner uses `workspaces/:id/guest-link` and `requests/:id/guest-link`. Limits are in [the security notes](SECURITY.md).
+- Migration `014_guest_requests.sql` adds two tables and an internal guest account, and raises the SQLite schema to 14.
+
+### Verification
+
+Run locally on this work before it was committed, with synthetic data:
+
+| Check | Result |
+| --- | --- |
+| Lint, TypeScript and production build | Passed |
+| Node tests | 54 passed, 11 of them new |
+| Desktop and mobile Chrome checks | 44 passed, six of them new |
+| Changed screens at both sizes | Inspected; a truncated mobile part picker was widened, and the internal guest account was removed from the member list |
+
+The guest tests cover repeated submission, isolation between guests and from signed-in accounts, replaced and disabled links, drafts, file and rate limits, separate workspaces, restart and backup restore.
+
+The splitting tests cover excess, repeated, unknown and wrong-part shares, a stale version, retries, exact cent totals, restart, repeated receipt, quoted and cancelled purchases, CSV export and requester denial. The old-schema migration test now inserts its BOM row directly, because the current BOM view reads the new table; its assertions are unchanged.
+
+The requirement tests cover simultaneous confirmation, a stale quantity, an already used part, a mismatched BOM quantity, requester denial, missing and zero exchange rates, and orders beyond the stock limit. No real workshop data, supplier listing, hosted service or hardware was used.
+
+### Limitations
+
+- Choosing a part does not check it against the specification automatically.
+- To replace a chosen part, set the BOM line to None in **Edit project allocation**, then choose again. The earlier BOM line stays until the owner changes it.
+- Exchange rates are typed for each comparison and are not saved.
+- Splitting covers one purchase of one part. An order containing several parts is still recorded as several purchases.
+- Guest links only work on this computer until a deployment is approved. Guest names are unverified, and nobody is notified of a new request or reply.
+- Unsent guest drafts are kept and count towards the guest limits. There is no cleanup.
+- CSV export includes the split, but CSV import cannot create one.
+
+### Next
+
+1. Review this branch, then merge it into `main` with the owner's go-ahead.
+2. Design flexible quotes with optional labour, including a button for friends to accept a quote. It is next in [the roadmap](ROADMAP.md) and not started.
+3. The owner dropped the planned printer dashboard in favour of streaming Bambu Studio from the GS65. That deployment still needs separate approval.
+
+## MakerHub 0.1.0 checkpoint
+
+### Delivered
 
 | Area | Local behaviour |
 | --- | --- |
@@ -11,7 +86,7 @@
 | Attachments | Target-scoped permissions, bounded uploads, SHA-256 integrity, duplicate blob reuse, versions, raster previews and recoverable trash. |
 | Data exchange and recovery | CSV mapping, selected-row import, bounded undo, CSV exports, versioned task JSON, SQLite snapshot and isolated file-integrity-checked restore. |
 
-## Verification
+### Phase 1 verification
 
 - Node 24.16.0. Lint, TypeScript and the Vite production build passed.
 - Seventeen Node tests passed. They exercised a real HTTP server and SQLite, including restart persistence, competing stock reservations, idempotent receiving and conversion, requester isolation, draft file visibility, file versions and cover validation, CSV import and undo, stale print/request status handling, and backup restore and corruption rejection. Two of the tests used a local cloud-protocol fixture.

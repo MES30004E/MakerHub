@@ -8,6 +8,8 @@ import { modelById } from './models.mjs';
 
 export const maxFile = 20 * 1024 * 1024;
 const maxStorage = 512 * 1024 * 1024;
+const maxGuestStorage = 256 * 1024 * 1024;
+const maxGuestFiles = 3;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const allowed = new Set(['.stl','.3mf','.obj','.step','.stp','.blend','.pdf','.jpg','.jpeg','.png','.webp','.txt','.csv','.zip','.kicad_pcb','.kicad_sch','.ino','.scad']);
@@ -43,6 +45,13 @@ export function listFiles(db, actor, target, id) {
   }
   if (actor.role !== 'owner') throw new HttpError(403, 'Select one of your requests.');
   return db.prepare('SELECT ' + fieldList + " FROM files WHERE target<>'requests' OR EXISTS (SELECT 1 FROM requests WHERE id=files.target_id AND submitted_at IS NOT NULL) ORDER BY created_at DESC,version DESC").all();
+}
+
+function checkGuestSpace(db,requestId,size) {
+  const { total } = db.prepare("SELECT count(*) AS total FROM files WHERE target='requests' AND target_id=? AND deleted_at IS NULL").get(requestId);
+  if (total >= maxGuestFiles) throw new HttpError(409,'A request can have up to three files.');
+  const { used } = db.prepare("SELECT coalesce(sum(f.size),0) AS used FROM files f JOIN guest_requests g ON g.request_id=f.target_id WHERE f.target='requests' AND f.deleted_at IS NULL").get();
+  if (used + size > maxGuestStorage) throw new HttpError(409,'The workshop cannot accept more files right now. Send a model link instead.');
 }
 
 function fileRecord(db, actor, id) {
@@ -90,6 +99,7 @@ export function addFile(db, root, actor, target, targetId, inputName, bytes) {
     const existing = db.prepare('SELECT ' + fieldList + ' FROM files WHERE target=? AND target_id=? AND name=? AND hash=? AND deleted_at IS NULL ORDER BY version DESC LIMIT 1')
       .get(target, targetId, name, hash);
     if (existing) return { value: modelDuplicates(db,existing), status: 200 };
+    if (actor.requestId) checkGuestSpace(db,targetId,bytes.length);
     const size = db.prepare('SELECT coalesce(sum(size),0) AS total FROM (SELECT size FROM files GROUP BY hash)').get().total;
     const destination = join(root, 'blobs', hash);
     const knownBlob = db.prepare('SELECT 1 FROM files WHERE hash=?').get(hash);

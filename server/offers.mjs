@@ -19,6 +19,10 @@ const supplier = z.strictObject({
 const request = z.strictObject({
   quantity:integer,sgdRate:decimal.optional(),bomId:uuid.nullable().default(null),offerVersion:z.iso.datetime(),intentId:uuid.optional(),
 });
+const comparison = z.strictObject({
+  quantity:integer,bomId:uuid.nullable().default(null),
+  sgdRates:z.record(z.string().regex(/^[A-Z]{3}$/),decimal).default({}),
+});
 
 function projectOffer(row) {
   return { id:row.id,itemId:row.item_id,updatedAt:row.updated_at,...JSON.parse(row.data) };
@@ -72,6 +76,32 @@ export function quoteOffer(db,id,input) {
     estimatedSgd:converted === null ? null : decimalString(converted),
     unitSgd:rate === null ? null : decimalString(roundedDivision(original * rate,scale * BigInt(orderedUnits))),
   };
+}
+
+// Prices every saved offer for the same quantity. Offers without an SGD total
+// (no rate supplied, or an order beyond the purchase limits) are listed last.
+export function compareOffers(db,itemId,input) {
+  const { quantity,bomId,sgdRates } = validate(comparison,input);
+  if (Object.values(sgdRates).some(rate => scaled(rate) === 0n)) throw new HttpError(400,'The exchange rate must be greater than zero.');
+  if (bomId && rowFor(db,'bom',bomId).item_id !== itemId) throw new HttpError(400,'The BOM line uses a different stock part.');
+  const compared = offersFor(db,itemId).map(offer => {
+    try {
+      const quote = quoteOffer(db,offer.id,{ quantity,bomId,offerVersion:offer.updatedAt,
+        ...(offer.currency !== 'SGD' && sgdRates[offer.currency] !== undefined && { sgdRate:sgdRates[offer.currency] }) });
+      return { offer,quote,error:null };
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return { offer,quote:null,error:error.message };
+    }
+  });
+  const total = row => row.quote?.estimatedSgd ? scaled(row.quote.estimatedSgd) : null;
+  const totals = compared.map(total).filter(value => value !== null);
+  const lowest = totals.length ? totals.reduce((a,b) => a < b ? a : b) : null;
+  return compared.map(row => ({ ...row,lowest:lowest !== null && total(row) === lowest })).sort((a,b) => {
+    const left = total(a),right = total(b);
+    if (left === null || right === null) return Number(left === null) - Number(right === null);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
 }
 
 export function planOffer(db,id,input) {

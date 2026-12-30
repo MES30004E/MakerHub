@@ -10,7 +10,7 @@ The browser worker reads the workbook on your device. The server receives the se
 
 Projects, inventory, purchases, BOMs and print jobs accept CSV imports and have CSV exports. The importer previews column mappings and checks each row against current records and validation rules. Correct fields in the CSV text area or in a copy of the original spreadsheet, preview again, then import selected rows. Import commits selected rows together. Undo is available in that import dialog while the records remain unchanged and unlinked. Protect CSV exports as private data. Formula-like fields are escaped on export for spreadsheet safety.
 
-Each table has its own schema. For related records, use the relevant MakerHub UUIDs from exports in project, inventory, BOM, spool and reprint ID columns. Stock imports record opening quantities. Exported inventory quantity represents a point-in-time balance. Import it as opening quantity only when building a fresh workspace.
+Each table has its own schema. For related records, use the relevant MakerHub UUIDs from exports in project, inventory, BOM, spool and reprint ID columns. Stock imports record opening quantities. Exported inventory quantity represents a point-in-time balance. Import it as opening quantity only when building a fresh workspace. The purchases export has a `shares` column with any project split as JSON. Import ignores that column.
 
 For a subassembly row, map `subassemblyOf` to an existing parent project UUID in the same workspace and `subassemblyQuantity` to the number of copies per parent. A blank copy count defaults to one. Import the parent first if necessary. Undo keeps an imported parent while another project uses it as a subassembly.
 

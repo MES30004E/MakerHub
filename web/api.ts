@@ -1,7 +1,9 @@
 export type Scalar = string | number | boolean | null;
 export type Values = Record<string, Scalar | undefined>;
 export type Costs = { filament: number; electricity: number; waste: number; consumables: number; handling: number; total: number; source: string };
-export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined };
+export type PurchasePart = { quantity: number; estimatedSgd: number | null; actualSgd: number | null };
+export type PurchaseShare = PurchasePart & { bomId: string; projectId: string };
+export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined } & { shares?: PurchaseShare[]; spare?: PurchasePart | null };
 export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
 export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models';
 export type Actor = { username: string; role: 'owner' | 'friend'; requester?:boolean };
@@ -37,12 +39,15 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, input: { method?: string; data?: unknown; file?: File; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, input: { method?: string; data?: unknown; file?: File; signal?: AbortSignal; guestKey?: string } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
       method: input.method ?? 'GET', signal: input.signal, cache: 'no-store',
-      headers: input.file ? { 'Content-Type': 'application/octet-stream' } : input.data !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(input.file ? { 'Content-Type': 'application/octet-stream' } : input.data !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(input.guestKey !== undefined ? { 'X-Guest-Key': input.guestKey } : {}),
+      },
       body: input.file ?? (input.data === undefined ? undefined : JSON.stringify(input.data)),
     });
   } catch (error) {

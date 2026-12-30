@@ -435,3 +435,17 @@ input[type=checkbox] {accent-color:var(--primary);}
 .requester-invites li>span {overflow-wrap:anywhere;min-width:0;}
 .workbook-picker {display:grid;gap:9px;}
 .workbook-picker .button {justify-self:start;}
+.copy-link {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:end;}
+.copy-link small {grid-column:1 / -1;color:var(--muted);}
+.copy-link small:empty {display:none;}
+.guest-tag {display:inline-block;margin-left:6px;padding:1px 6px;border:1px solid var(--line-strong);border-radius:5px;font-size:11px;color:var(--muted);}
+.guest-page {max-width:720px;margin:12px auto 0;}
+.guest-page h1 {font-size:24px;overflow-wrap:anywhere;}
+.guest-page h2 {font-size:15px;margin-bottom:7px;}
+.guest-form header {padding:20px 16px 4px;display:grid;gap:6px;}
+.guest-form header p {color:var(--muted);}
+.guest-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.guest-heading>div {min-width:0;}
+.guest-status {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.guest-page .editor {padding-inline:0;}
+.guest-page .guest-form .editor {padding:16px;}

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Plus, Settings2 } from 'lucide-react';
 import { api, errorText, patch, post, workshopUrl, type WorkshopSummary } from './api';
-import { Feedback, Modal } from './ui';
+import { CopyLink, Feedback, Modal } from './ui';
 import { RequesterInvitations } from './requester-account';
 
 type Member = { username: string; role: WorkshopSummary['role'] };
@@ -103,6 +103,7 @@ export function WorkspaceAdministration({ username, workshop, workspaces, change
         <button className="button" disabled={busy}>Save member access</button>
       </form>
     </div>
+    <GuestLink key={'guest-' + workshop.id} path={path + '/guest-link'} />
     {requesterAuth && <RequesterInvitations key={workshop.id} workshopId={workshop.id} />}
     {workshop.id !== 'personal' && <div>
       {!confirmed ? <button className="button" disabled={busy} onClick={() => setConfirmed(true)}>Archive workspace</button>
@@ -120,4 +121,37 @@ export function WorkspaceAdministration({ username, workshop, workspaces, change
       <li key={row.id}><span>{row.name}</span><button className="button" disabled={busy} aria-label={'Restore ' + row.name}
         onClick={() => void run(async () => { await patch('workspaces/' + row.id,{ archived:false }); changed(); })}>Restore</button></li>)}</ul></div>}
   </section>;
+}
+
+function GuestLink({ path }: { path:string }) {
+  const [link,setLink] = useState<string | null>();
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [replacing,setReplacing] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ link:string | null }>(path,{ signal:controller.signal }).then(result => setLink(result.link))
+      .catch(failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
+    return () => controller.abort();
+  },[path]);
+  async function change(enabled:boolean) {
+    setBusy(true);setError('');
+    try { setLink((await post<{ link:string | null }>(path,{ enabled })).link);setReplacing(false); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  return <div className="requester-invites">
+    <h3>Guest print requests</h3>
+    <p>Anyone with this link can send a print request without an account. They can only see their own request.</p>
+    <Feedback error={error} />
+    {link && <CopyLink key={link} label="Request link" value={link} />}
+    {link !== undefined && <div className="inline-actions">
+      {!link ? <button className="button" disabled={busy} onClick={() => void change(true)}>Create request link</button>
+        : replacing ? <><p>The current link will stop working. Friends can still follow requests they have sent.</p>
+          <button className="button" disabled={busy} onClick={() => setReplacing(false)}>Keep link</button>
+          <button className="button primary" disabled={busy} onClick={() => void change(true)}>Confirm new link</button></>
+          : <><button className="button" disabled={busy} onClick={() => setReplacing(true)}>Replace link</button>
+            <button className="button" disabled={busy} onClick={() => void change(false)}>Turn off</button></>}
+    </div>}
+  </div>;
 }

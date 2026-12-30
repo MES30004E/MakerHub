@@ -4,7 +4,24 @@ import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, typ
 import { count, input, materials, notes, requestFields, select } from './fields';
 import { FileManager, modelFormats } from './files';
 import { RecordTable } from './collections';
-import { Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill } from './ui';
+import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill } from './ui';
+
+export function RequestFacts({ record }: { record: WorkRecord }) {
+  return <dl className="record-facts">
+    <div><dt>Material</dt><dd>{str(record,'material')}</dd></div><div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div>
+    <div><dt>Colour</dt><dd>{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
+    <div><dt>Quote</dt><dd>{typeof record.quote === 'number' ? cash(record.quote) : 'Awaiting quote'}</dd></div>
+    <div><dt>Budget</dt><dd>{typeof record.budget === 'number' ? cash(record.budget) : 'Not given'}</dd></div>
+    {str(record,'contact') && <div><dt>Contact</dt><dd>{str(record,'contact')}</dd></div>}
+    {str(record,'modelUrl') && <div><dt>Model</dt><dd><ExternalLink url={str(record,'modelUrl')}>Open model URL</ExternalLink></dd></div>}
+    {['intendedUse','notes'].map((key,index) => str(record,key) && <div className="full" key={key}><dt>{index ? 'Special requirements' : 'Intended use'}</dt><dd>{str(record,key)}</dd></div>)}
+  </dl>;
+}
+
+export function RequestMessages({ messages,requester = 'Requester' }: { messages: Message[]; requester?: string }) {
+  if (!messages.length) return <p className="muted-text">No messages yet.</p>;
+  return <ul className="history-list">{messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : requester}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul>;
+}
 
 export function RequestsPage({ rows, actor, open, create }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create: () => void }) {
   const owner = actor.role === 'owner';
@@ -16,7 +33,7 @@ export function RequestsPage({ rows, actor, open, create }: { rows: WorkRecord[]
     {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
     {filtered.length ? <RecordTable rows={filtered} open={open} columns={[
       {label:'Status',render:row => <Pill status={str(row,'status')} />},
-      {label:owner ? 'Requester' : 'Material',render:row => str(row,owner ? 'requester' : 'material') || '—'},
+      {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : str(row,'material') || '—'},
       {label:'Copies',render:row => num(row,'copies')},
       {label:'Quote',render:row => typeof row.quote === 'number' ? cash(row.quote) : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
@@ -67,8 +84,9 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
 }) {
   const [current,setCurrent] = useState<RequestRecord>();
   const [error,setError] = useState('');
-  const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel'>();
+  const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel' | 'link'>();
   const [busy,setBusy] = useState(false);
+  const [tracking,setTracking] = useState('');
   const owner = actor.role === 'owner';
   const base = 'requests/' + row.id;
   useEffect(() => {
@@ -102,18 +120,13 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
   return <Modal onClose={close} title={label(record)} wide><div className="detail-body">
     <Feedback error={error} />
     {!current && !error && <p className="loading" role="status">Loading request…</p>}
-    <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}</span>}</div>
-    <dl className="record-facts">
-      <div><dt>Material</dt><dd>{str(record,'material')}</dd></div><div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div>
-      <div><dt>Colour</dt><dd>{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
-      <div><dt>Quote</dt><dd>{typeof record.quote === 'number' ? cash(record.quote) : 'Awaiting quote'}</dd></div>
-      {str(record,'modelUrl') && <div><dt>Model</dt><dd><ExternalLink url={str(record,'modelUrl')}>Open model URL</ExternalLink></dd></div>}
-      {['intendedUse','notes'].map((key,index) => str(record,key) && <div className="full" key={key}><dt>{index ? 'Special requirements' : 'Intended use'}</dt><dd>{str(record,key)}</dd></div>)}
-    </dl>
+    <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}{record.guest && <small className="guest-tag">Guest</small>}</span>}</div>
+    <RequestFacts record={record} />
     {current && <>
       <div className="inline-actions detail-actions">
         {owner && choices.length > 0 && <button className="button" onClick={() => setAction('review')}>Update review</button>}
         {owner && status === 'Approved' && <button className="button primary" onClick={() => setAction('convert')}>Add to print queue</button>}
+        {owner && record.guest && <button className="button" onClick={() => { setTracking('');setAction('link'); }}>New tracking link</button>}
         {owner && linkedPrint && <button className="button" onClick={() => printOpened(linkedPrint.id)}>Open print job</button>}
         {!owner && status === 'Draft' && <button className="button primary" disabled={busy} onClick={() => void change('submit')}>Submit draft</button>}
         {!owner && ['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <button className="button" onClick={() => setAction('cancel')}>Cancel request</button>}
@@ -127,8 +140,11 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         input('colour','Colour',{ initial:str(record,'colour') }), input('nozzle','Nozzle (mm)'), input('layer','Layer height (mm)'), notes('notes','Job notes'),
       ]} close={() => setAction(undefined)} save={values => change('convert',values)} submit="Create queued job" /></section>}
       {action === 'message' && <section className="panel inset"><Form fields={[{ ...notes('message','Message'),required:true }]} close={() => setAction(undefined)} save={values => change('message',values)} submit="Send message" /></section>}
+      {action === 'link' && <section className="panel inset"><h3>New tracking link</h3>{tracking
+        ? <><p>Send this to {str(record,'requester')}. It is shown once.</p><CopyLink label="Tracking link" value={tracking} /></>
+        : <Form fields={[]} close={() => setAction(undefined)} submit="Create link" save={async () => { setTracking((await post<{ link:string }>(base + '/guest-link')).link); }}>{() => <p>Use this if they lost their link. The old link stops working.</p>}</Form>}</section>}
       {action === 'cancel' && <section className="panel inset"><Form fields={[]} close={() => setAction(undefined)} save={() => change('cancel')} submit="Confirm cancellation">{() => <p>The workshop will see this request as cancelled.</p>}</Form></section>}
-      <section><h3>Messages</h3>{current.messages.length ? <ul className="history-list">{current.messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : 'Requester'}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul> : <p className="muted-text">No messages yet.</p>}</section>
+      <section><h3>Messages</h3><RequestMessages messages={current.messages} /></section>
       <section><h3>Attachments</h3><FileManager target="requests" id={row.id} owner={owner} canUpload={!owner && ['Draft','Submitted','Awaiting clarification'].includes(status)} /></section>
     </>}
   </div></Modal>;

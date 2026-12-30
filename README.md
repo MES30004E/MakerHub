@@ -25,9 +25,19 @@ npm run admin -- account friend guest
 
 Use the workspace selector to switch workshops or start a new one. Workspace settings control the name, assigned local accounts and archive state. Existing data is in Personal workshop. Projects in one workspace can reserve the same physical part from a common balance.
 
-Project details include **Project context**, where you can record decisions and attach reusable component specifications before selecting a BOM part. Open **Suppliers** from a stock part or BOM line to compare pack prices and confirm a proposed purchase.
+Project details include **Project context**, where you can record decisions and attach reusable component specifications before selecting a BOM part. For a requirement without a part, use **Choose stock part** to add one to the project BOM, then **Compare suppliers** to price its saved offers for the quantity you need.
+
+Open **Suppliers** from a stock part or BOM line to compare pack prices and confirm a proposed purchase.
+
+When several projects use the same part, open its purchase and choose **Split between projects** to record each project's share. Units left over go to general stock, and receiving the order adds its full quantity once.
 
 Link a project to its parent in **Edit context** and enter how many copies the parent needs. The parent's **Assembly material plan** combines the linked BOMs, shows stock once per part and lists requirements that still need a part. Record reservations and purchases from the existing BOM workflows.
+
+## Take print requests from guests
+
+In **Settings**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status and quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
+
+MakerHub listens on this computer only by default, so these links do not work from other devices until a deployment is approved.
 
 ## Explore the isolated demo
 
@@ -89,9 +99,10 @@ The restored owner signs in again at [http://127.0.0.1:4182](http://127.0.0.1:41
 ## Documentation
 
 - [Architecture and research](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Feature matrix](docs/FEATURE_MATRIX.md)
 - [Reference-code audit](docs/REFERENCE_RESEARCH.md)
-- [Feature status, roadmap and test evidence](docs/HANDOVER.md)
+- [Handover and test evidence](docs/HANDOVER.md)
 - [Security and privacy](docs/SECURITY.md)
 - [Spreadsheet and Notionary data exchange](docs/DATA_EXCHANGE.md)
 - [Private Compose setup and GS65 deployment preparation](docs/DEPLOYMENT.md)

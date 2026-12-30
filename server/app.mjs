@@ -6,12 +6,13 @@ import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
-import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
+import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
+import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
 import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
-import { offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
+import { compareOffers, offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
 import { localOcr, startPurchaseWorker } from './purchase-ocr.mjs';
@@ -112,6 +113,51 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }),{ ocr,vision,interval:ocrInterval,visionRetryMs });
   const throttle = requestLimit();
   let uploads = 0;
+  let guestUploads = 0;
+
+  // Guests hold a key instead of a session. Every route here starts from that key and is limited to one request.
+  async function guest(req,res,url,step) {
+    const address = req.socket.remoteAddress;
+    throttle('guest:' + address,120);
+    const { method } = req;
+    const key = req.headers['x-guest-key'];
+    if (step === 'form' && method === 'GET') return json(res,200,{ workshop:linkedWorkshop(registry,key).name });
+    if (step === 'requests' && method === 'POST') {
+      linkedWorkshop(registry,key);
+      throttle('guest-new:' + address,6);
+      const input = await parseJson(req,65536);
+      const workshop = linkedWorkshop(registry,key);
+      const { db } = stores.get(workshop.id);
+      return json(res,201,{ ...atomic(db,() => submitGuest(db,input)),workspace:workshop.id });
+    }
+    const scopes = url.searchParams.getAll('workspace');
+    if (scopes.length > 1) throw new HttpError(400,'Choose one workspace.');
+    const open = () => {
+      const workshop = trackedWorkshop(registry,scopes[0] ?? personal);
+      const store = stores.get(workshop.id);
+      return { ...store,workshop,actor:trackedGuest(store.db,key) };
+    };
+    const { db,root:storageRoot,workshop,actor } = open();
+    if (step === 'request' && method === 'GET') return json(res,200,{ ...guestDetail(db,actor),workshop:workshop.name });
+    if (step === 'files' && method === 'POST') {
+      if (guestUploads >= 2) throw new HttpError(429,'Other uploads are in progress. Try again shortly.');
+      guestUploads += 1;
+      try {
+        const bytes = await body(req,maxFile,'application/octet-stream');
+        open();
+        const { status,value } = addFile(db,storageRoot,actor,'requests',actor.requestId,url.searchParams.get('name'),bytes);
+        return json(res,status,{ id:value.id,name:value.name,size:value.size });
+      } finally { guestUploads -= 1; }
+    }
+    if (['message','submit','cancel'].includes(step) && method === 'POST') {
+      if (step === 'message') throttle('guest-message:' + address,10);
+      const input = await parseJson(req,65536);
+      open();
+      const { status } = atomic(db,() => requestAction(db,actor,actor.requestId,step,input));
+      return json(res,status,{ ...guestDetail(db,actor),workshop:workshop.name });
+    }
+    throw new HttpError(404,'Endpoint not found.');
+  }
 
   async function handle(req, res) {
     res.setHeader('Cache-Control', 'no-store');
@@ -195,6 +241,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       }
       throw new HttpError(404,'Requester action not found.');
     }
+    if (kind === 'guest' && !action) return guest(req,res,url,key);
     if (kind === 'session' && !key) {
       if (method === 'GET') return json(res, 200, sessionView(account));
       if (method === 'POST') {
@@ -216,9 +263,11 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (kind === 'workspaces') {
       if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
       if (method === 'GET' && action === 'members') return json(res, 200, stores.members(account,key));
+      if (method === 'GET' && action === 'guest-link') return json(res,200,requestLink(registry,account,key,publicUrl));
       if (action === 'invites' && key && portal && method === 'GET') return json(res,200,inviteList(registry,account,key));
       const input = await parseJson(req,8192);
       assertSession();
+      if (method === 'POST' && action === 'guest-link') return json(res,200,setRequestLink(registry,account,key,input,publicUrl));
       if (action === 'invites' && key && portal) {
         if (method === 'POST') return json(res,201,createInvite(registry,account,key,input,publicUrl));
         if (method === 'PATCH') {
@@ -354,6 +403,10 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return addRequest(db,actor,input);
       }));
       if (key && method === 'GET' && !action) return json(res, 200, requestDetail(db, actor, referenceId(key)));
+      if (key && action === 'guest-link' && method === 'POST') {
+        if (actor.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+        return json(res,200,renewTracking(db,referenceId(key),scope.id,publicUrl));
+      }
       if (key && action && method === 'POST') {
         const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
         return json(res, result.status, result.value);
@@ -377,6 +430,9 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (method === 'GET') return json(res, 200, offersFor(db,item));
       if (method === 'POST') return json(res, 201, saveOffer(db,item,null,input));
     }
+    if (kind === 'inventory' && key && action === 'compare-offers' && method === 'POST') {
+      return json(res,200,atomic(db,() => compareOffers(db,referenceId(key),input),{ deferred:true }));
+    }
     if (kind === 'supplier-offers' && key) {
       const id = referenceId(key);
       if (method === 'PATCH' && !action) {
@@ -389,6 +445,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (collections.includes(kind)) {
       if (method === 'GET' && !key) return json(res, 200, listRecords(db, kind));
       if (method === 'POST' && !key) return json(res, 201, atomic(db, () => saveRecord(db, kind, input)));
+      if (kind === 'purchases' && method === 'POST' && action === 'shares') return json(res,200,atomic(db,() => splitPurchase(db,referenceId(key),input)));
       if (kind === 'purchases' && method === 'POST' && action === 'receive') return json(res, 200, atomic(db, () => receive(db, referenceId(key))));
       if (kind === 'inventory' && method === 'POST' && action === 'weigh') return json(res,200,atomic(db,() => weighSpool(db,referenceId(key),input)));
       if (kind === 'prints' && method === 'POST' && action === 'filament') return json(res,200,atomic(db,() => usePrintFilament(db,referenceId(key),input)));

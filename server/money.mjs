@@ -12,3 +12,18 @@ export const decimalString = value => {
   const remainder = String(value % scale).padStart(6,'0').replace(/0+$/,'');
   return remainder ? whole + '.' + remainder : String(whole);
 };
+
+// Divides an SGD amount by quantity in whole cents. Rounding the running total
+// keeps the parts adding up to the rounded amount.
+export function divideCost(amount,quantities) {
+  const cents = BigInt(Math.round(amount * 100));
+  const units = quantities.reduce((sum,quantity) => sum + BigInt(quantity),0n);
+  let count = 0n,previous = 0n;
+  return quantities.map(quantity => {
+    count += BigInt(quantity);
+    const running = roundedDivision(cents * count,units);
+    const part = running - previous;
+    previous = running;
+    return Number(part) / 100;
+  });
+}

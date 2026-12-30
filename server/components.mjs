@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError, uuid, validate } from './domain.mjs';
-import { rowFor } from './workspace.mjs';
+import { rowFor, saveRecord } from './workspace.mjs';
 
 const descriptor = z.string().trim().max(240).default('');
 const detail = z.string().trim().max(4500).default('');
@@ -18,6 +18,7 @@ const requirementInput = z.union([
   z.strictObject({ ...requirementFields, specification:specInput }),
   z.strictObject({ ...requirementFields, specId:uuid }),
 ]);
+const partChoice = z.strictObject({ specId:uuid,itemId:uuid,quantity:requirementFields.quantity });
 const projectRequirementQuery = `
   SELECT r.spec_id AS specId,r.quantity,r.bom_id AS bomId,s.name,s.data
   FROM project_requirements r JOIN component_specs s ON s.id=r.spec_id
@@ -50,8 +51,37 @@ export function updateSpecification(db,id,input) {
   return { id,name,...data };
 }
 
+function findRequirement(db,projectId,specId) {
+  const row = db.prepare(projectRequirementQuery + ' WHERE r.project_id=? AND r.spec_id=?').get(projectId,specId);
+  if (!row) throw new HttpError(404,'Project requirement not found.');
+  return view(row);
+}
+
+// Chooses a stock part for an unfilled requirement. An unassigned BOM line for
+// the same part is reused only when its quantity already agrees.
+function choosePart(db,projectId,input) {
+  const { specId,itemId,quantity } = validate(partChoice,input);
+  const requirement = findRequirement(db,projectId,specId);
+  if (requirement.bomId) {
+    if (rowFor(db,'bom',requirement.bomId).item_id === itemId) return requirement;
+    throw new HttpError(409,'This requirement already has a part. Clear its BOM line in Edit project allocation before choosing another.');
+  }
+  if (requirement.quantity !== quantity) throw new HttpError(409,'The required quantity changed. Reload the specifications and choose again.');
+  const line = db.prepare('SELECT id,required FROM bom WHERE project_id=? AND item_id=?').get(projectId,itemId);
+  if (line && db.prepare('SELECT 1 FROM project_requirements WHERE bom_id=?').get(line.id)) {
+    throw new HttpError(409,'This part already fulfils another requirement in this project.');
+  }
+  if (line && line.required !== quantity) {
+    throw new HttpError(409,`This part is already on the project BOM with ${line.required} required. Match the quantities before linking it.`);
+  }
+  const bomId = line?.id ?? saveRecord(db,'bom',{ projectId,itemId,required:quantity }).id;
+  db.prepare('UPDATE project_requirements SET bom_id=? WHERE project_id=? AND spec_id=?').run(bomId,projectId,specId);
+  return findRequirement(db,projectId,specId);
+}
+
 export function saveProjectRequirement(db,projectId,input) {
   rowFor(db,'projects',projectId);
+  if (Object.hasOwn(input,'itemId')) return choosePart(db,projectId,input);
   const values = validate(requirementInput,input);
   if (values.bomId) {
     const line = rowFor(db,'bom',values.bomId);
@@ -69,7 +99,7 @@ export function saveProjectRequirement(db,projectId,input) {
     INSERT INTO project_requirements VALUES (?,?,?,?)
     ON CONFLICT(project_id,spec_id) DO UPDATE SET quantity=excluded.quantity,bom_id=excluded.bom_id
   `).run(projectId,specId,values.quantity,values.bomId);
-  return view(db.prepare(projectRequirementQuery + ' WHERE r.project_id=? AND r.spec_id=?').get(projectId,specId));
+  return findRequirement(db,projectId,specId);
 }
 
 export function unlinkProjectRequirement(db,projectId,specId) {

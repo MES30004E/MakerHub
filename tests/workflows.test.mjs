@@ -387,7 +387,10 @@ test('migration keeps a phase-one stock reservation, records and requester ident
     legacy.prepare("INSERT INTO files VALUES (?,'projects',?,'legacy.txt',?,5,2,NULL,?)")
       .run(legacyFile,project.id,helloHash,'2026-12-01T00:00:00.000Z');
     part = saveRecord(legacy,'inventory',{ name:'Legacy shell', initial:11 });
-    const bom = saveRecord(legacy,'bom',{ projectId:project.id,itemId:part.id,required:7 });
+    // Written directly: the current BOM view reads tables this old schema lacks.
+    const bom = { id:randomUUID() };
+    legacy.prepare('INSERT INTO bom (id,project_id,item_id,required,data,updated_at) VALUES (?,?,?,?,?,?)')
+      .run(bom.id,project.id,part.id,7,JSON.stringify({ projectId:project.id,itemId:part.id,required:7,usage:'Consumable',alternativeId:null,notes:'' }),'2026-12-01T00:00:00.000Z');
     changeStock(legacy,{ itemId:part.id,bomId:bom.id,kind:'reserve',quantity:7 });
     legacy.prepare("INSERT INTO requests (id,account_id,data,status,created_at,updated_at,submitted_at) VALUES (?,(SELECT id FROM accounts WHERE username='friend'),?,'Submitted',?,?,?)")
       .run(randomUUID(),JSON.stringify({ name:'Old request', copies:1 }),'2026-12-01','2026-12-01','2026-12-01');
@@ -429,6 +432,172 @@ test('project context keeps reusable requirements independent of BOM products wi
   assert.equal((await app.api(path,{ cookie:owner })).value.length,0);
   assert.equal((await app.api(secondPath,{ cookie:owner })).value[0].specId,specId);
   assert.equal((await app.api('bom',{ cookie:owner })).value[0].itemId,item.id);
+});
+
+test('choosing a part fills a requirement once and never changes an existing BOM quantity', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner'), friend = await app.signIn('friend');
+  const project = await app.add(owner,'projects',{ name:'Fixture lamp' });
+  const other = await app.add(owner,'projects',{ name:'Other lamp' });
+  const part = await app.add(owner,'inventory',{ name:'Fixture switch',initial:1 });
+  const spare = await app.add(owner,'inventory',{ name:'Fixture spare' });
+  const path = 'projects/' + project.id + '/requirements';
+  const need = async (name,quantity) => (await app.write(owner,path,{ quantity,specification:{ name } })).value.specId;
+  const specId = await need('Switch',3);
+  const choice = { specId,itemId:part.id,quantity:3 };
+  const lines = async () => (await app.api('bom',{ cookie:owner })).value;
+
+  assert.equal((await app.write(friend,path,choice)).status,403);
+  assert.equal((await app.write(owner,path,{ ...choice,quantity:2 })).status,409);
+  assert.equal((await app.write(owner,path,{ ...choice,itemId:randomUUID() })).status,404);
+  assert.equal((await app.write(owner,'projects/' + other.id + '/requirements',choice)).status,404);
+  assert.equal((await lines()).length,0);
+
+  const attempts = await Promise.all([1,2].map(() => app.write(owner,path,choice)));
+  assert.deepEqual(attempts.map(result => result.status),[200,200]);
+  assert.equal(attempts[0].value.bomId,attempts[1].value.bomId);
+  const [line] = await lines();
+  assert.equal((await lines()).length,1);
+  assert.deepEqual([line.id,line.itemId,line.required,line.reserved,line.shortage],[attempts[0].value.bomId,part.id,3,0,2]);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value.find(item => item.id === part.id).quantity,1);
+  assert.equal((await app.write(owner,path,{ ...choice,itemId:spare.id })).status,409);
+  assert.equal((await app.write(owner,path,{ specId:await need('Second switch',3),itemId:part.id,quantity:3 })).status,409);
+
+  const existing = await app.add(owner,'bom',{ projectId:project.id,itemId:spare.id,required:5 });
+  assert.equal((await app.write(owner,path,{ specId:await need('Mismatch',4),itemId:spare.id,quantity:4 })).status,409);
+  assert.equal((await lines()).find(row => row.id === existing.id).required,5);
+  const reused = await app.write(owner,path,{ specId:await need('Match',5),itemId:spare.id,quantity:5 });
+  assert.equal(reused.value.bomId,existing.id);
+  assert.equal((await lines()).length,2);
+  const plan = (await app.api('projects/' + project.id + '/material-plan',{ cookie:owner })).value;
+  assert.deepEqual(plan.unselected.map(row => row.name),['Mismatch','Second switch']);
+});
+
+test('one purchase splits across projects with exact cost shares and a single stock receipt', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner'), friend = await app.signIn('friend');
+  const part = await app.add(owner,'inventory',{ name:'Fixture magnet' });
+  const wrong = await app.add(owner,'inventory',{ name:'Fixture hinge' });
+  const lines = [];
+  for (const [name,required] of [['Lamp',3],['Clock',3],['Shelf',3]]) {
+    const project = await app.add(owner,'projects',{ name });
+    lines.push(await app.add(owner,'bom',{ projectId:project.id,itemId:part.id,required }));
+  }
+  const [a,b,c] = lines;
+  const wrongLine = await app.add(owner,'bom',{ projectId:a.projectId,itemId:wrong.id,required:1 });
+  const purchase = await app.add(owner,'purchases',{ name:'Magnets',itemId:part.id,bomId:a.id,projectId:a.projectId,quantity:10,status:'Ordered',estimatedSgd:10 });
+  const path = 'purchases/' + purchase.id;
+  const current = async () => (await app.api('purchases',{ cookie:owner })).value.find(row => row.id === purchase.id);
+  const split = async (shares,updatedAt) => app.write(owner,path + '/shares',{ updatedAt:updatedAt ?? (await current()).updatedAt,shares });
+  const share = (line,quantity) => ({ bomId:line.id,quantity });
+  const bom = async line => (await app.api('bom',{ cookie:owner })).value.find(row => row.id === line.id);
+
+  const thirds = [share(a,3),share(b,3),share(c,3)];
+  assert.equal((await app.write(friend,path + '/shares',{ updatedAt:purchase.updatedAt,shares:thirds })).status,403);
+  assert.equal((await split([share(a,6),share(b,5)])).status,400);
+  assert.equal((await split([share(a,1),share(a,1)])).status,400);
+  assert.equal((await split([share(wrongLine,1)])).status,400);
+  assert.equal((await split([{ bomId:randomUUID(),quantity:1 }])).status,404);
+  assert.equal((await split(thirds,'2020-01-01T00:00:00.000Z')).status,409);
+  assert.equal((await bom(a)).ordered,10);
+
+  const saved = await split(thirds,purchase.updatedAt);
+  assert.equal(saved.status,200);
+  const retry = await split(thirds,purchase.updatedAt);
+  assert.equal(retry.status,200);
+  assert.equal(retry.value.updatedAt,saved.value.updatedAt);
+  assert.deepEqual([saved.value.projectId,saved.value.bomId,saved.value.spare.quantity],[null,null,1]);
+  assert.deepEqual(saved.value.shares.map(row => row.estimatedSgd),[3,3,3]);
+  for (const line of lines) assert.equal((await bom(line)).ordered,3);
+
+  assert.equal((await app.write(owner,path,{ quantity:8 },'PATCH')).status,409);
+  assert.equal((await app.write(owner,path,{ projectId:a.projectId },'PATCH')).status,409);
+  assert.equal((await app.write(owner,path,{ itemId:wrong.id },'PATCH')).status,409);
+  assert.equal((await app.write(owner,path,{ actualSgd:10.01,shippingSgd:1 },'PATCH')).status,200);
+  const costs = await current();
+  const cents = [...costs.shares,costs.spare].map(row => Math.round(row.actualSgd * 100));
+  assert.equal(cents.reduce((sum,value) => sum + value,0),1001);
+
+  await app.restart();
+  assert.equal((await app.api('inventory',{ cookie:owner })).value.find(row => row.id === part.id).quantity,0);
+  for (let n=0;n<2;n++) assert.equal((await app.write(owner,path + '/receive',{})).status,200);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value.find(row => row.id === part.id).quantity,10);
+  assert.equal((await app.api('stock',{ cookie:owner })).value.filter(row => row.kind === 'purchase').length,1);
+  const received = await bom(b);
+  assert.deepEqual([received.ordered,received.received,received.reserved],[0,3,0]);
+  assert.equal(received.actual,(await current()).shares.find(row => row.bomId === b.id).actualSgd);
+  assert.equal((await split([share(a,10)])).status,409);
+  const exported = Papa.parse((await app.api('csv/purchases',{ cookie:owner })).value,{ header:true }).data[0];
+  assert.equal(JSON.parse(exported.shares).length,3);
+});
+
+test('giving one project the whole order restores an ordinary linked purchase', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const part = await app.add(owner,'inventory',{ name:'Fixture spring' });
+  const lines = [];
+  for (const name of ['First','Second']) {
+    const project = await app.add(owner,'projects',{ name });
+    lines.push(await app.add(owner,'bom',{ projectId:project.id,itemId:part.id,required:2 }));
+  }
+  const offer = await app.add(owner,'inventory/' + part.id + '/offers',{ supplier:'Springs',variant:'Pack',currency:'SGD',packSize:5,minimumPacks:1,packPrice:'4' });
+  const request = { quantity:4,bomId:lines[0].id,offerVersion:offer.updatedAt,intentId:randomUUID() };
+  const { purchase } = await app.add(owner,'supplier-offers/' + offer.id + '/plan',request);
+  const path = 'purchases/' + purchase.id;
+  const first = await app.write(owner,path + '/shares',{ updatedAt:purchase.updatedAt,shares:lines.map(line => ({ bomId:line.id,quantity:2 })) });
+  assert.equal(first.status,200);
+  assert.deepEqual(first.value.shares.map(row => row.estimatedSgd),[1.6,1.6]);
+  assert.equal(first.value.spare.estimatedSgd,0.8);
+  assert.equal((await app.add(owner,'supplier-offers/' + offer.id + '/plan',request)).purchase.id,purchase.id);
+  assert.equal((await app.write(owner,path,{ status:'Ordered' },'PATCH')).status,200);
+  const updatedAt = (await app.api('purchases',{ cookie:owner })).value[0].updatedAt;
+  const whole = await app.write(owner,path + '/shares',{ updatedAt,shares:[{ bomId:lines[1].id,quantity:5 }] });
+  assert.deepEqual([whole.value.bomId,whole.value.projectId,whole.value.shares.length,whole.value.spare],[lines[1].id,lines[1].projectId,0,null]);
+  const cleared = await app.write(owner,path + '/shares',{ updatedAt:whole.value.updatedAt,shares:[] });
+  assert.equal(cleared.value.bomId,null);
+  assert.deepEqual((await app.api('bom',{ cookie:owner })).value.map(row => row.ordered),[0,0]);
+  await app.write(owner,path,{ status:'Cancelled' },'PATCH');
+  const cancelled = (await app.api('purchases',{ cookie:owner })).value[0].updatedAt;
+  assert.equal((await app.write(owner,path + '/shares',{ updatedAt:cancelled,shares:[{ bomId:lines[0].id,quantity:1 }] })).status,409);
+});
+
+test('offer comparison ranks whole-order SGD totals and keeps unpriced offers visible', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner'), friend = await app.signIn('friend');
+  const part = await app.add(owner,'inventory',{ name:'Fixture button' });
+  const wrong = await app.add(owner,'inventory',{ name:'Fixture knob' });
+  const project = await app.add(owner,'projects',{ name:'Fixture panel' });
+  const line = await app.add(owner,'bom',{ projectId:project.id,itemId:wrong.id,required:3 });
+  const offer = (supplier,currency,packSize,packPrice) => app.add(owner,'inventory/' + part.id + '/offers',
+    { supplier,variant:'Standard',currency,packSize,minimumPacks:1,packPrice });
+  await offer('Bulk','SGD',100,'10');
+  await offer('Singles','SGD',1,'1.20');
+  await offer('Import','CNY',5,'10');
+  await offer('Dollar','USD',1,'0.50');
+  await offer('Oversized','SGD',1_000_000,'1');
+  const path = 'inventory/' + part.id + '/compare-offers';
+  const compare = data => app.write(owner,path,data);
+  const names = result => result.value.map(row => row.offer.supplier);
+
+  const small = await compare({ quantity:3,sgdRates:{ CNY:'0.185' } });
+  assert.equal(small.status,200);
+  assert.deepEqual(names(small),['Oversized','Import','Singles','Bulk','Dollar']);
+  assert.deepEqual(small.value.map(row => row.lowest),[true,false,false,false,false]);
+  assert.deepEqual(small.value.map(row => row.quote.estimatedSgd),['1','1.85','3.6','10',null]);
+  assert.equal(small.value[3].quote.unitSgd,'0.1');
+
+  const large = await compare({ quantity:1_000_000,sgdRates:{ CNY:'0.185',USD:'1.3' } });
+  assert.deepEqual(names(large).slice(0,2),['Oversized','Bulk']);
+  const tooMany = await app.add(owner,'inventory/' + part.id + '/offers',{ supplier:'Odd pack',variant:'Standard',currency:'SGD',packSize:3,minimumPacks:1,packPrice:'1' });
+  const limited = (await compare({ quantity:1_000_000 })).value.find(row => row.offer.id === tooMany.id);
+  assert.equal(limited.quote,null);
+  assert.match(limited.error,/stock limit/);
+
+  assert.equal((await compare({ quantity:3,sgdRates:{ CNY:'0' } })).status,400);
+  assert.equal((await compare({ quantity:3,bomId:line.id })).status,400);
+  assert.equal((await compare({ quantity:0 })).status,400);
+  assert.equal((await app.write(friend,path,{ quantity:3 })).status,403);
+  assert.equal((await app.api('purchases',{ cookie:owner })).value.length,0);
 });
 
 test('assembly planning scales nested demand and counts shared stock, reservations and issues once', async t => {

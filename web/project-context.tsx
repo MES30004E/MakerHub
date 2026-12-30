@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Plus } from 'lucide-react';
 import { api, cash, errorText, label, num, patch, post, str, type WorkRecord, type Workspace } from './api';
 import { count, decimal, input, link, notes, options, startingValues, type Field } from './fields';
+import { SupplierOffers } from './supplier-offers';
 import { Empty, Feedback, Form } from './ui';
 
 type ComponentSpec = WorkRecord & { name: string };
 type Requirement = Omit<ComponentSpec,'id'> & { specId: string; name: string; quantity: number; bomId: string | null };
-type Editor = { kind:'brief' | 'new' | 'reuse' } | { kind:'requirement' | 'specification' | 'unlink'; row:Requirement };
+type Editor = { kind:'brief' | 'new' | 'reuse' } | { kind:'requirement' | 'specification' | 'unlink' | 'part' | 'suppliers'; row:Requirement };
 type MaterialPlan = {
   projects: { id:string; name:string; copies:number }[];
   parts: { id:string; name:string; unit:string; required:number; issued:number; reserved:number; available:number; shortage:number }[];
@@ -31,8 +32,8 @@ const urlFields = [
   input('wiringUrl','Wiring diagram URL',{ kind:'url' }),
 ];
 
-export function ProjectContext({ project, workspace, refresh, showBom, showFiles }: {
-  project:WorkRecord; workspace:Workspace; refresh:() => Promise<void>; showBom:() => void; showFiles:() => void;
+export function ProjectContext({ project, workspace, refresh, showBom, showFiles, openPurchase }: {
+  project:WorkRecord; workspace:Workspace; refresh:() => Promise<void>; showBom:() => void; showFiles:() => void; openPurchase:(row:WorkRecord) => void;
 }) {
   const [editor,setEditor] = useState<Editor>();
   const [snapshot,setSnapshot] = useState<{ requirements:Requirement[]; library:ComponentSpec[] }>();
@@ -49,6 +50,9 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
     count('quantity','Required quantity',1,{ min:1,required:true }),
     link('bomId','Selected BOM line',lines.map(line => ({ value:line.id,label:label(workspace.inventory.find(item => item.id === line.itemId) ?? {}) + ' · ' + num(line,'required') + ' required' }))),
   ];
+  const partFields = [link('itemId','Stock part',workspace.inventory.map(item => ({ value:item.id,label:label(item) + ' · ' + num(item,'available') + ' ' + str(item,'unit') + ' available' })),true,{ wide:true })];
+  const chosenLine = editor?.kind === 'suppliers' ? lines.find(line => line.id === editor.row.bomId) : undefined;
+  const chosenPart = workspace.inventory.find(item => item.id === chosenLine?.itemId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,6 +107,8 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
               .map(field => <div key={field.key}><dt>{field.label}</dt><dd>{String(row[field.key])}</dd></div>)}
           </dl>}
           <div className="inline-actions">
+            {!row.bomId && workspace.inventory.length > 0 && <button className="text-action" onClick={() => setEditor({ kind:'part',row })}>Choose stock part</button>}
+            {part && <button className="text-action" onClick={() => setEditor({ kind:'suppliers',row })}>Compare suppliers</button>}
             <button className="text-action" onClick={() => setEditor({ kind:'requirement',row })}>Edit project allocation</button>
             <button className="text-action" onClick={() => setEditor({ kind:'specification',row })}>Edit reusable specification</button>
             <button className="text-action" onClick={() => setEditor({ kind:'unlink',row })}>Unlink</button>
@@ -116,6 +122,21 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
       {editor?.kind === 'requirement' && <Form key={'allocation:' + editor.row.specId} fields={requirementFields}
         initial={startingValues(requirementFields,contextRecord)} close={close} submit="Save allocation"
         save={async values => { await post(path,{ ...values,specId:editor.row.specId });saved(); }} />}
+      {editor?.kind === 'part' && <section aria-label="Choose stock part">
+        <h4>Choose a part for {editor.row.name}</h4>
+        <Form key={'part:' + editor.row.specId} fields={partFields} close={close} submit="Use this part"
+          save={async values => {
+            const chosen = await post<Requirement>(path,{ specId:editor.row.specId,itemId:values.itemId,quantity:editor.row.quantity });
+            await refresh();
+            setReload(value => value + 1);
+            setEditor({ kind:'suppliers',row:chosen });
+          }}
+          footer={values => <PartCheck part={workspace.inventory.find(item => item.id === values.itemId)} required={editor.row.quantity} />} />
+      </section>}
+      {editor?.kind === 'suppliers' && chosenPart && <>
+        <p role="status">{label(chosenPart)} is linked to {editor.row.name} · {num(chosenLine ?? {},'shortage')} short</p>
+        <SupplierOffers key={chosenPart.id} item={chosenPart} workspace={workspace} bom={chosenLine} refresh={refresh} openPurchase={openPurchase} />
+      </>}
       {editor?.kind === 'specification' && <>
         <p className="muted-text">Specification edits apply to every linked project in this workspace.</p>
         <Form key={'specification:' + editor.row.specId} fields={specFields} initial={startingValues(specFields,contextRecord)} close={close} submit="Save specification"
@@ -127,6 +148,18 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
       </Form>}
     </div>
   </section>;
+}
+
+function PartCheck({ part,required }: { part?:WorkRecord; required:number }) {
+  if (!part) return null;
+  const unit = str(part,'unit');
+  const facts = [['Required',required + ' ' + unit],['Unreserved stock',num(part,'available') + ' ' + unit],
+    ['Still to buy',Math.max(0,required - num(part,'available')) + ' ' + unit],['Model / SKU',str(part,'model')],
+    ['Specifications',str(part,'specifications')],['Notes and compatibility',str(part,'notes')]];
+  return <>
+    <dl className="context-facts">{facts.filter(([,value]) => value).map(([name,value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    <p className="muted-text">Check the part against the specification above. MakerHub adds it to this project’s BOM and does not reserve stock or place an order.</p>
+  </>;
 }
 
 function AssemblyPlan({ projectId,workspace }: { projectId:string; workspace:Workspace }) {

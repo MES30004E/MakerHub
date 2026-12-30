@@ -274,6 +274,101 @@ test('assembly material plan combines the same part across projects and respects
   await plan.screenshot({ path:info.outputPath('assembly-material-plan.png') });
 });
 
+test('an unfilled requirement gains a stock part, compares suppliers and plans one linked purchase', async ({ page },info) => {
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  async function create(path: string,data: Record<string,unknown>) {
+    const response = await page.request.post(origin + '/api/' + path,{ data,headers:{ Origin:origin } });
+    expect(response.ok()).toBe(true);
+    return await response.json();
+  }
+  const project = await create('projects',{ name:'Requirement fixture' });
+  const part = await create('inventory',{ name:'Requirement button',initial:1,specifications:'12 mm panel hole' });
+  await create('projects/' + project.id + '/requirements',{ quantity:4,specification:{ name:'Panel button',dimensions:'12 mm' } });
+  const offer = { variant:'12 mm',minimumPacks:1 };
+  await create('inventory/' + part.id + '/offers',{ ...offer,supplier:'Local shop',currency:'SGD',packSize:1,packPrice:'2' });
+  await create('inventory/' + part.id + '/offers',{ ...offer,supplier:'Import shop',currency:'CNY',packSize:5,packPrice:'10' });
+  await page.reload();
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:/Requirement fixture/ }).click();
+  const dialog = page.getByRole('dialog',{ name:project.name });
+  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Choose stock part' }).click();
+  const picker = dialog.getByRole('region',{ name:'Choose stock part' });
+  await picker.getByLabel('Stock part').selectOption(part.id);
+  await expect(picker.getByText('12 mm panel hole')).toBeVisible();
+  await expect(picker.getByText('3 pcs',{ exact:true })).toBeVisible();
+  await picker.screenshot({ path:info.outputPath('choose-part.png') });
+  await picker.getByRole('button',{ name:'Use this part' }).click();
+  await expect(dialog.getByText('Requirement button is linked to Panel button · 3 short')).toBeVisible();
+  await expect(dialog.getByText('No BOM part selected')).toHaveCount(0);
+  await expect(dialog.getByRole('button',{ name:'Choose stock part' })).toHaveCount(0);
+
+  await dialog.getByRole('button',{ name:'Compare offers',exact:true }).click();
+  const comparison = dialog.getByRole('region',{ name:'Offer comparison' });
+  await expect(comparison.getByLabel('Units needed')).toHaveValue('3');
+  await comparison.getByLabel('SGD per CNY').fill('0.185');
+  await comparison.getByRole('button',{ name:'Compare costs' }).click();
+  const rows = comparison.getByRole('article');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Import shop · 12 mm · Lowest estimate');
+  await expect(rows.first()).toContainText('1.85');
+  await expect(rows.nth(1)).not.toContainText('Lowest estimate');
+  expect(await comparison.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await comparison.screenshot({ path:info.outputPath('offer-comparison.png') });
+  await rows.first().getByRole('button',{ name:'Use this offer' }).click();
+  await expect(dialog.getByLabel('SGD per CNY')).toHaveValue('0.185');
+  await dialog.getByRole('button',{ name:'Calculate pack cost' }).click();
+  await dialog.getByRole('button',{ name:'Add to shopping list' }).click();
+  await expect(page.getByText('1 pack of 5 · SGD 0.37 per stock unit before shipping')).toBeVisible();
+  const [line] = (await (await page.request.get(origin + '/api/bom')).json()).filter((row: { projectId:string }) => row.projectId === project.id);
+  expect(line).toMatchObject({ itemId:part.id,required:4,selected:5 });
+});
+
+test('owner splits one purchase between two projects and receives it once', async ({ page },info) => {
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  async function create(path: string,data: Record<string,unknown>) {
+    const response = await page.request.post(origin + '/api/' + path,{ data,headers:{ Origin:origin } });
+    expect(response.ok()).toBe(true);
+    return await response.json();
+  }
+  const first = await create('projects',{ name:'Split lamp fixture' });
+  const second = await create('projects',{ name:'Split clock fixture' });
+  const part = await create('inventory',{ name:'Split fixture magnet' });
+  const line = await create('bom',{ projectId:first.id,itemId:part.id,required:4 });
+  await create('bom',{ projectId:second.id,itemId:part.id,required:3 });
+  await create('purchases',{ name:'Split magnet order',itemId:part.id,projectId:first.id,bomId:line.id,quantity:10,status:'Ordered',estimatedSgd:5 });
+  await page.reload();
+  await navigate(page,'Purchases');
+  await page.getByRole('button',{ name:/Split magnet order/ }).click();
+  const dialog = page.getByRole('dialog',{ name:'Split magnet order' });
+  const split = dialog.getByRole('region',{ name:'Project split' });
+  await split.getByRole('button',{ name:'Split between projects' }).click();
+  await split.getByLabel(second.name).fill('3');
+  await expect(split.getByText('3 pcs more than this order contains. Reduce a share.')).toBeVisible();
+  await split.getByRole('button',{ name:'Save split' }).click();
+  await expect(split.getByRole('alert')).toContainText('exceed the ordered quantity');
+  await split.getByLabel(first.name).fill('4');
+  await expect(split.getByText('7 of 10 pcs shared · 3 to general stock')).toBeVisible();
+  await split.screenshot({ path:info.outputPath('split-editor.png') });
+  await split.getByRole('button',{ name:'Save split' }).click();
+  await expect(split.getByRole('article',{ name:first.name })).toContainText('S$2.00');
+  await expect(split.getByRole('article',{ name:second.name })).toContainText('S$1.50');
+  await expect(split.getByRole('article',{ name:'General stock' })).toContainText('3 pcs');
+  expect(await split.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await split.screenshot({ path:info.outputPath('split-saved.png') });
+  await dialog.getByRole('button',{ name:'Mark received' }).click();
+  await expect(split.getByRole('button',{ name:'Edit split' })).toHaveCount(0);
+  await dialog.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:/Split clock fixture/ }).click();
+  await page.getByRole('dialog').getByRole('button',{ name:'Purchases',exact:true }).click();
+  await expect(page.getByRole('dialog').getByText('3 of 10 for this project')).toBeVisible();
+});
+
 test('a pack quote becomes a purchase only after confirmation and preserves stock-unit quantities', async ({ page },info) => {
   await signIn(page,'owner');
   await navigate(page,'Inventory');
@@ -561,4 +656,86 @@ test('owner imports a synthetic XLSX worksheet through the existing preview and 
   await expect(dialog.getByText('1 records removed.',{ exact:true })).toBeVisible();
   await dialog.getByRole('button',{ name:'Close',exact:true }).click();
   await expect(page.getByRole('button',{ name:'Blue bracket',exact:true })).toHaveCount(0);
+});
+
+test('a guest requests a print from a shared link and follows it without an account', async ({ page,browser },testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror',error => errors.push(error.message));
+  await signIn(page,'owner');
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Create request link' }).click();
+  const link = await page.getByLabel('Request link').inputValue();
+  await expect(page.getByText('(guest)')).toHaveCount(0);
+  await page.getByLabel('Request link').scrollIntoViewIfNeeded();
+  await page.screenshot({ path:testInfo.outputPath('guest-link.png') });
+  const context = await browser.newContext({ ...testInfo.project.use });
+  const name = 'Desk hook ' + testInfo.project.name;
+  try {
+    const guest = await context.newPage();
+    guest.on('pageerror',error => errors.push(error.message));
+    await guest.goto(link);
+    await expect(guest.getByRole('heading',{ name:'Request a print' })).toBeVisible();
+    await guest.getByLabel('Your name').fill('Sam');
+    await guest.getByLabel('Request name').fill(name);
+    await guest.getByLabel('Budget (SGD)').fill('15');
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByRole('alert')).toContainText('Add a model URL or choose a model file.');
+    await guest.screenshot({ path:testInfo.outputPath('guest-form.png'),fullPage:true });
+    await guest.getByLabel('Attach a model').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('not a model') });
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByRole('alert')).toContainText('Your request is saved but not sent.');
+    await expect(guest.getByRole('button',{ name:'Send request' })).toBeDisabled();
+    await guest.getByLabel('Add a model file').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('solid hook\nendsolid hook\n') });
+    await guest.getByRole('button',{ name:'Upload' }).click();
+    await expect(guest.getByText('hook.stl added.')).toBeVisible();
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByText('Request sent.')).toBeVisible();
+    const tracking = await guest.getByLabel('Tracking link').inputValue();
+
+    await page.reload();
+    await navigate(page,'Print requests');
+    await expect(page.getByRole('row',{ name:new RegExp(name) })).toContainText('Guest');
+    await page.getByRole('button',{ name,exact:true }).click();
+    const dialog = page.getByRole('dialog',{ name });
+    await expect(dialog.getByText('S$15.00')).toBeVisible();
+    await dialog.getByRole('button',{ name:'Update review' }).click();
+    await dialog.getByLabel('New status').selectOption('Quoted');
+    await dialog.getByLabel('Quote (SGD)').fill('12');
+    await dialog.getByLabel('Message').fill('Ready next week.');
+    await dialog.getByRole('button',{ name:'Save review' }).click();
+    await expect(dialog.getByText('Ready next week.')).toBeVisible();
+    await page.screenshot({ path:testInfo.outputPath('guest-owner.png') });
+
+    await guest.goto('about:blank');
+    await guest.goto(tracking);
+    await expect(guest.getByText('The workshop has sent a price.',{ exact:false })).toBeVisible();
+    await expect(guest.getByText('S$12.00')).toBeVisible();
+    await guest.getByRole('textbox',{ name:'Message' }).fill('Go ahead, thanks.');
+    await guest.getByRole('button',{ name:'Send message' }).click();
+    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
+    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveValue('');
+    await guest.screenshot({ path:testInfo.outputPath('guest-tracking.png'),fullPage:true });
+    for (const width of [320,390,768,1440]) {
+      await guest.setViewportSize({ width,height:850 });
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+
+    await dialog.getByRole('button',{ name:'New tracking link' }).click();
+    await dialog.getByRole('button',{ name:'Create link' }).click();
+    const fresh = await dialog.getByLabel('Tracking link').inputValue();
+    await guest.getByRole('button',{ name:'Refresh' }).click();
+    await expect(guest.getByRole('alert')).toContainText('This tracking link is not valid.');
+    await guest.goto(fresh);
+    await expect(guest.getByRole('heading',{ name })).toBeVisible();
+    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
+    await guest.getByRole('button',{ name:'Cancel request' }).click();
+    await guest.getByRole('button',{ name:'Confirm cancellation' }).click();
+    await expect(guest.getByText('Request cancelled.')).toBeVisible();
+    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveCount(0);
+  } finally { await context.close(); }
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Turn off' }).click();
+  await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -134,10 +134,10 @@ export function exportCsv(db, kind) {
   if (!kinds.includes(kind)) throw new HttpError(404, 'Export not found.');
   const exportFields = {
     inventory: ['quantity','reserved','available','spoolCostPerGram'], bom: ['owned','issued','remaining','reserved','elsewhere','shortage','ordered','received','estimated','actual'],
-    purchases: ['receivedAt'], prints: ['requestId','filamentUsedGrams'], projects: [],
+    purchases: ['receivedAt','shares'], prints: ['requestId','filamentUsedGrams'], projects: [],
   };
   const fields = ['id', ...Object.keys(schemas[kind].shape).filter(field => !['initial','coverFileId'].includes(field)), ...exportFields[kind]];
   const rows = listRecords(db, kind).map(row =>
-    fields.map(field => relations.has(field) ? row[field] ?? '' : row[field]));
+    fields.map(field => relations.has(field) ? row[field] ?? '' : field === 'shares' ? row.shares.length ? JSON.stringify(row.shares) : '' : row[field]));
   return Papa.unparse({ fields, data: rows }, { escapeFormulae });
 }

@@ -110,6 +110,18 @@ export function FileInput({ label, onChange, accept, disabled }: { label: string
   return <label className="file-input"><FileUp size={19} /><span>{label}</span><input type="file" onChange={event => onChange(event.target.files?.[0] ?? null)} accept={accept} disabled={disabled} /></label>;
 }
 
+export function CopyLink({ label,value }: { label:string; value:string }) {
+  const [result,setResult] = useState('');
+  return <div className="copy-link">
+    <label className="field">{label}<input readOnly value={value} onFocus={event => event.currentTarget.select()} /></label>
+    <button type="button" className="button" onClick={() => {
+      if (!navigator.clipboard) { setResult('Select and copy the link.');return; }
+      navigator.clipboard.writeText(value).then(() => setResult('Copied.')).catch(() => setResult('Select and copy the link.'));
+    }}>Copy link</button>
+    <small role="status">{result}</small>
+  </div>;
+}
+
 export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
   return <a className="text-action" href={url} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight size={14} /></a>;
 }

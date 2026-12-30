@@ -82,7 +82,7 @@ export const schemas = {
   }),
   requests: z.object({
     name: title, modelUrl: webUrl, uploadExpected: z.boolean().default(false), copies: z.int().min(1).max(1000).default(1),
-    material: status(materials), colour: small, deadline: date, intendedUse: note, notes: note,
+    material: status(materials), colour: small, deadline: date, intendedUse: note, notes: note, budget: money.optional(),
   }),
   stock: z.object({
     itemId: uuid, bomId: optionalId, kind: z.enum(['reserve','release','consume','return','adjust']),
@@ -90,6 +90,11 @@ export const schemas = {
   }),
   settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD') }),
 };
+export const purchaseSharesInput = z.strictObject({
+  updatedAt:z.iso.datetime(),
+  shares:z.array(z.strictObject({ bomId:uuid,quantity:count })).max(200)
+    .refine(shares => new Set(shares.map(share => share.bomId)).size === shares.length,'List each BOM line once.'),
+});
 export const weighInput = z.strictObject({ grossGrams:z.int().min(0).max(2_000_000),updatedAt:z.iso.datetime() });
 export const printFilamentInput = z.strictObject({ grams:count,updatedAt:z.iso.datetime() });
 export const referenceId = (value) => validate(uuid, value);

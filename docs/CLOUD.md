@@ -16,6 +16,14 @@ A later friend frontend may use a free static host such as GitHub Pages. Auth an
 
 The local protocol fixtures exercise outage, attachment integrity, preserved submission time and lost acknowledgements. There is no live worker or cloud schema. Follow-up qualification requires real RLS policies, separate identities, private object permissions, idempotent claims, versioned outbox retries, abuse limits and free-tier availability tests against an approved test project. [Supabase production security checklist](https://supabase.com/docs/guides/security/production-checklist)
 
+## Guest submissions
+
+The protocol above assumes a signed-in requester. MakerHub now also accepts guests on the local server, using a request link and a private tracking key. A hosted inbox for guests would need these changes, none of which are built:
+
+- Accept a submission by its request link, and store only a hash of the tracking key the browser creates.
+- Return status updates by tracking key instead of account.
+- Enforce limits per network address and per day at the public edge, with a bot check. The local limits count the connecting address, so behind a proxy all guests would share one allowance.
+
 ## Requester authentication preparation
 
 The optional requester flow connects to a loopback Supabase development stack and uses its Auth SDK on the MakerHub server. The owner creates an email-bound, single-use invitation in Workspace access and shares the link. Email verification or a configured OAuth flow proves the identity. MakerHub binds the provider URL and verified subject to a local requester account and grants access to the invited workshop. Existing members remain under the workspace owner's role controls. An invite-based account has requester permissions.

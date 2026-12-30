@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { atomic } from './db.mjs';
 import { modelById } from './models.mjs';
-import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput } from './domain.mjs';
+import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput, purchaseSharesInput } from './domain.mjs';
+import { divideCost } from './money.mjs';
 
 export const collections = ['projects', 'tasks', 'inventory', 'bom', 'purchases', 'prints'];
 const now = () => new Date().toISOString();
@@ -43,6 +44,23 @@ function recordedFilament(db,id) {
   return db.prepare('SELECT quantity,item_id FROM stock WHERE print_id=?').get(id);
 }
 
+function sharesFor(db,id) {
+  return db.prepare('SELECT s.bom_id AS bomId,b.project_id AS projectId,s.quantity FROM purchase_shares s JOIN bom b ON b.id=s.bom_id WHERE s.purchase_id=? ORDER BY s.bom_id').all(id);
+}
+
+// Costs follow quantity. Units no project claimed are reported as spare, and an
+// estimate that was never entered stays unknown.
+function dividePurchase(db,id,{ quantity,estimatedSgd,actualSgd }) {
+  const shares = sharesFor(db,id);
+  if (!shares.length) return { shares:[],spare:null };
+  const spare = quantity - shares.reduce((sum,share) => sum + share.quantity,0);
+  const quantities = [...shares.map(share => share.quantity),spare];
+  const estimates = estimatedSgd ? divideCost(estimatedSgd,quantities) : null;
+  const actuals = actualSgd === undefined ? null : divideCost(actualSgd,quantities);
+  const priced = quantities.map((quantity,index) => ({ quantity,estimatedSgd:estimates?.[index] ?? null,actualSgd:actuals?.[index] ?? null }));
+  return { shares:shares.map((share,index) => ({ ...share,...priced[index] })),spare:spare ? priced.at(-1) : null };
+}
+
 function projectRecord(db, kind, row) {
   const record = { ...JSON.parse(row.data), id: row.id, updatedAt: row.updated_at };
   if (kind === 'projects') return { ...record,subassemblyQuantity:record.subassemblyQuantity ?? 1 };
@@ -57,16 +75,18 @@ function projectRecord(db, kind, row) {
     const elsewhere = reservedStock(db, row.item_id) - row.reserved;
     const issued = issuedStock(db, row.id);
     const remaining = Math.max(0, row.required - issued);
-    const purchases = db.prepare('SELECT data, received_at FROM purchases WHERE bom_id=?').all(row.id);
+    const purchases = db.prepare(`SELECT id,data,received_at,0 AS split FROM purchases WHERE bom_id=?
+      UNION ALL SELECT p.id,p.data,p.received_at,1 FROM purchase_shares s JOIN purchases p ON p.id=s.purchase_id WHERE s.bom_id=?`).all(row.id,row.id);
     const totals = { selected: 0, ordered: 0, received: 0, actual: null };
     for (const purchase of purchases) {
       const data = JSON.parse(purchase.data);
       if (data.status === 'Cancelled') continue;
+      const { quantity,actualSgd } = purchase.split ? dividePurchase(db,purchase.id,data).shares.find(share => share.bomId === row.id) : data;
       if (purchase.received_at) {
-        totals.received += data.quantity;
-        if (data.actualSgd !== undefined) totals.actual = (totals.actual ?? 0) + data.actualSgd;
-      } else if (['Ordered','Shipped'].includes(data.status)) totals.ordered += data.quantity;
-      else totals.selected += data.quantity;
+        totals.received += quantity;
+        if (typeof actualSgd === 'number') totals.actual = Math.round(((totals.actual ?? 0) + actualSgd) * 100) / 100;
+      } else if (['Ordered','Shipped'].includes(data.status)) totals.ordered += quantity;
+      else totals.selected += quantity;
     }
     return { ...record, reserved: row.reserved, owned: stock.quantity, elsewhere, issued, remaining,
       shortage: Math.max(0, remaining - (stock.quantity - elsewhere)),
@@ -76,7 +96,7 @@ function projectRecord(db, kind, row) {
     const quote = db.prepare('SELECT data FROM supplier_order_quotes WHERE purchase_id=?').get(row.id);
     const review = db.prepare('SELECT id FROM purchase_reviews WHERE purchase_id=?').get(row.id);
     const terms = quote ? JSON.parse(quote.data) : null;
-    return { ...record, purchaseReviewId:review?.id ?? null, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
+    return { ...record, ...dividePurchase(db,row.id,record), purchaseReviewId:review?.id ?? null, receivedAt:row.received_at, status:row.received_at ? 'Received' : record.status,
       ...(terms && { supplierOfferId:terms.offerId, packSize:terms.packSize,packs:terms.packs,quotedUnitSgd:terms.unitSgd }) };
   }
   if (kind === 'prints') return { ...record, requestId: row.request_id, costs: costPrint(record),
@@ -229,6 +249,13 @@ function checkLinks(db, kind, id, data, prior) {
       throw new HttpError(409,'Create a new plan to change a quoted purchase’s part, supplier, quantity or costs.');
     }
   }
+  if (kind === 'purchases' && prior) {
+    const shared = sharesFor(db,id).reduce((sum,share) => sum + share.quantity,0);
+    if (shared && (data.itemId !== prior.item_id || data.projectId || data.bomId)) {
+      throw new HttpError(409,'Clear the project split before changing this purchase’s part, project or BOM line.');
+    }
+    if (shared > data.quantity) throw new HttpError(409,'Reduce the project split before ordering fewer units.');
+  }
   if (kind === 'purchases' && prior?.received_at) {
     const previous = JSON.parse(prior.data);
     if (['projectId','itemId','bomId','quantity','status'].some(key => previous[key] !== data[key])) {
@@ -355,6 +382,31 @@ export function usePrintFilament(db,id,input) {
   return { ...saved,filamentUsedGrams:grams };
 }
 
+export function splitPurchase(db,id,input) {
+  const { updatedAt,shares } = validate(purchaseSharesInput,input);
+  const purchase = rowFor(db,'purchases',id);
+  const data = JSON.parse(purchase.data);
+  const summary = rows => json(rows.map(({ bomId,quantity }) => [bomId,quantity]).sort(([a],[b]) => a < b ? -1 : 1));
+  const current = purchase.bom_id ? [{ bomId:purchase.bom_id,quantity:data.quantity }] : sharesFor(db,id);
+  if (summary(current) === summary(shares)) return projectRecord(db,'purchases',purchase);
+  if (purchase.received_at || data.status === 'Cancelled') throw new HttpError(409,'The project split is fixed once an order is received or cancelled.');
+  if (purchase.updated_at !== updatedAt) throw new HttpError(409,'This purchase changed. Reopen it before splitting.');
+  if (!data.itemId) throw new HttpError(409,'Link this purchase to a stock part before splitting it.');
+  if (shares.reduce((sum,share) => sum + share.quantity,0) > data.quantity) throw new HttpError(400,'The project shares exceed the ordered quantity.');
+  const lines = shares.map(share => rowFor(db,'bom',share.bomId));
+  if (lines.some(line => line.item_id !== data.itemId)) throw new HttpError(400,'Choose BOM lines that use the purchased part.');
+
+  // One project taking the whole order is an ordinary linked purchase.
+  const whole = lines.length === 1 && shares[0].quantity === data.quantity ? lines[0] : null;
+  db.prepare('DELETE FROM purchase_shares WHERE purchase_id=?').run(id);
+  if (!whole) for (const { bomId,quantity } of shares) db.prepare('INSERT INTO purchase_shares VALUES (?,?,?)').run(id,bomId,quantity);
+  data.projectId = whole?.project_id ?? null;
+  data.bomId = whole?.id ?? null;
+  db.prepare('UPDATE purchases SET project_id=?,bom_id=?,data=?,updated_at=? WHERE id=?')
+    .run(data.projectId,data.bomId,json(data),nextVersion(purchase.updated_at),id);
+  return recordById(db,'purchases',id);
+}
+
 export function receive(db, id) {
   const purchase = rowFor(db, 'purchases', id);
   if (purchase.received_at) return projectRecord(db, 'purchases', purchase);
@@ -374,23 +426,26 @@ export function receive(db, id) {
 function requestView(row, actor) {
   return { ...JSON.parse(row.data), id: row.id, status: row.status, quote: row.quote,
     createdAt: row.created_at, submittedAt: row.submitted_at, updatedAt: row.updated_at,
-    ...(actor.role === 'owner' ? { requester: row.username } : {}) };
+    ...(actor.role === 'owner' ? row.guest_name === null ? { requester: row.username } : { requester: row.guest_name, contact: row.guest_contact, guest: true } : {}) };
 }
 
+const requestRows = `SELECT r.*,a.username,g.name AS guest_name,g.contact AS guest_contact FROM requests r
+  JOIN accounts a ON a.id=r.account_id LEFT JOIN guest_requests g ON g.request_id=r.id `;
+
 export function visibleRequest(db, actor, id) {
-  const row = db.prepare('SELECT r.*,a.username FROM requests r JOIN accounts a ON a.id=r.account_id WHERE r.id=?').get(id);
-  if (!row || (actor.role !== 'owner' && row.account_id !== actor.id) || (actor.role === 'owner' && !row.submitted_at)) {
+  const row = db.prepare(requestRows + 'WHERE r.id=?').get(id);
+  // All guests share one account, so a guest is also limited to the request their key opened.
+  if (!row || (actor.role !== 'owner' && row.account_id !== actor.id) || (actor.requestId && actor.requestId !== row.id) || (actor.role === 'owner' && !row.submitted_at)) {
     throw new HttpError(404, 'Request not found.');
   }
   return row;
 }
 
 export function requests(db, actor) {
-  const base = 'SELECT r.*,a.username FROM requests r JOIN accounts a ON r.account_id=a.id ';
   const order = ' ORDER BY updated_at DESC,r.id';
   const rows = actor.role === 'owner'
-    ? db.prepare(base + "WHERE r.submitted_at IS NOT NULL" + order).all()
-    : db.prepare(base + 'WHERE r.account_id=?' + order).all(actor.id);
+    ? db.prepare(requestRows + "WHERE r.submitted_at IS NOT NULL" + order).all()
+    : db.prepare(requestRows + 'WHERE r.account_id=?' + order).all(actor.id);
   return rows.map(row => requestView(row, actor));
 }
 

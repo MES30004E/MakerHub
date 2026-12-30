@@ -13,6 +13,7 @@ type Quote = {
   orderedUnits:number; packs:number; packSize:number; currency:string; originalTotal:string;
   estimatedSgd:string|null; unitSgd:string|null; packPrice:string; tierAt:number|null;
 };
+type Compared = { offer:SupplierOffer; quote:Quote|null; error:string|null; lowest:boolean };
 type QuoteInput = { quantity:number; sgdRate?:string; offerVersion:string; bomId:string|null; intentId:string };
 const fields = [
   input('supplier','Supplier',{ required:true }),input('variant','Selected variant',{ required:true }),
@@ -51,7 +52,8 @@ export function SupplierOffers({ item,workspace,bom,refresh,openPurchase }: {
   const [error,setError] = useState('');
   const [refreshOffers,setRefreshOffers] = useState(0);
   const [edit,setEdit] = useState<SupplierOffer|'new'>();
-  const [active,setActive] = useState<SupplierOffer>();
+  const [active,setActive] = useState<{ offer:SupplierOffer; quantity?:number; sgdRate?:string }>();
+  const [comparing,setComparing] = useState(false);
   const demand = demandFor(workspace,item);
   const suggested = bom ? num(bom,'shortage') - num(bom,'ordered') - num(bom,'selected') : demand.shortage;
   const path = 'inventory/' + item.id + '/offers';
@@ -66,7 +68,8 @@ export function SupplierOffers({ item,workspace,bom,refresh,openPurchase }: {
 
   return <section className="panel inset supplier-offers">
     <div className="inline-actions"><h3>Supplier offers</h3>
-      <button className="button" onClick={() => { setActive(undefined);setEdit('new'); }}><Plus size={15} /> Add supplier offer</button>
+      {offers && offers.length > 1 && <button className="button" onClick={() => { setActive(undefined);setEdit(undefined);setComparing(true); }}>Compare offers</button>}
+      <button className="button" onClick={() => { setActive(undefined);setComparing(false);setEdit('new'); }}><Plus size={15} /> Add supplier offer</button>
     </div>
     <Feedback error={error} />
     {error && <button className="button" onClick={() => setRefreshOffers(value => value + 1)}>Reload supplier offers</button>}
@@ -77,8 +80,8 @@ export function SupplierOffers({ item,workspace,bom,refresh,openPurchase }: {
       <p>{offer.currency} {offer.packPrice} per pack · {offer.packSize} per pack · {offer.minimumPacks} pack minimum</p>
       {offer.tiers.length > 0 && <p>Price breaks · {offer.tiers.map(tier => tier.minimumPacks + '+ packs at ' + tier.packPrice).join(' · ')}</p>}
       <div className="inline-actions">
-        <button className="text-action" onClick={() => { setEdit(undefined);setActive(offer); }}>Calculate purchase</button>
-        <button className="text-action" onClick={() => { setActive(undefined);setEdit(offer); }}>Edit offer</button>
+        <button className="text-action" onClick={() => { setEdit(undefined);setComparing(false);setActive({ offer }); }}>Calculate purchase</button>
+        <button className="text-action" onClick={() => { setActive(undefined);setComparing(false);setEdit(offer); }}>Edit offer</button>
         {offer.url && <a href={offer.url} target="_blank" rel="noreferrer">Open listing</a>}
       </div>
     </div>)}
@@ -91,20 +94,54 @@ export function SupplierOffers({ item,workspace,bom,refresh,openPurchase }: {
         setEdit(undefined);
         setRefreshOffers(value => value + 1);
       }} />}
-    {active && <OfferCalculator key={active.id} offer={active} suggested={Math.max(1,suggested)} bomId={bom?.id ?? null}
+    {comparing && offers && <OfferComparison key={offers.map(offer => offer.id + offer.updatedAt).join()} itemId={item.id} offers={offers} suggested={Math.max(1,suggested)} bomId={bom?.id ?? null}
+      close={() => setComparing(false)} choose={choice => { setComparing(false);setActive(choice); }} />}
+    {active && <OfferCalculator key={active.offer.id} offer={active.offer} suggested={active.quantity ?? Math.max(1,suggested)} sgdRate={active.sgdRate} bomId={bom?.id ?? null}
       close={() => setActive(undefined)} saved={async row => { await refresh();openPurchase(row); }} />}
   </section>;
 }
 
-function OfferCalculator({ offer,suggested,bomId,close,saved }: {
-  offer:SupplierOffer;suggested:number;bomId:string|null;close:() => void;saved:(row:WorkRecord) => Promise<void>;
+function OfferComparison({ itemId,offers,suggested,bomId,close,choose }: {
+  itemId:string;offers:SupplierOffer[];suggested:number;bomId:string|null;close:() => void;
+  choose:(choice:{ offer:SupplierOffer; quantity:number; sgdRate?:string }) => void;
+}) {
+  const [compared,setCompared] = useState<{ quantity:number; rates:Record<string,string>; rows:Compared[] }>();
+  const currencies = [...new Set(offers.map(offer => offer.currency))].filter(currency => currency !== 'SGD').sort();
+  const compareFields = [count('quantity','Units needed',suggested,{ min:1,required:true }),
+    ...currencies.map(currency => input('rate' + currency,'SGD per ' + currency,{ help:'Leave blank to list these offers without an SGD total.' }))];
+  return <section className="context-requirement" aria-label="Offer comparison">
+    <h4>Compare offers</h4>
+    {compared ? <div className="editor">
+      <p className="muted-text">Estimated totals for {compared.quantity} units, lowest first. Shipping and other charges are not included.</p>
+      {compared.rows.map(({ offer,quote,error,lowest }) => <article className="context-requirement" key={offer.id} aria-label={offer.supplier + ' · ' + offer.variant}>
+        <h4>{offer.supplier} · {offer.variant}{lowest && ' · Lowest estimate'}</h4>
+        {quote ? <dl className="context-facts">
+          <div><dt>Estimated SGD</dt><dd>{quote.estimatedSgd ?? 'Exchange rate needed'}</dd></div>
+          <div><dt>SGD per stock unit</dt><dd>{quote.unitSgd ?? '—'}</dd></div>
+          <div><dt>Order size</dt><dd>{quote.packs} {quote.packs === 1 ? 'pack' : 'packs'} · {quote.orderedUnits} units</dd></div>
+          <div><dt>Listing subtotal</dt><dd>{quote.currency} {quote.originalTotal}</dd></div>
+        </dl> : <p>{error}</p>}
+        {quote && <div className="inline-actions"><button className="text-action" onClick={() => choose({ offer,quantity:compared.quantity,sgdRate:compared.rates[offer.currency] })}>Use this offer</button></div>}
+      </article>)}
+      <div className="inline-actions"><button className="button" onClick={() => setCompared(undefined)}>Change quantity or rates</button><button className="button" onClick={close}>Close comparison</button></div>
+    </div> : <Form fields={compareFields} close={close} submit="Compare costs" save={async values => {
+      const quantity = Number(values.quantity);
+      const rates = Object.fromEntries(currencies.filter(currency => values['rate' + currency]).map(currency => [currency,String(values['rate' + currency])]));
+      const rows = await post<Compared[]>('inventory/' + itemId + '/compare-offers',{ quantity,bomId,sgdRates:rates });
+      setCompared({ quantity,rates,rows });
+    }} />}
+  </section>;
+}
+
+function OfferCalculator({ offer,suggested,sgdRate,bomId,close,saved }: {
+  offer:SupplierOffer;suggested:number;sgdRate?:string;bomId:string|null;close:() => void;saved:(row:WorkRecord) => Promise<void>;
 }) {
   const [calculated,setCalculated] = useState<{ input:QuoteInput; quote:Quote }>();
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const path = 'supplier-offers/' + offer.id;
   const quoteFields = [count('quantity','Units needed',suggested,{ min:1,required:true }),
-    ...(offer.currency === 'SGD' ? [] : [input('sgdRate','SGD per ' + offer.currency,{ help:'Enter the rate you want to use for this estimate.' })])];
+    ...(offer.currency === 'SGD' ? [] : [input('sgdRate','SGD per ' + offer.currency,{ initial:sgdRate,help:'Enter the rate you want to use for this estimate.' })])];
 
   return <div className="context-requirement">
     <h4>Purchase estimate · {offer.variant}</h4>
