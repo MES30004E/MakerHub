@@ -431,6 +431,77 @@ test('project context keeps reusable requirements independent of BOM products wi
   assert.equal((await app.api('bom',{ cookie:owner })).value[0].itemId,item.id);
 });
 
+test('assembly planning scales nested demand and counts shared stock, reservations and issues once', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner'), friend = await app.signIn('friend');
+  const root = await app.add(owner,'projects',{ name:'Fixture enclosure' });
+  const panel = await app.add(owner,'projects',{ name:'Fixture panel',subassemblyOf:root.id,subassemblyQuantity:2 });
+  const latch = await app.add(owner,'projects',{ name:'Fixture latch',subassemblyOf:panel.id,subassemblyQuantity:3 });
+  const legacy = await app.add(owner,'projects',{ name:'Fixture legacy child',subassemblyOf:root.id });
+  app.db.prepare("UPDATE projects SET data=json_remove(data,'$.subassemblyQuantity') WHERE id=?").run(legacy.id);
+  const other = await app.add(owner,'projects',{ name:'Independent fixture' });
+  const part = await app.add(owner,'inventory',{ name:'Fixture bolt',initial:28 });
+  const line = (project,required) => app.add(owner,'bom',{ projectId:project.id,itemId:part.id,required });
+  const rootLine = await line(root,4);
+  const panelLine = await line(panel,3);
+  await line(latch,2);
+  await line(legacy,1);
+  const otherLine = await line(other,8);
+  const move = (bom,kind,quantity) => app.add(owner,'stock',{ bomId:bom.id,itemId:part.id,kind,quantity });
+  await move(rootLine,'reserve',4);
+  await move(rootLine,'consume',2);
+  await move(panelLine,'reserve',2);
+  await move(otherLine,'reserve',8);
+  const spec = await app.write(owner,'projects/'+panel.id+'/requirements',{ quantity:3,bomId:panelLine.id,specification:{ name:'Selected fastener' } });
+  assert.equal(spec.status,200);
+  const unknown = await app.write(owner,'projects/'+latch.id+'/requirements',{ quantity:2,specification:{ name:'Untyped clip' } });
+  assert.equal(unknown.status,200);
+  assert.equal((await app.write(owner,'projects/'+panel.id,{ subassemblyQuantity:0 },'PATCH')).status,400);
+
+  const route = 'projects/'+root.id+'/material-plan';
+  const result = await app.api(route,{ cookie:owner });
+  assert.equal(result.status,200);
+  assert.deepEqual(Object.fromEntries(result.value.projects.map(project => [project.id,project.copies])),{
+    [root.id]:1,[panel.id]:2,[latch.id]:6,[legacy.id]:1,
+  });
+  assert.deepEqual(result.value.parts,[{ id:part.id,name:'Fixture bolt',unit:'pcs',required:23,issued:2,reserved:4,available:14,shortage:3 }]);
+  assert.deepEqual(result.value.unselected,[{ id:unknown.value.specId,name:'Untyped clip',required:12 }]);
+  assert.equal((await app.api('inventory',{ cookie:owner })).value[0].reserved,12);
+  assert.equal((await app.api(route,{ cookie:friend })).status,403);
+  const workspace = await app.add(owner,'workspaces',{ name:'Separate assembly workshop' });
+  assert.equal((await app.api(route+'?workspace='+workspace.id,{ cookie:owner })).status,404);
+  await app.write(owner,'projects/'+panel.id,{ subassemblyQuantity:5 },'PATCH');
+  const revised = (await app.api(route,{ cookie:owner })).value;
+  assert.equal(revised.parts[0].required,50);
+  assert.equal(revised.parts[0].shortage,30);
+  assert.equal(revised.unselected[0].required,30);
+  await app.write(owner,'projects/'+panel.id,{ subassemblyQuantity:1_000_000 },'PATCH');
+  await app.write(owner,'projects/'+latch.id,{ subassemblyQuantity:1_000_000 },'PATCH');
+  await app.add(owner,'projects',{ name:'Out-of-range fixture',subassemblyOf:latch.id,subassemblyQuantity:1_000_000 });
+  assert.equal((await app.api(route,{ cookie:owner })).status,409);
+});
+
+test('project CSV preserves subassembly copies and will not undo an imported parent that is in use', async t => {
+  const app = await setup(t);
+  const owner = await app.signIn('owner');
+  const parent = await app.write(owner,'csv/import',{ kind:'projects',csv:'name\nImported parent',selected:[0] });
+  assert.equal(parent.status,201);
+  const projects = await app.api('projects',{ cookie:owner });
+  const parentId = projects.value[0].id;
+  const child = { kind:'projects',csv:'name,subassemblyOf,subassemblyQuantity\nImported child,'+parentId+',3' };
+  const preview = await app.write(owner,'csv/preview',child);
+  assert.equal(preview.value.rows[0].error,null);
+  assert.equal(preview.value.rows[0].data.subassemblyQuantity,3);
+  const imported = await app.write(owner,'csv/import',{ ...child,selected:[0] });
+  assert.equal(imported.status,201);
+  const exported = await app.api('csv/projects',{ cookie:owner });
+  const rows = Papa.parse(exported.value,{ header:true }).data;
+  assert.equal(rows.find(row => row.name === 'Imported child').subassemblyQuantity,'3');
+  assert.equal((await app.write(owner,'csv/undo',{ id:parent.value.id })).status,409);
+  assert.equal((await app.write(owner,'csv/undo',{ id:imported.value.id })).status,200);
+  assert.equal((await app.write(owner,'csv/undo',{ id:parent.value.id })).status,200);
+});
+
 test('supplier quotes keep pack prices exact, apply price breaks, and receive stock units once', async t => {
   const app = await setup(t);
   const owner = await app.signIn('owner');

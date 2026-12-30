@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
-import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction } from './workspace.mjs';
+import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
@@ -362,6 +362,9 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (kind === 'component-specs' && !action) {
       if (method === 'GET' && !key) return json(res, 200, componentLibrary(db));
       if (method === 'PATCH' && key) return json(res, 200, updateSpecification(db,referenceId(key),input));
+    }
+    if (kind === 'projects' && key && action === 'material-plan' && method === 'GET') {
+      return json(res,200,atomic(db,() => materialPlan(db,referenceId(key)),{ deferred:true }));
     }
     if (kind === 'projects' && key && action === 'requirements') {
       const project = referenceId(key);

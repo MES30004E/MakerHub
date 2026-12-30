@@ -7,6 +7,14 @@ import { Empty, Feedback, Form } from './ui';
 type ComponentSpec = WorkRecord & { name: string };
 type Requirement = Omit<ComponentSpec,'id'> & { specId: string; name: string; quantity: number; bomId: string | null };
 type Editor = { kind:'brief' | 'new' | 'reuse' } | { kind:'requirement' | 'specification' | 'unlink'; row:Requirement };
+type MaterialPlan = {
+  projects: { id:string; name:string; copies:number }[];
+  parts: { id:string; name:string; unit:string; required:number; issued:number; reserved:number; available:number; shortage:number }[];
+  unselected: { id:string; name:string; required:number }[];
+};
+const quantityFormat = new Intl.NumberFormat('en-SG');
+const assemblyQuantity = count('subassemblyQuantity','Copies per parent assembly',1,{ min:1,max:1_000_000,required:true,help:'Applies when this project is linked to a parent assembly.' });
+const balanceFields = [['Required','required'],['Issued','issued'],['Reserved here','reserved'],['Unreserved','available']] as const;
 
 const specFields = [
   input('name','Component name',{ required:true }),input('voltage','Required voltage'),
@@ -35,7 +43,7 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
   const saved = () => { setReload(value => value + 1); close(); };
   const lines = workspace.bom.filter(row => row.projectId === project.id);
   const peers = options(workspace.projects.filter(row => row.id !== project.id));
-  const projectFields = [...textFields,...urlFields,decimal('budget','Budget (SGD)'),link('relatedId','Related project',peers),link('subassemblyOf','Subassembly of',peers)];
+  const projectFields = [...textFields,...urlFields,decimal('budget','Budget (SGD)'),link('relatedId','Related project',peers),link('subassemblyOf','Subassembly of',peers),assemblyQuantity];
   const availableLibrary = snapshot?.library.filter(spec => !snapshot.requirements.some(requirement => requirement.specId === spec.id)) ?? [];
   const requirementFields: Field[] = [
     count('quantity','Required quantity',1,{ min:1,required:true }),
@@ -69,10 +77,11 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
           {refs.map(field => <div key={field.key}><dt>{field.label}</dt><dd><a href={str(project,field.key)} target="_blank" rel="noreferrer">Open reference</a></dd></div>)}
           {['relatedId','subassemblyOf'].map((key,index) => {
             const target = workspace.projects.find(row => row.id === project[key]);
-            return target ? <div key={key}><dt>{index ? 'Subassembly of' : 'Related project'}</dt><dd>{label(target)}</dd></div> : null;
+            return target ? <div key={key}><dt>{index ? 'Subassembly of' : 'Related project'}</dt><dd>{label(target)}{index ? ' · ' + quantityFormat.format(num(project,'subassemblyQuantity') || 1) + ' per assembly' : ''}</dd></div> : null;
           })}
         </dl>}
     </div>
+    {workspace.projects.some(row => row.subassemblyOf === project.id) && <AssemblyPlan projectId={project.id} workspace={workspace} />}
     <div className="panel inset">
       <div className="inline-actions"><h3>Component requirements</h3>
         <button className="button" onClick={() => setEditor({ kind:'new' })}><Plus size={15} /> New specification</button>
@@ -117,5 +126,37 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
         {() => <p>Unlink {editor.row.name} from this project? The reusable specification and any existing BOM line stay available.</p>}
       </Form>}
     </div>
+  </section>;
+}
+
+function AssemblyPlan({ projectId,workspace }: { projectId:string; workspace:Workspace }) {
+  const [attempt,setAttempt] = useState(0);
+  const [result,setResult] = useState<{ workspace:Workspace; attempt:number; plan?:MaterialPlan; error?:string }>();
+  const current = result?.workspace === workspace && result.attempt === attempt ? result : undefined;
+  const plan = current?.plan;
+  useEffect(() => {
+    const controller = new AbortController();
+    api<MaterialPlan>('projects/' + projectId + '/material-plan',{ signal:controller.signal })
+      .then(plan => { if (!controller.signal.aborted) setResult({ workspace,attempt,plan }); })
+      .catch(error => { if (!controller.signal.aborted) setResult({ workspace,attempt,error:errorText(error) }); });
+    return () => controller.abort();
+  },[projectId,workspace,attempt]);
+  return <section className="panel inset assembly-plan" aria-label="Assembly material plan">
+    <div className="inline-actions"><h3>Assembly material plan</h3><button className="button" disabled={!current} onClick={() => setAttempt(value => value + 1)}>Refresh plan</button></div>
+    {!current && <p className="muted-text" role="status">Calculating material demand…</p>}
+    <Feedback error={current?.error} />
+    {plan && <>
+      <details className="assembly-projects"><summary>Included projects ({plan.projects.length})</summary>
+        <ul>{plan.projects.map(project => <li key={project.id}>{project.name} · {quantityFormat.format(project.copies)} {project.copies === 1 ? 'copy' : 'copies'}</li>)}</ul>
+      </details>
+      {plan.parts.length === 0 && <Empty>No inventory parts are linked to this assembly.</Empty>}
+      {plan.parts.map(part => <article className="assembly-material" key={part.id} aria-label={part.name}>
+        <div className="inline-actions"><h4>{part.name}</h4><strong>{quantityFormat.format(part.shortage)} {part.unit} short</strong></div>
+        <dl className="assembly-balances">{balanceFields.map(([name,key]) => <div key={key}><dt>{name}</dt><dd>{quantityFormat.format(part[key])} {part.unit}</dd></div>)}</dl>
+      </article>)}
+      {plan.unselected.length > 0 && <div><h4>Requirements awaiting a part</h4>
+        <ul className="assembly-missing">{plan.unselected.map(spec => <li key={spec.id}>{spec.name} · {quantityFormat.format(spec.required)} required</li>)}</ul>
+      </div>}
+    </>}
   </section>;
 }

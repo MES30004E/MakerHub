@@ -12,6 +12,8 @@ Projects, inventory, purchases, BOMs and print jobs accept CSV imports and have 
 
 Each table has its own schema. For related records, use the relevant MakerHub UUIDs from exports in project, inventory, BOM, spool and reprint ID columns. Stock imports record opening quantities. Exported inventory quantity represents a point-in-time balance. Import it as opening quantity only when building a fresh workspace.
 
+For a subassembly row, map `subassemblyOf` to an existing parent project UUID in the same workspace and `subassemblyQuantity` to the number of copies per parent. A blank copy count defaults to one. Import the parent first if necessary. Undo keeps an imported parent while another project uses it as a subassembly.
+
 ## 3D print planner mapping
 
 The connected Google Sheets copy named **Morgan 3D Print Planner** was inspected read-only for its tab names and row-five headers. No data rows were copied or changed. The exact XLSX filename was absent from the approved workspace and personal Drive search.

@@ -27,6 +27,8 @@ Use the workspace selector to switch workshops or start a new one. Workspace set
 
 Project details include **Project context**, where you can record decisions and attach reusable component specifications before selecting a BOM part. Open **Suppliers** from a stock part or BOM line to compare pack prices and confirm a proposed purchase.
 
+Link a project to its parent in **Edit context** and enter how many copies the parent needs. The parent's **Assembly material plan** combines the linked BOMs, shows stock once per part and lists requirements that still need a part. Record reservations and purchases from the existing BOM workflows.
+
 ## Explore the isolated demo
 
 ```sh
@@ -92,5 +94,5 @@ The restored owner signs in again at [http://127.0.0.1:4182](http://127.0.0.1:41
 - [Feature status, roadmap and test evidence](docs/HANDOVER.md)
 - [Security and privacy](docs/SECURITY.md)
 - [Spreadsheet and Notionary data exchange](docs/DATA_EXCHANGE.md)
-- [Draft GS65 deployment and recovery](docs/DEPLOYMENT.md)
+- [Private Compose setup and GS65 deployment preparation](docs/DEPLOYMENT.md)
 - [Future public portal and synchronisation](docs/CLOUD.md)

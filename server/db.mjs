@@ -2,8 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function atomic(db, action) {
-  db.exec('BEGIN IMMEDIATE');
+export function atomic(db, action, { deferred = false } = {}) {
+  db.exec(deferred ? 'BEGIN' : 'BEGIN IMMEDIATE');
   try {
     const result = action();
     db.exec('COMMIT');

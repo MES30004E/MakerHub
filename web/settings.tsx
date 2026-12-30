@@ -8,7 +8,7 @@ import { WorkbookPicker } from './workbook-picker';
 const csvKinds: Collection[] = ['projects','inventory','purchases','bom','prints'];
 type Preview = { headers: string[]; rows: { index: number; data: Record<string,unknown>; error: string | null }[] };
 const previewFields: Record<string,string[]> = {
-  projects:['name','category','status','description','priority','startDate','targetDate','budget','referenceUrl','goals','requirements','milestones','research','testing','progress','relatedId','subassemblyOf','constraints','technicalSpecifications','designDecisions','rejectedAlternatives','questions','datasheetUrl','wiringUrl'],
+  projects:['name','category','status','description','priority','startDate','targetDate','budget','referenceUrl','goals','requirements','milestones','research','testing','progress','relatedId','subassemblyOf','subassemblyQuantity','constraints','technicalSpecifications','designDecisions','rejectedAlternatives','questions','datasheetUrl','wiringUrl'],
   inventory:['name','model','initial','minimum','unit','location','category','condition','supplier','supplierUrl','unitCost','datasheet','specifications','notes','material','colour','barcode','manufacturer','spoolNominalGrams','spoolTareGrams','spoolPurchaseSgd'],
   bom:['projectId','itemId','required','usage','alternativeId','notes'],
 };

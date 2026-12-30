@@ -231,6 +231,49 @@ test('project context captures decisions and a component specification without a
   await expect(page.getByText('No BOM part selected')).toBeVisible();
 });
 
+test('assembly material plan combines the same part across projects and respects subassembly copies', async ({ page },info) => {
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  async function create(path: string,data: Record<string,unknown>) {
+    const response = await page.request.post(origin + '/api/' + path,{ data,headers:{ Origin:origin } });
+    expect(response.ok()).toBe(true);
+    return await response.json();
+  }
+  const parent = await create('projects',{ name:'Assembly planning fixture' });
+  const child = await create('projects',{ name:'Assembly planning child' });
+  const part = await create('inventory',{ name:'Assembly fixture fastener',initial:5 });
+  const first = await create('bom',{ projectId:parent.id,itemId:part.id,required:1 });
+  await create('bom',{ projectId:child.id,itemId:part.id,required:3 });
+  await create('stock',{ bomId:first.id,itemId:part.id,kind:'reserve',quantity:1 });
+  await create('projects/'+child.id+'/requirements',{ quantity:1,specification:{ name:'Unselected clip' } });
+  await page.reload();
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:/Assembly planning child/ }).click();
+  let dialog = page.getByRole('dialog',{ name:child.name });
+  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Edit context' }).click();
+  await dialog.getByLabel('Subassembly of',{ exact:true }).selectOption(parent.id);
+  await dialog.getByRole('spinbutton',{ name:'Copies per parent assembly' }).fill('2');
+  await dialog.getByRole('button',{ name:'Save context' }).click();
+  await expect(dialog.getByText(parent.name+' · 2 per assembly')).toBeVisible();
+  await dialog.getByRole('button',{ name:'Close',exact:true }).click();
+  await page.getByRole('button',{ name:/Assembly planning fixture/ }).click();
+  dialog = page.getByRole('dialog',{ name:parent.name });
+  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  const plan = dialog.getByRole('region',{ name:'Assembly material plan' });
+  const material = plan.getByRole('article',{ name:part.name });
+  await expect(material.getByText('7 pcs',{ exact:true })).toBeVisible();
+  await expect(material.getByText('2 pcs short',{ exact:true })).toBeVisible();
+  await expect(plan.getByText('Unselected clip · 2 required')).toBeVisible();
+  await plan.getByText('Included projects (2)',{ exact:true }).click();
+  await expect(plan.getByText(child.name+' · 2 copies')).toBeVisible();
+  await plan.getByRole('button',{ name:'Refresh plan' }).click();
+  await expect(material.getByText('2 pcs short',{ exact:true })).toBeVisible();
+  expect(await plan.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await plan.screenshot({ path:info.outputPath('assembly-material-plan.png') });
+});
+
 test('a pack quote becomes a purchase only after confirmation and preserves stock-unit quantities', async ({ page },info) => {
   await signIn(page,'owner');
   await navigate(page,'Inventory');

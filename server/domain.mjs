@@ -49,7 +49,7 @@ export const schemas = {
     description: note, startDate: date, targetDate: date, goals: note, requirements: note, milestones: note,
     research: note, referenceUrl: webUrl, budget: money.default(0), testing: note, progress: note, relatedId: optionalId,
     constraints: note, technicalSpecifications: note, designDecisions: note, rejectedAlternatives: note, questions: note,
-    datasheetUrl: webUrl, wiringUrl: webUrl, subassemblyOf: optionalId,
+    datasheetUrl: webUrl, wiringUrl: webUrl, subassemblyOf: optionalId, subassemblyQuantity: count.default(1),
   }),
   tasks: z.object({
     title, projectId: uuid, status: status(['To do', 'In progress', 'Done']), priority: status(priorities),

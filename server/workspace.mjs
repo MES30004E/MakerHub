@@ -45,6 +45,7 @@ function recordedFilament(db,id) {
 
 function projectRecord(db, kind, row) {
   const record = { ...JSON.parse(row.data), id: row.id, updatedAt: row.updated_at };
+  if (kind === 'projects') return { ...record,subassemblyQuantity:record.subassemblyQuantity ?? 1 };
   if (kind === 'inventory') {
     const reserved = reservedStock(db, row.id);
     const spoolCostPerGram = record.spoolNominalGrams && typeof record.spoolPurchaseSgd === 'number' ?
@@ -90,6 +91,67 @@ export function recordById(db, kind, id) {
 export function listRecords(db, kind) {
   const rows = db.prepare('SELECT * FROM ' + writable(kind) + ' ORDER BY updated_at DESC,id').all();
   return rows.map(row => projectRecord(db, kind, row));
+}
+
+function planQuantity(value) {
+  if (!Number.isSafeInteger(value)) throw new HttpError(409,'Reduce subassembly quantities to calculate this material plan.');
+  return value;
+}
+
+export function materialPlan(db, id) {
+  const root = recordById(db,'projects',id);
+  const childrenByParent = new Map();
+  const linked = db.prepare("SELECT id,data FROM projects WHERE json_extract(data,'$.subassemblyOf') IS NOT NULL ORDER BY id").all();
+  for (const { id,data } of linked) {
+    const { name,subassemblyOf,subassemblyQuantity = 1 } = JSON.parse(data);
+    const children = childrenByParent.get(subassemblyOf) ?? [];
+    children.push({ id,name,subassemblyQuantity });
+    childrenByParent.set(subassemblyOf,children);
+  }
+  const projects = [{ id,name:root.name,copies:1 }];
+  const projectCopies = new Map([[id,1]]);
+  for (const parent of projects) {
+    for (const child of childrenByParent.get(parent.id) ?? []) {
+      if (projectCopies.has(child.id)) throw new HttpError(409,'Remove the circular subassembly link to calculate this material plan.');
+      const copies = planQuantity(parent.copies * child.subassemblyQuantity);
+      projectCopies.set(child.id,copies);
+      projects.push({ id:child.id,name:child.name,copies });
+    }
+  }
+
+  const projectIds = JSON.stringify([...projectCopies.keys()]);
+  const lines = db.prepare('SELECT id,project_id,item_id,required,reserved FROM bom WHERE project_id IN (SELECT value FROM json_each(?))').all(projectIds);
+  const parts = new Map();
+  for (const line of lines) {
+    let part = parts.get(line.item_id);
+    if (!part) {
+      const { id,name,unit,available } = recordById(db,'inventory',line.item_id);
+      part = { id,name,unit,available,required:0,issued:0,reserved:0 };
+      parts.set(id,part);
+    }
+    part.required = planQuantity(part.required + line.required * projectCopies.get(line.project_id));
+    part.issued += issuedStock(db,line.id);
+    part.reserved += line.reserved;
+  }
+
+  const unselected = new Map();
+  const requirements = db.prepare(`
+    SELECT r.project_id,r.quantity,s.id,s.name FROM project_requirements r JOIN component_specs s ON s.id=r.spec_id
+    WHERE r.bom_id IS NULL AND r.project_id IN (SELECT value FROM json_each(?))
+  `).all(projectIds);
+  for (const requirement of requirements) {
+    const { id,name } = requirement;
+    const required = planQuantity((unselected.get(id)?.required ?? 0) + requirement.quantity * projectCopies.get(requirement.project_id));
+    unselected.set(id,{ id,name,required });
+  }
+  const byName = (a,b) => a.name.localeCompare(b.name,'en-GB') || a.id.localeCompare(b.id);
+  return {
+    projects,
+    parts:[...parts.values()].sort(byName).map(part => ({
+      ...part,shortage:Math.max(0,part.required - part.issued - part.reserved - part.available),
+    })),
+    unselected:[...unselected.values()].sort(byName),
+  };
 }
 
 function checkLinks(db, kind, id, data, prior) {

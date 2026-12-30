@@ -12,7 +12,7 @@ const request = z.object({
   mapping: z.record(z.string().max(80), z.string().max(180)).default({}),
   selected: z.array(z.int().min(0)).max(500).optional(),
 });
-const numeric = new Set(['initial','quantity','required','minimum','budget','unitCost','originalCost','estimatedSgd','actualSgd','shippingSgd','copies','grams','minutes','ratePerKg','watts','electricityRate','consumables','handling','wastePercent','infill','actualCost','actualGrams','spoolNominalGrams','spoolTareGrams','spoolPurchaseSgd']);
+const numeric = new Set(['initial','quantity','required','minimum','budget','unitCost','originalCost','estimatedSgd','actualSgd','shippingSgd','copies','grams','minutes','ratePerKg','watts','electricityRate','consumables','handling','wastePercent','infill','actualCost','actualGrams','spoolNominalGrams','spoolTareGrams','spoolPurchaseSgd','subassemblyQuantity']);
 const relations = new Set(['relatedId','projectId','itemId','bomId','spoolId','reprintOf','alternativeId','subassemblyOf','modelId']);
 const keyFor = (kind, data) => {
   const keys = {
@@ -105,8 +105,8 @@ export function undoImport(db, id) {
       const files = db.prepare('SELECT 1 FROM files WHERE target=? AND target_id=?').get(entry.kind, row.id);
       const stock = entry.kind === 'inventory' && db.prepare("SELECT 1 FROM stock WHERE item_id=? AND kind <> 'opening'").get(row.id);
       const origin = entry.kind === 'inventory' ? 'itemId' : entry.kind === 'projects' ? 'projectId' : entry.kind === 'bom' ? 'bomId' : null;
-      const settings = { projects: 'relatedId', inventory: 'alternativeId', prints: 'reprintOf' };
-      if (settings[entry.kind] && db.prepare('SELECT 1 FROM ' + entry.kind + " WHERE json_extract(data,'$." + settings[entry.kind] + "')=?").get(row.id)) return true;
+      const references = { projects:['relatedId','subassemblyOf'],inventory:['alternativeId'],prints:['reprintOf'] };
+      if (references[entry.kind]?.some(field => db.prepare('SELECT 1 FROM ' + entry.kind + ' WHERE json_extract(data,?)=?').get('$.'+field,row.id))) return true;
       if (entry.kind === 'inventory' && db.prepare("SELECT 1 FROM prints WHERE json_extract(data,'$.spoolId')=?").get(row.id)) return true;
       return !saved || saved.updated_at !== row.updatedAt || files || stock ||
         (origin && db.prepare("SELECT 1 FROM purchases WHERE json_extract(data,'$." + origin + "')=?").get(row.id));

@@ -379,6 +379,14 @@ input[type=checkbox] {accent-color:var(--primary);}
 .context-requirement { border-top: 1px solid var(--line); padding-top: 12px; }
 .context-requirement p { margin: 0 0 6px; }
 .context-requirement .inline-actions { justify-content: flex-start; margin-top: 8px; }
+.assembly-plan { overflow-wrap: anywhere; }
+.assembly-plan h3, .assembly-plan h4, .assembly-plan p { margin: 0; }
+.assembly-projects summary { cursor: pointer; }
+.assembly-projects ul, .assembly-missing { margin: 6px 0 0; padding-inline-start: 20px; }
+.assembly-material { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.assembly-balances { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(104px,100%),1fr)); gap: 8px; margin: 0; }
+.assembly-balances dt { color: var(--muted); font-size: .82rem; }
+.assembly-balances dd { margin: 3px 0 0; }
 .supplier-offers h4 { margin: 0 0 6px; }
 
 .purchase-review-grid { display:grid; grid-template-columns:minmax(260px, .85fr) minmax(360px, 1.15fr); gap:16px; align-items:start; }
