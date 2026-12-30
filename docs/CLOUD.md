@@ -30,4 +30,10 @@ Use a separate local Supabase CLI project with a test database and Mailpit. In i
 
 With MakerHub running on loopback, an owner can create an invitation in Settings and open its link in a separate browser session. Select Create account and enter the sign-up code from Mailpit. Password recovery uses the same test inbox. Google is gated by `MAKERHUB_TEST_AUTH_GOOGLE=true` and Apple by `MAKERHUB_TEST_AUTH_APPLE=true`.
 
-The automated checks use a local simulated Auth server and cover request shape, membership isolation, failed codes, profile changes, password reset, outages and a one-time PKCE exchange. Qualification against an actual Supabase CLI stack and approved OAuth credentials is pending. The public portal still needs separate network, RLS and storage qualification.
+The automated regression suite uses a local simulated Auth server. It covers membership isolation, failed codes, profile changes, password reset, outages and the Google PKCE exchange.
+
+A separate qualification used Supabase CLI 3.8.0, GoTrue 2.200.0, PostgreSQL 17.12 and Mailpit 1.31.3 in an isolated Ubuntu guest. Desktop and mobile Chrome used synthetic invitations and actual confirmation and recovery codes delivered to Mailpit. The checks exercised failed verification, successful verification, requester permissions, profile editing, old-session revocation and sign-in with the new password. Google and Apple remained disabled during this email run. Stopping GoTrue made requester sign-in unavailable while local owner sign-in and inventory still worked.
+
+For CLI 3.8.0, use `auth.email.template.confirmation` and `auth.email.template.recovery` with paths such as `./supabase/templates/confirmation.html`. Each HTML template can contain only a label and `{{ .Token }}`. The Kong process must be able to read these static files. In the isolated fixture a mode of 0644 on those two HTML files resolved an upstream template fetch error. Keep configuration, status outputs and database files private. The four required local services were PostgreSQL, GoTrue, Kong and Mailpit.
+
+Approved OAuth credentials and public portal network, RLS and storage checks remain pending.

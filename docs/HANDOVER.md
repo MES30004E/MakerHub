@@ -105,3 +105,15 @@ Verification passed lint, TypeScript and the production build, 38 Node tests and
 The workbook picker reads XLSX locally in a bounded browser worker and lets owners choose a worksheet and header row. Known planner layouts suggest labels and opening grams. The selected data enters the existing editable, mapped preview. Duplicate detection, selected-row import and transactional undo follow the regular CSV path. The synthetic fixture is a small two-sheet workbook. Model metadata CSV and spool and print export fields extend the existing export surfaces.
 
 Lint, TypeScript, production build, 41 Node tests and 36 desktop/mobile Chrome checks passed. Both browser sizes opened the synthetic print worksheet, identified a duplicate, imported one row and undid it. The original private workbook was unavailable for a live migration trial. The Docker build context now includes the STL and workbook modules used by the front end. Container execution remains a separate qualification.
+
+## Phase 2 Compose and recovery checkpoint
+
+Both `96b137d` and `90ad365` built in an isolated Ubuntu 24.04 ARM64 guest. The Compose rehearsal restarted the prior image, backed up its stopped workspace, restored twice, trialled the candidate, upgraded the original named volume from SQLite schema 10 to 12, and started the prior image on the independent schema-10 restore. The accounts, workshop membership, project IDs, private file and reserved stock remained intact. Restored copies rejected the old session. The runtime checks verified health, UID 1000, loopback port, read-only root and dropped capabilities. The new workbook worker was present in the image. An initial fixture confused unreserved stock with shortage. The corrected run verified both the reservation and the zero shortage, which includes the part's available stock.
+
+See the [deployment procedure](DEPLOYMENT.md). Qualification used synthetic data and a local guest. Native GS65 qualification and real workshop data migration remain separate.
+
+## Phase 2 local Supabase Auth qualification
+
+Desktop and mobile Chrome completed invite-based requester enrolment and password recovery against Supabase CLI 3.8.0 with GoTrue 2.200.0, PostgreSQL 17.12 and Mailpit 1.31.3. Both received real local email codes. The run verified rejection of the wrong code, restricted requester screens, profile editing, session revocation, old-password rejection and new-password sign-in. The template fallback during setup came from unreadable synthetic HTML files in Kong. Making only the two static templates readable fixed delivery. Stopping GoTrue also confirmed that local owner sign-in and inventory stayed available. See the [local Auth procedure](CLOUD.md#local-supabase-test-setup).
+
+These checks used synthetic accounts. Real OAuth providers and a public requester portal remain separate. The previous 41 Node tests and 36 compiled browser checks exercised the same source before this documentation checkpoint.
