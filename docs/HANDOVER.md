@@ -8,7 +8,7 @@ Updated by Claude Code. Start here; the sections below this one are earlier chec
 
 - Version 0.2.0 is released locally as tag `v0.2.0` on `main`. Nothing is published.
 - Branch `feat/app-cleanup` holds 0.2.1 in commits `7900321` and `787c70f`. It is neither merged nor released.
-- Branch `feat/payment-handover` starts from `787c70f` and holds 0.3.0 in the commit after it, made with the owner's approval. It is neither merged nor released. `package.json` still says 0.2.0.
+- Branch `feat/payment-handover` starts from `787c70f` and holds 0.3.0 in the two commits after it, made with the owner's approval. It is neither merged nor released. `package.json` still says 0.2.0.
 - The repository has no remote, so its history exists only where this folder is stored or backed up.
 
 ### Waiting for the owner's check: payments, photos and pictures (0.3.0)
@@ -25,7 +25,19 @@ Built from [the plan](plans/0.3.0.md). The owner added pictures to this version.
 - Not tested: real phone photos, HEIC files, Safari and Firefox, and pasting from the real clipboard, which the tests imitate. A browser that cannot open a photo says so and asks for a JPEG or PNG.
 - The final review was done by the agent that wrote the code, not by a separate reviewer.
 
-Next: the owner's short check, then a decision on releasing 0.2.1 and 0.3.0 together. After that comes 0.4.0, which needs approval because it uses the GS65 and real data.
+**Changes from the owner's first look (committed after `fc690f9`)**
+
+- **Several filaments per request** (`web/request-form.tsx`, `server/domain.mjs`): `filaments` holds 1 to 16 of `{ material, colour, grams }`, with `grams` null when unknown. The first one also fills `material` and `colour`, so older code and older requests keep working. No migration. Guests and signed-in friends use the same form.
+- **Model links** (`shared/model-link.mjs`): the site and name come from the link's text. MakerWorld, Printables, Thingiverse, Cults and Thangs all answered a plain request with a bot check, so MakerHub does not open their pages.
+- **Sliced files** (`shared/sliced-file.mjs`): the browser reads filaments and weights from `Metadata/slice_info.config` in a sliced 3MF. The layout is documented by the community and has not been tried with a real file.
+- **Project pictures** (`web/drawings.ts`, `web/picture-editor.tsx`): cover photo, then the chosen `icon` (`drawing:<name>` or one emoji), then a drawing suggested by the name, then by the category, then a box.
+- **Photo search** (`server/photo-search.mjs`, `web/photo-search.tsx`): owner only, through Openverse without a key, about ten searches a day. Google's image search API is closed to new customers.
+- The request link already worked for every friend. The panel now says so.
+- A print job still uses one spool. Its notes list every filament when a request has more than one.
+- Observed: `npm run verify` passed with 112 server tests and 62 browser tests in 69 seconds. The 17 and 19 scripted steps passed at 1440 and 390 pixels, and the new screens were viewed in light and dark at both sizes. One live Openverse search worked, though 6 of its 18 pictures did not load. Pictures that fail are now left out.
+- Not tested: a real sliced Bambu Studio file. The review was done by the agent that wrote the code.
+
+Next: the owner's decision on releasing 0.2.1 and 0.3.0 together. After that comes 0.4.0, which needs approval because it uses the GS65 and real data.
 
 ### Built, not released: clean-up (0.2.1)
 

@@ -100,6 +100,9 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 8. Reserve an approved alternative when the first-choice part is short.
 9. Group compatible print requests into one batch.
 10. Show spools grouped by where they are stored, as Spoolman does.
+11. Use several spools in one print job, with stock taken from each.
+12. Register a free Openverse key for more photo searches a day. It needs an account.
+13. Make project pictures with an image generator. It needs a paid service, so the owner decides first.
 
 ## Not in a version yet
 

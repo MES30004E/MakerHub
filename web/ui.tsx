@@ -81,9 +81,9 @@ export function FieldControl({ field, values, change, disabled }: { field: Field
   </div>;
 }
 
-export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel', close, children, footer }: {
+export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel', close, before, children, footer }: {
   fields: Field[]; initial?: Values; save: (values: Values) => Promise<void>; submit?: string; cancel?: string; close?: () => void;
-  children?: (pending: boolean) => ReactNode; footer?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode;
+  before?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode; children?: (pending: boolean) => ReactNode; footer?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode;
 }) {
   const [values, setValues] = useState(() => startingValues(fields,undefined,initial));
   const [pending, setPending] = useState(false);
@@ -103,6 +103,7 @@ export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel'
   const control = (field: Field) => <FieldControl key={field.key + field.label} field={field} values={values} change={change} disabled={pending} />;
   return <form onSubmit={onSubmit} className="editor">
     <Feedback error={error} />
+    {before?.(values,change,pending)}
     <div className="form-grid">{fields.filter(field => !field.advanced && (!field.visible || field.visible(values))).map(control)}</div>
     {advanced.length > 0 && <details className="form-more"><summary>More details <ChevronDown size={15} /></summary><div className="form-grid">{advanced.map(control)}</div></details>}
     {children?.(pending)}

@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import { type Locator, type Page } from '@playwright/test';
 import { demoPassword } from '../scripts/demo-data.mjs';
 import { demoOrigin, expect, test } from './fixtures/browser';
@@ -335,6 +336,116 @@ test('the owner shares a finished print photo and takes it back',async ({ page,b
     await expect(guest.getByRole('heading',{ name })).toBeVisible();
     await expect(guest.getByRole('img',{ name:'Photo 1 of ' + name })).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test('a friend lists several filaments, helped by the link and a sliced file',async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  await page.goto('/#requests');
+  await expect(page.getByText('One link works for all your friends')).toBeVisible();
+  const create = page.getByRole('button',{ name:'Create request link' });
+  const shared = page.getByLabel('Request link');
+  await expect(create.or(shared)).toBeVisible();
+  if (await create.isVisible()) await create.click();
+  const link = await shared.inputValue();
+  const context = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await context.newPage();
+    await guest.goto(link);
+    const requestName = guest.getByLabel('Request name');
+    await guest.getByLabel('Model URL').fill('https://makerworld.com/en/models/40146-articulated-dragon');
+    await expect(requestName).toHaveValue('Articulated dragon');
+    await expect(guest.getByText('MakerWorld link')).toBeVisible();
+    const name = 'Two colour sign ' + testInfo.project.name;
+    await requestName.fill(name);
+    await guest.getByLabel('Model URL').fill('https://www.printables.com/model/3161-3d-benchy');
+    await expect(requestName).toHaveValue(name);
+    const file = zipSync({ 'Metadata/slice_info.config':strToU8('<config><plate><filament id="1" type="PLA" color="#FF6A13FF" used_g="12.34"/><filament id="2" type="PETG" color="#1C1D1FFF" used_g="3.1"/></plate></config>') });
+    await guest.getByLabel('Attach a model').setInputFiles({ name:'sign.gcode.3mf',mimeType:'model/3mf',buffer:Buffer.from(file) });
+    const first = guest.getByRole('group',{ name:'Filament 1' }),second = guest.getByRole('group',{ name:'Filament 2' });
+    await expect(first.getByLabel('Weight per copy (g)')).toHaveValue('12.34');
+    await expect(second.getByLabel('Material')).toHaveValue('PETG');
+    await expect(guest.getByText('Filled in from the sliced file')).toBeVisible();
+    await first.getByLabel('Colour').fill('Orange');
+    await guest.getByRole('button',{ name:'Add another filament' }).click();
+    const third = guest.getByRole('group',{ name:'Filament 3' });
+    await expect(third).toBeVisible();
+    await guest.getByRole('button',{ name:'Remove filament 3' }).click();
+    await expect(third).toHaveCount(0);
+    await guest.getByLabel('Your name').fill('Sam');
+    await guest.screenshot({ path:testInfo.outputPath('request-filaments.png'),fullPage:true });
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByText('Request sent.')).toBeVisible();
+    await expect(guest.getByText('PLA, Orange, 12.34 g')).toBeVisible();
+
+    await page.reload();
+    await page.getByRole('button',{ name,exact:true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('15.44 g per copy in total')).toBeVisible();
+    await dialog.getByRole('button',{ name:'Prepare quote' }).click();
+    await expect(dialog.getByLabel('Filament per copy (g)')).toHaveValue('15.44');
+    await dialog.getByLabel('Starting price').selectOption('Free');
+    await dialog.getByRole('button',{ name:'Check price' }).click();
+    await dialog.getByRole('button',{ name:'Approve for free' }).click();
+    await dialog.getByRole('button',{ name:'Add to print queue' }).click();
+    await expect(dialog.getByLabel('Job notes')).toHaveValue(/PLA, Orange, 12.34 g per copy\nPETG, #1c1d1f, 3.1 g per copy/);
+  } finally { await context.close(); }
+});
+
+test('a project gets a drawing, an emoji or a photo found online',async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  const name = 'Robot arm ' + testInfo.project.name;
+  await expect.poll(() => page.evaluate(async title => (await fetch('/api/projects',{ method:'POST',headers:{ 'Content-Type':'application/json' },body:JSON.stringify({ name:title }) })).status,name)).toBe(201);
+  const photo = (await drawnPicture(page,'#2563b8')).buffer;
+  const searches: string[] = [];
+  await page.route('**/api/photo-search**',route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/photo-search')) {
+      searches.push(url.searchParams.get('q') ?? '');
+      return route.fulfill({ json:[{ id:'4c9447af-dc33-4d64-b4ad-127c5b62597c',title:'Blue robot',creator:'someone',licence:'CC BY 2.0',page:'https://photos.example.test/1' },
+        { id:'0bd4125f-8112-4cc5-8020-d6f1c5d63794',title:'Missing robot',creator:'',licence:'CC0 1.0',page:'' }] });
+    }
+    if (url.pathname.includes('0bd4125f')) return route.fulfill({ status:502,json:{ error:'Gone.' } });
+    return route.fulfill({ body:photo,contentType:'image/jpeg' });
+  });
+  await page.goto('/#projects');
+  await page.reload();
+  const card = page.getByRole('button',{ name:new RegExp(name) }).first();
+  await expect(card.locator('[data-drawing=robot]').first()).toBeVisible();
+  await card.click();
+  const dialog = page.getByRole('dialog');
+  const editor = dialog.getByRole('region',{ name:'Picture' });
+  const cover = dialog.locator('.project-cover');
+  await dialog.getByRole('button',{ name:'Add picture' }).first().click();
+  await editor.getByRole('button',{ name:'Icons' }).click();
+  await page.screenshot({ path:testInfo.outputPath('project-icons.png') });
+  await editor.getByRole('button',{ name:'Rocket',exact:true }).click();
+  await expect(cover.locator('[data-drawing=rocket]')).toBeVisible();
+  await dialog.getByRole('button',{ name:'Change picture' }).click();
+  await editor.getByRole('button',{ name:'Icons' }).click();
+  await editor.getByLabel('Any emoji').fill('🦾');
+  await editor.getByRole('button',{ name:'Use emoji' }).click();
+  await expect(cover.getByText('🦾')).toBeVisible();
+  await dialog.getByRole('button',{ name:'Change picture' }).click();
+  await editor.getByRole('button',{ name:'Find a photo' }).click();
+  const words = editor.getByLabel('What should it show?');
+  await expect(words).toHaveValue(name);
+  expect(searches).toEqual([]);
+  await words.fill('robot');
+  await editor.getByRole('button',{ name:'Search',exact:true }).click();
+  await expect(editor.getByRole('button',{ name:/Missing robot/ })).toHaveCount(0);
+  await editor.getByRole('button',{ name:/Blue robot/ }).click();
+  await expect(editor.getByRole('img',{ name:'Preview' })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('project-photo-search.png') });
+  await editor.getByRole('button',{ name:'Save picture' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(cover.locator('img')).toBeVisible();
+  expect(searches).toEqual(['robot']);
+  await dialog.getByRole('button',{ name:'Files',exact:true }).click();
+  await expect(dialog.getByText('Blue robot by someone (CC BY 2.0).jpg')).toBeVisible();
+  await dialog.getByRole('button',{ name:'Change picture' }).click();
+  await editor.getByRole('button',{ name:'Icons' }).click();
+  await editor.getByRole('button',{ name:'Automatic' }).click();
+  await expect(cover.locator('[data-drawing=robot]')).toBeVisible();
 });
 
 test('the owner adds pictures to a project, a part and a needed part',async ({ page },testInfo) => {

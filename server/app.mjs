@@ -13,6 +13,7 @@ import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink
 import { listModels, modelById, saveModel } from './models.mjs';
 import { setSpecificationPicture, componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { compareOffers, offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
+import { photoSearch } from './photo-search.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
 import { localOcr, startPurchaseWorker } from './purchase-ocr.mjs';
@@ -93,7 +94,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig() }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), photos = photoSearch() }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -417,6 +418,16 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
         return json(res, result.status, result.value);
       }
+    }
+    if (kind === 'photo-search' && method === 'GET' && !action) {
+      if (!key) {
+        throttle('photo-search:' + account.id,20);
+        return json(res,200,await photos.find(url.searchParams.get('q') ?? ''));
+      }
+      const { bytes,type } = await photos.picture(referenceId(key));
+      res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+      res.writeHead(200,{ 'Content-Type':type,'Content-Length':bytes.length });
+      return res.end(bytes);
     }
     if (kind === 'component-specs' && key && action === 'picture' && method === 'POST') {
       return json(res, 200, atomic(db, () => setSpecificationPicture(db,referenceId(key),input)));

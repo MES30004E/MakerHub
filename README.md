@@ -35,7 +35,7 @@ Link a project to its parent in **Edit context** and enter how many copies the p
 
 ## Take print requests from guests
 
-In **Print requests**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
+In **Print requests**, use **Create request link** and share the link. One link works for all your friends. A friend can send a model link or file with their name, filaments, weights, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
 
 MakerHub listens on this computer only by default, so these links do not work from other devices until a deployment is approved.
 

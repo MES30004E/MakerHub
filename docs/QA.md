@@ -1,16 +1,8 @@
 # QA checklist: 0.3.0
 
-This version adds payment records, photos of finished prints and your own pictures. The agent walked sections 1 to 3 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records. All 17 scripted steps passed at both sizes, and so did the 19 steps from version 0.2.1. It also looked at every changed screen at both sizes, in light and dark on the phone and light on the desktop.
+This version adds payment records, photos of finished prints, your own pictures, requests with several filaments and a picture for every project. The agent walked it on 31 December 2026 in Chrome at 1440 and 390 pixels wide, with made-up records, in light and dark. The steps below and the 19 older steps from version 0.2.1 are scripted.
 
-## Your short check
-
-These are the parts only you can judge. They take a few minutes.
-
-- [ ] Add a real photo from your phone or camera to a project and to a part. Does it look right in the cards and lists?
-- [ ] Take a screenshot, open **Add picture** on something and paste it. Is it quicker than saving a file first?
-- [ ] Open **Cable clips** in **Print requests**. Is it clear at a glance what is paid and what is still owed?
-- [ ] Look at the same request as `friend`. Are you happy with everything they can see?
-- [ ] Share a photo, then stop sharing it. Was it always clear who could see it?
+The owner asked the agent to do the short check too. What it could not judge or reach is listed under **Not checked** at the end.
 
 ## Start
 
@@ -72,3 +64,22 @@ Level: Blocker, Normal or Idea
 ```
 
 The [0.2.1](ROADMAP.md) screens are part of this version. Problems found in this check are fixed before 0.3.0 is released.
+
+## Requests with several filaments
+
+1. As `owner`, open **Print requests**. The panel says one link works for all your friends. Create the link and open it in a private window.
+2. Paste `https://makerworld.com/en/models/40146-articulated-dragon` in **Model URL**. **Request name** becomes "Articulated dragon". Type your own name, then change the link. Your name stays.
+3. Press **Add another filament**, set a material, colour and weight for each, then remove one. Weight can be left blank.
+4. Attach a 3MF that has been sliced in Bambu Studio. The filaments and weights fill in. If you had already typed some, it asks before replacing them.
+5. Send it, then open it as `owner`. Every filament is listed with its weight, and the total when all weights are known. **Prepare quote** starts with that total.
+
+## A picture for every project
+
+1. Add a project called "Robot arm" with no picture. It shows a robot. A name with no match shows its category's drawing, or a box.
+2. Open it and choose **Add picture**, then **Icons**. Choose a drawing, then an emoji. **Automatic** goes back to the suggestion.
+3. Choose **Find a photo**. Nothing is sent until **Search**. Choose a result, then **Save picture**. **Files** keeps its title, creator and licence in the file name.
+
+## Not checked
+
+- A real sliced file from Bambu Studio. The tests use a small file made to the published layout.
+- Real phone photos, HEIC files, Safari, Firefox and the real clipboard.

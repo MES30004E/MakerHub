@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { File, RefreshCw } from 'lucide-react';
 import { api, errorText, label, str, type Message, type Payments, type Pricing, type WorkRecord } from './api';
-import { input, notes, requestFields } from './fields';
+import { input, notes } from './fields';
 import { modelFormats } from './files';
 import { PaymentPanel } from './payments';
 import { GuestPhotos } from './photos';
 import { BuildPicture } from './pictures';
 import { QuotePanel } from './quotes';
+import { RequestForm } from './request-form';
 import { RequestFacts, RequestMessages, RequestSteps } from './requests';
 import { CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
@@ -22,7 +23,6 @@ const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),byte 
 const guestFields = [
   input('guestName','Your name',{ required:true }),
   input('contact','Contact details',{ help:'Optional. An email address or a Telegram or WhatsApp name.' }),
-  ...requestFields,
 ];
 const nextStep: Record<string,string> = {
   Draft:'The workshop cannot see this request yet. Add a model file, then send it.',
@@ -57,7 +57,6 @@ export function GuestPage({ route,moved }: { route:Route; moved:() => void }) {
 function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:string,error?:string) => void }) {
   const [workshop,setWorkshop] = useState<string>();
   const [error,setError] = useState('');
-  const [file,setFile] = useState<File | null>(null);
   const attempt = useRef<{ payload:string; clientRequestId:string; trackingKey:string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -68,9 +67,7 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
   if (!workshop) return <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section>;
   return <section className="panel guest-form">
     <header><BuildPicture category="3D printing" done={11} total={16} /><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account, and nothing is printed until the workshop approves it.</p></header>
-    <Form fields={guestFields} submit="Send request" save={async values => {
-      if (!file && !str(values,'modelUrl')) throw new Error('Add a model URL or choose a model file.');
-      if (file && file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
+    <RequestForm people={guestFields} submit="Send request" save={async (values,file) => {
       const data = { ...values,uploadExpected:Boolean(file) };
       const payload = JSON.stringify(data);
       // Keeping the same ID and key makes a retry after a lost response return the first request.
@@ -85,12 +82,7 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
         await api('guest/submit?' + new URLSearchParams({ workspace }),{ method:'POST',data:{},guestKey:trackingKey });
         sent(trackingKey,workspace);
       } catch (failure) { sent(trackingKey,workspace,'Your request is saved but not sent. ' + errorText(failure)); }
-    }}>
-      {pending => <div className="request-attachment">
-        <FileInput label="Attach a model (optional with a URL)" onChange={setFile} accept={modelFormats} disabled={pending} />
-        <small>STL, 3MF, OBJ or STEP. Up to 20 MiB.</small>
-      </div>}
-    </Form>
+    }} />
   </section>;
 }
 

@@ -1,6 +1,13 @@
+const fileSafe = (text: string) => text.replace(/[/\\:*?"<>|\p{C}]+/gu,' ').replace(/^[\s.]+/,'');
+
 /** A file name that says what the picture shows, without characters that file names cannot hold. */
-export const pictureName = (record: string, kind: 'picture' | 'photo') =>
-  record.replace(/[/\\:*?"<>|\p{C}]+/gu,' ').replace(/^[\s.]+/,'').slice(0,100).trim() + ' ' + kind + '.jpg';
+export const pictureName = (record: string, kind: 'picture' | 'photo') => fileSafe(record).slice(0,100).trim() + ' ' + kind + '.jpg';
+
+/** Keeps a found photo's title, creator and licence with the file. The end holds the licence, so a long title is cut instead. */
+export function creditName(credit: string) {
+  const text = fileSafe(credit).trim();
+  return (text.length > 150 ? text.slice(0,70).trim() + '… ' + text.slice(-78).trim() : text) + '.jpg';
+}
 
 /** Redraws a picture upright as a JPEG of up to `longest` pixels a side. Redrawing leaves out location and camera details. */
 export async function redraw(file: File, longest: number, name: string) {

@@ -11,6 +11,7 @@ import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddReco
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
 import { FilamentStock, PrintFilament } from './filament';
+import { suggestDrawing } from './drawings';
 import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
 import { Overview, spentOn } from './overview';
@@ -400,13 +401,15 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
     <div className="detail-top">{kind === 'prints' && <PrintPicture row={row} data={data} />}{kind === 'inventory' && str(row,'material') && <span className="print-picture"><Spool {...spoolOf(row)} /></span>}{shown && <RecordPicture key={shown} id={shown} />}{str(row,'status') && <Pill status={str(row,'status')} />}
       {kind === 'inventory' && <><strong>{num(row,'available')} {str(row,'unit')} available</strong><span>{num(row,'reserved')} reserved</span></>}
       <div className="inline-actions">
-        {hasPicture && <button className="button" onClick={() => setPicturing(true)}><ImagePlus size={16} /> {picture ? 'Change picture' : 'Add picture'}</button>}
+        {hasPicture && <button className="button" onClick={() => setPicturing(true)}><ImagePlus size={16} /> {picture || str(row,'icon') ? 'Change picture' : 'Add picture'}</button>}
         {kind === 'inventory' && <button className="button" onClick={() => stock(row.id)}>Record stock movement</button>}
         {kind === 'bom' && <button className="button" onClick={() => stock(str(row,'itemId'),row.id)}>Manage reservation</button>}
         <button className="button" onClick={edit}>{row.status === 'Received' ? 'Edit payment and warranty' : 'Edit ' + singular[kind]}</button>
       </div>
     </div>
     {picturing && <PictureEditor target={kind} id={row.id} name={title} picture={picture} close={() => setPicturing(false)}
+      icons={kind === 'projects' ? { icon:str(row,'icon'),suggested:suggestDrawing(str(row,'name'),str(row,'category')),
+        choose:async icon => { await patch('projects/' + row.id,{ icon,coverFileId:null,updatedAt:row.updatedAt });await refresh(); } } : undefined}
       save={async coverFileId => { await patch(kind + '/' + row.id,{ coverFileId,updatedAt:row.updatedAt });await refresh(); }} />}
     {(files || kind === 'bom') && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Plan','Tasks','Parts','Purchases','Files'] : kind === 'inventory' ? ['Details','Suppliers','History','Files'] : kind === 'bom' ? ['Details','Suppliers'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
     {tab === 'Details' && <>

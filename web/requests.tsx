@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Inbox, Plus } from 'lucide-react';
 import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Payments, type Pricing, type WorkRecord, type Workspace } from './api';
-import { count, input, materials, notes, requestFields, select } from './fields';
-import { FileManager, modelFormats } from './files';
+import { linkDetails } from '../shared/model-link.mjs';
+import { count, input, materials, notes, select } from './fields';
+import { FileManager } from './files';
 import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quotes';
 import { RecordTable } from './collections';
 import { PaymentPanel } from './payments';
 import { PhotoPanel } from './photos';
 import { BuildPicture, PrintPicture, StageBar } from './pictures';
-import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill, Swatch } from './ui';
+import { FilamentList, filamentsOf, filamentText, RequestForm, weightPerCopy } from './request-form';
+import { CopyLink, Empty, ExternalLink, Feedback, Form, Modal, Pill } from './ui';
 
 export function RequestFacts({ record }: { record: WorkRecord }) {
   return <dl className="record-facts">
-    <div><dt>Material</dt><dd>{str(record,'material')}</dd></div><div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div>
-    <div><dt>Colour</dt><dd className="with-swatch"><Swatch colour={str(record,'colour')} />{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
+    <div className="full"><dt>Filament</dt><dd><FilamentList filaments={filamentsOf(record)} /></dd></div>
+    <div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
     <div><dt>Quote</dt><dd>{typeof record.quote === 'number' ? cash(record.quote) : 'Awaiting quote'}</dd></div>
     <div><dt>Budget</dt><dd>{typeof record.budget === 'number' ? cash(record.budget) : 'Not given'}</dd></div>
     {str(record,'contact') && <div><dt>Contact</dt><dd>{str(record,'contact')}</dd></div>}
-    {str(record,'modelUrl') && <div><dt>Model</dt><dd><ExternalLink url={str(record,'modelUrl')}>Open model URL</ExternalLink></dd></div>}
+    {str(record,'modelUrl') && <div><dt>Model</dt><dd><ExternalLink url={str(record,'modelUrl')}>{linkDetails(str(record,'modelUrl')).site ? 'Open on ' + linkDetails(str(record,'modelUrl')).site : 'Open model URL'}</ExternalLink></dd></div>}
     {['intendedUse','notes'].map((key,index) => str(record,key) && <div className="full" key={key}><dt>{index ? 'Special requirements' : 'Intended use'}</dt><dd>{str(record,key)}</dd></div>)}
   </dl>;
 }
@@ -53,7 +55,7 @@ export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkR
     {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{owner && <option>{owed}</option>}{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
     {filtered.length ? <RecordTable rows={filtered} open={open} mark={row => <PrintPicture row={row} />} columns={[
       {label:'Status',render:row => { const at = stepOf[str(row,'status')];return <span className="stage"><Pill status={str(row,'status')} />{at !== undefined && <StageBar at={Math.min(at,steps.length - 1)} of={steps.length} />}</span>; }},
-      {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : str(row,'material') || '—'},
+      {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : [...new Set(filamentsOf(row).map(({ material }) => material))].join(', ') || '—'},
       {label:'Copies',render:row => num(row,'copies')},
       {label:'Quote',render:row => typeof row.quote === 'number' ? <>{cash(row.quote)}{num(row,'due') > 0 && <small className="owed">{cash(num(row,'due'))} to pay</small>}</> : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
@@ -62,14 +64,11 @@ export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkR
 }
 
 export function NewRequest({ close, saved }: { close: () => void; saved: (row: WorkRecord) => Promise<void> }) {
-  const [file, setFile] = useState<File | null>(null);
   const draft = useRef<WorkRecord | null>(null);
   const attempt = useRef<{ id:string; payload:string } | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
   return <Modal title="New print request" onClose={close}>
-    <Form fields={draftSaved ? [] : requestFields} close={close} submit={draftSaved ? 'Resume submission' : 'Submit request'} save={async values => {
-      if (!file && !str(values,'modelUrl') && !draft.current) throw new Error('Add a model URL or choose a model file.');
-      if (file && file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
+    <RequestForm close={close} draftSaved={draftSaved} submit={draftSaved ? 'Resume submission' : 'Submit request'} save={async (values,file) => {
       const input = { ...values, uploadExpected:Boolean(file) };
       const payload = JSON.stringify(input);
       if (attempt.current?.payload !== payload && !draft.current) attempt.current = { id:crypto.randomUUID(),payload };
@@ -80,12 +79,7 @@ export function NewRequest({ close, saved }: { close: () => void; saved: (row: W
       if (file) await api(uploadPath('requests',row.id,file),{ method:'POST',file });
       const submitted = await post<WorkRecord>('requests/' + row.id + '/submit');
       await saved(submitted);
-    }}>
-      {pending => <div className="request-attachment">{draftSaved && <p>Your draft is saved. Retry the upload or choose another model file.</p>}
-        <FileInput label="Attach a model (optional with a URL)" onChange={setFile} accept={modelFormats} disabled={pending} />
-        <small>STL, 3MF, OBJ or STEP. Up to 20 MiB.</small>
-      </div>}
-    </Form>
+    }} />
   </Modal>;
 }
 
@@ -169,12 +163,13 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         select('status','New status',choices,choices[0]), notes('message','Message'),
       ]} close={() => setAction(undefined)} save={values => change('review',values)} submit="Save review" footer={values => values.status === 'Collected' && current.payments?.due
         ? <p>{cash(current.payments.due)} is still to pay. You can record it after collection.</p> : null} /></section>}
-      {action === 'quote' && <QuoteEditor path={base} pricing={pricing} settings={data?.settings} close={() => setAction(undefined)} send={terms => change('quote',terms)} />}
+      {action === 'quote' && <QuoteEditor path={base} pricing={pricing} settings={data?.settings} grams={weightPerCopy(filamentsOf(record))} close={() => setAction(undefined)} send={terms => change('quote',terms)} />}
       {action === 'accept' && pricing && <section className="panel inset"><h3>Record acceptance</h3><Form fields={acceptanceFields} close={() => setAction(undefined)}
         save={values => change('accept',{ ...values,version:pricing.version })} submit="Record acceptance" /></section>}
       {action === 'convert' && <section className="panel inset"><h3>Add a print job</h3><Form fields={[
         select('material','Print material',materials,str(record,'material')), count('copies','Copies',num(record,'copies'),{ min:1,max:1000 }),
-        input('colour','Colour',{ initial:str(record,'colour') }), input('nozzle','Nozzle (mm)'), input('layer','Layer height (mm)'), notes('notes','Job notes'),
+        input('colour','Colour',{ initial:str(record,'colour') }), input('nozzle','Nozzle (mm)'), input('layer','Layer height (mm)'),
+        { ...notes('notes','Job notes'),initial:filamentsOf(record).length > 1 ? filamentsOf(record).map(filamentText).join('\n') : '' },
       ]} close={() => setAction(undefined)} save={values => change('convert',values)} submit="Create queued job" /></section>}
       {action === 'message' && <section className="panel inset"><Form fields={[{ ...notes('message','Message'),required:true }]} close={() => setAction(undefined)} save={values => change('message',values)} submit="Send message" /></section>}
       {action === 'link' && <section className="panel inset"><h3>New tracking link</h3>{tracking

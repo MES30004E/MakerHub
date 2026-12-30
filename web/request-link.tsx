@@ -27,7 +27,7 @@ export function RequestLink({ workshopId }: { workshopId:string }) {
   return <section className={'panel inset request-link' + (link ? ' is-on' : '')} aria-labelledby="request-link-heading">
     <div className="request-link-head"><div>
       <h2 id="request-link-heading">Let friends request prints</h2>
-      <p className="muted-text">Send friends one link. They fill in their name and what they want printed. No account needed.</p></div>
+      <p className="muted-text">One link works for all your friends, as often as they like. They fill in their name and what they want printed. No account needed.</p></div>
       {link === null && <button className="button primary" disabled={busy} onClick={() => void change(true)}>Create request link</button>}
     </div>
     <Feedback error={error} />

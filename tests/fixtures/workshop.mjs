@@ -9,10 +9,10 @@ export const password = 'synthetic-test-password-2026';
 export const secret = () => randomBytes(32).toString('hex');
 export const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
 
-export async function setup(t) {
+export async function setup(t,options = {}) {
   const root = mkdtempSync(join(tmpdir(),'makerhub-guest-'));
   t.after(() => rmSync(root,{ recursive:true,force:true }));
-  let app = createApp({ root,origin:'http://127.0.0.1:0' });
+  let app = createApp({ ...options,root,origin:'http://127.0.0.1:0' });
   for (const [username,role] of [['owner','owner'],['friend','friend'],['guest','friend']]) createAccount(app.db,username,role,password);
   await app.listen(0);
   const origin = app.origin;
@@ -37,5 +37,5 @@ export async function setup(t) {
     return keyFrom(result.value.link);
   }
   return { root,api,signIn,owner,link,origin,get db() { return app.db; },
-    async restart(whileStopped) { await app.close();whileStopped?.();app = createApp({ root,origin });await app.listen(Number(new URL(origin).port)); } };
+    async restart(whileStopped) { await app.close();whileStopped?.();app = createApp({ ...options,root,origin });await app.listen(Number(new URL(origin).port)); } };
 }

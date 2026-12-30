@@ -91,9 +91,8 @@ export function fields(kind: Collection, workspace: Workspace, current?: WorkRec
 }
 
 export const requestFields = [
-  input('name','Request name',{ required:true,wide:true }), url('modelUrl','Model URL'),
-  count('copies','Copies',1,{ min:1,max:1000,required:true }), select('material','Material',materials,'PLA'),
-  input('colour','Preferred colour'), decimal('budget','Budget (SGD)',{ initial:undefined,step:'0.01' }), day('deadline','Preferred deadline'), notes('intendedUse','Intended use'), notes('notes','Special requirements'),
+  input('name','Request name',{ required:true,wide:true }),
+  count('copies','Copies',1,{ min:1,max:1000,required:true }), decimal('budget','Budget (SGD)',{ initial:undefined,step:'0.01' }), day('deadline','Preferred deadline'), notes('intendedUse','Intended use'), notes('notes','Special requirements'),
 ];
 
 export function startingValues(config: Field[], row?: WorkRecord, overrides?: Values): Values {

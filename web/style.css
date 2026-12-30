@@ -643,3 +643,32 @@ td .owed {display:block;color:var(--red-ink);}
   @keyframes lay-down {from {opacity:0;transform:translateX(-10px);}}
 }
 @media (prefers-reduced-motion:reduce) {.shelf .spool {transition:none;}}
+.request-part {display:grid;gap:10px;margin-bottom:18px;}
+.request-part h3 {font-size:15px;}
+.filament-rows {display:grid;gap:10px;justify-items:start;}
+.filament-rows fieldset {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) 34px;gap:10px;align-items:end;width:100%;margin:0;padding:0;border:0;min-width:0;}
+.filament-rows .swatch {margin:0 0 0 4px;}
+.filament-list {list-style:none;margin:0;padding:0;display:grid;gap:4px;}
+.record-facts dd small {color:var(--muted);}
+.cover-emoji {font-size:84px;line-height:1;}
+.mark-emoji {font-size:21px;line-height:1;}
+.picture-ways {margin-bottom:12px;width:fit-content;max-width:100%;}
+.record-facts .text-action {white-space:nowrap;}
+.icon-chooser {display:grid;gap:14px;}
+.icon-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px;}
+.icon-grid button {display:grid;place-items:center;height:58px;padding:0;border:2px solid transparent;border-radius:9px;}
+.icon-grid button:hover {border-color:var(--line-strong);}
+.icon-grid button[aria-pressed=true] {border-color:var(--accent);}
+.icon-grid svg {width:44px;height:34px;}
+.icon-grid .icon-automatic {grid-column:span 2;grid-template-columns:auto auto;justify-content:center;gap:4px;background:var(--surface-alt);font-weight:600;font-size:13px;}
+.icon-grid.is-emoji {grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:4px;}
+.icon-grid.is-emoji button {height:42px;font-size:22px;background:none;}
+.photo-search {display:flex;align-items:flex-end;gap:8px;}
+.photo-search .field {flex:1;min-width:0;}
+.photo-results {display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;}
+.photo-results button {padding:0;border:0;border-radius:8px;overflow:hidden;aspect-ratio:4/3;background:var(--surface-alt);}
+.photo-results img {display:block;width:100%;height:100%;object-fit:cover;}
+@media (max-width:620px) {
+  .filament-rows fieldset {grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:12px;border-bottom:1px solid var(--line);}
+  .filament-rows fieldset .icon-button {justify-self:end;}
+}

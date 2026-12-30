@@ -43,9 +43,12 @@ export const priorities = ['Normal', 'High', 'Urgent', 'Low'];
 export const materials = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'Engineering filament', 'Other'];
 export const printStates = ['Backlog', 'Queued', 'Printing', 'Completed', 'Failed', 'Cancelled'];
 export const purchaseStates = ['Wishlist', 'To order', 'Ordered', 'Shipped', 'Cancelled'];
+// A drawing's name or one emoji. A name this version does not draw falls back to the automatic drawing.
+const icon = z.string().trim().max(60).default('').refine(value => /^(?:drawing:[a-z]{1,30}|\p{RGI_Emoji})?$/v.test(value),'Choose a drawing or one emoji.');
+const filament = z.strictObject({ material: status(materials), colour: small, grams: z.number().positive('Enter a weight above zero.').max(100_000).nullable().default(null) });
 export const schemas = {
   projects: z.object({
-    name: title, category: status(categories), status: status(projectStates), priority: status(priorities), coverFileId: optionalId,
+    name: title, category: status(categories), status: status(projectStates), priority: status(priorities), coverFileId: optionalId, icon,
     description: note, startDate: date, targetDate: date, goals: note, requirements: note, milestones: note,
     research: note, referenceUrl: webUrl, budget: money.default(0), testing: note, progress: note, relatedId: optionalId,
     constraints: note, technicalSpecifications: note, designDecisions: note, rejectedAlternatives: note, questions: note,
@@ -83,7 +86,9 @@ export const schemas = {
   requests: z.object({
     name: title, modelUrl: webUrl, uploadExpected: z.boolean().default(false), copies: z.int().min(1).max(1000).default(1),
     material: status(materials), colour: small, deadline: date, intendedUse: note, notes: note, budget: money.optional(),
-  }),
+    filaments: z.array(filament).min(1,'Add a filament.').max(16,'List up to 16 filaments.').optional(),
+    // The first filament is also the request's main material and colour, which lists and print jobs use.
+  }).transform(data => data.filaments ? { ...data, material: data.filaments[0].material, colour: data.filaments[0].colour } : data),
   stock: z.object({
     itemId: uuid, bomId: optionalId, kind: z.enum(['reserve','release','consume','return','adjust']),
     quantity: z.int().min(-1_000_000).max(1_000_000), note,

@@ -58,11 +58,11 @@ const quoteFields: Field[] = [
   { ...notes('note','Note to requester'),wide:true },
 ];
 
-export function QuoteEditor({ path, pricing, settings, close, send }: {
-  path: string; pricing: Pricing | null; settings?: Settings; close: () => void; send: (terms: unknown) => Promise<void>;
+export function QuoteEditor({ path, pricing, settings, grams, close, send }: {
+  path: string; pricing: Pricing | null; settings?: Settings; grams?: number; close: () => void; send: (terms: unknown) => Promise<void>;
 }) {
   const [values,setValues] = useState<Values>(() => pricing?.terms ?? {
-    labourRate:settings?.labourRate ?? undefined,electricityRate:settings?.electricityRate ?? undefined,watts:settings?.printerWatts ?? undefined,
+    labourRate:settings?.labourRate ?? undefined,electricityRate:settings?.electricityRate ?? undefined,watts:settings?.printerWatts ?? undefined,grams,
   });
   const [preview,setPreview] = useState<{ terms: Values; quote: PricedQuote }>();
   const previousVersion = pricing?.version ?? 0;
@@ -74,6 +74,7 @@ export function QuoteEditor({ path, pricing, settings, close, send }: {
     </Form></section>;
   return <section className="panel inset"><h3>{pricing ? 'New quote' : 'Prepare a quote'}</h3>
     <p className="muted-text">Production cost needs the filament weight and price. Other blank costs count as zero.</p>
+    {!pricing && grams !== undefined && <p className="muted-text">The filament weight comes from the request. Check it in your slicer.</p>}
     <Form fields={quoteFields} initial={values} close={close} submit="Check price" save={async entered => {
       const shown = new Set(quoteFields.filter(field => !field.visible || field.visible(entered)).map(field => field.key));
       const terms = Object.fromEntries(Object.entries(entered).filter(([key,value]) => shown.has(key) && value !== undefined && value !== null));
