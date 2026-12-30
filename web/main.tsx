@@ -1,8 +1,8 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, ChevronRight, CircleHelp, ClipboardList, FolderKanban,
-  HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
+  ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
+  HardDrive, House, Inbox, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
 } from 'lucide-react';
 import { api, ApiError, cash, collections, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
@@ -13,6 +13,7 @@ import { FilamentStock, PrintFilament } from './filament';
 import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
 import { Overview } from './overview';
+import { RequestLink } from './request-link';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
@@ -25,16 +26,16 @@ import { NewWorkspace, WorkspaceAdministration, WorkspaceLinks, WorkspaceMenu } 
 import './style.css';
 
 const nav = [
-  { id:'overview', title:'Overview', icon:House, group:'Workspace' },
-  { id:'projects', title:'Projects', icon:FolderKanban, group:'Workspace' },
-  { id:'tasks', title:'Tasks', icon:ClipboardList, group:'Workspace' },
-  { id:'inventory', title:'Inventory', icon:Boxes, group:'Workshop' },
-  { id:'bom', title:'Bill of materials', icon:Layers3, group:'Workshop' },
-  { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Workshop' },
-  { id:'purchase-assistant', title:'Shopping assistant', icon:ScanText, group:'Workshop' },
-  { id:'prints', title:'Print queue', icon:Printer, group:'Workshop' },
-  { id:'models', title:'Model library', icon:Box, group:'Workshop' },
-  { id:'requests', title:'Print requests', icon:Inbox, group:'Workshop' },
+  { id:'overview', title:'Overview', icon:House, group:'Plan' },
+  { id:'projects', title:'Projects', icon:FolderKanban, group:'Plan' },
+  { id:'tasks', title:'Tasks', icon:ClipboardList, group:'Plan' },
+  { id:'requests', title:'Print requests', icon:Inbox, group:'Printing' },
+  { id:'prints', title:'Print queue', icon:Printer, group:'Printing' },
+  { id:'models', title:'Model library', icon:Box, group:'Printing' },
+  { id:'inventory', title:'Inventory', icon:Boxes, group:'Parts' },
+  { id:'bom', title:'Bill of materials', icon:Layers3, group:'Parts' },
+  { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Parts' },
+  { id:'purchase-assistant', title:'Shopping assistant', icon:ScanText, group:'Parts' },
   { id:'files', title:'Files', icon:HardDrive, group:'Manage' },
   { id:'settings', title:'Settings', icon:Settings2, group:'Manage' },
 ] as const;
@@ -79,16 +80,17 @@ function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: bool
   return <main className="login-page">
     <PublicHeader theme={theme} toggleTheme={toggleTheme} />
     <div className="login-layout">
-      <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop,<br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
+      <section className="login-feature"><div className="feature-content"><Wrench size={32} /><h1>Your workshop, <br />in order.</h1><p>Plan projects, track stock and manage print requests in one private workspace.</p></div><div className="feature-decoration" aria-hidden="true"><Layers3 size={270} strokeWidth={0.45} /></div></section>
       {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
         history.replaceState(null,'',location.pathname+location.search);
         setRequester(false);
       }} /> : <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
         <form onSubmit={signIn}><Feedback error={error} /><label className="field">Username<input required name="username" autoComplete="username" /></label>
           <label className="field">Password<input required name="password" type="password" autoComplete="current-password" /></label>
-          <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={17} /></button>
+          <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </form>
         {requesterAuth && <button className="text-action requester-switch" onClick={() => setRequester(true)}>Requester account</button>}
+        <p className="login-help">Want something printed? Open the request link the workshop sent you. You do not need an account.</p>
       </section>}
     </div>
   </main>;
@@ -263,14 +265,14 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
             settings={() => go('settings')} create={() => { setWorkspaceMenu(false);setDialog({ type:'new-workspace' }); }} />}
         </div>
         <nav aria-label="Workshop">
-          {['Workspace','Workshop','Manage'].map(group => <div className="nav-group" key={group}><p>{group}</p>
+          {['Plan','Printing','Parts','Manage'].map(group => <div className="nav-group" key={group}><p>{group}</p>
             {nav.filter(item => item.group === group).map(({id,title,icon:Icon}) => <a href={'#' + id} key={id}
               onClick={event => { event.preventDefault();go(id); }} aria-current={section === id ? 'page' : undefined} aria-label={title} title={title}>
               <Icon size={17} /><span>{title}</span>{id === 'requests' && pendingRequests > 0 && <span className="nav-count">{pendingRequests}</span>}
             </a>)}
           </div>)}
         </nav>
-        <div className="sidebar-foot"><div><i />{error ? 'Connection issue' : data ? 'Local workspace' : 'Connecting…'}</div><button
+        <div className="sidebar-foot"><div><i />{error ? 'Connection issue' : data ? 'Connected' : 'Connecting…'}</div><button
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="icon-button desktop-collapse" onClick={() => setCollapsed(value => { savePreference('makerhub-sidebar',value ? 'open' : 'closed');return !value; })}>
           {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div>
@@ -280,20 +282,20 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
       <header className="topbar">
         <div className="breadcrumb">
           {owner ? <><button className="icon-button mobile-toggle" onClick={() => setMobile(value => !value)} aria-expanded={mobile} aria-label={mobile ? 'Close navigation' : 'Open navigation'}>{mobile ? <X size={20} /> : <Menu size={21} />}</button>
-            <span className="crumb-workspace">{workshop.name}</span><ChevronRight size={14} /><strong>{nav.find(item => item.id === section)?.title}</strong></> : <><Brand />{workspaces.filter(row => !row.archivedAt).length > 1 && <details className="requester-workshops">
+            <span className="crumb-workspace">{workshop.name}</span>
+            <button className="search-trigger" aria-label="Search workspace" onClick={() => setDialog({ type:'search' })}><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></button></> : <><Brand />{workspaces.filter(row => !row.archivedAt).length > 1 && <details className="requester-workshops">
               <summary>{workshop.name}</summary><div className="workspace-menu"><WorkspaceLinks workspaces={workspaces} active={workshop.id} /></div>
             </details>}</>}
+          {demo && <span className="demo-chip" title="Made-up records. Nothing here touches your workshop."><CircleHelp size={14} /><b>Demo<span> with sample records</span></b></span>}
         </div>
         <div className="top-actions">
-          {owner && <><button className="search-trigger" aria-label="Search workspace" onClick={() => setDialog({ type:'search' })}><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></button>
-            <button className="button quick-button" aria-label="Quick add" onClick={() => setDialog({ type:'quick-add' })}><Plus size={17} /><span>Quick add</span></button></>}
+          {owner && <button className="button quick-button" aria-label="Quick add" onClick={() => setDialog({ type:'quick-add' })}><Plus size={17} /><span>Quick add</span></button>}
           <button className="icon-button theme-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} title="Change theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
           {actor.requester && <button className="button" onClick={() => setDialog({ type:'requester-profile' })}>Requester profile</button>}
           <button className="account-button" onClick={() => void signOut()} disabled={busyOut} title={'Sign out ' + actor.username} aria-label="Sign out"><span>{actor.username.slice(0,2).toUpperCase()}</span><LogOut size={15} /></button>
         </div>
       </header>
       <main id="content" className="content" ref={focusRef} tabIndex={-1}>
-        {demo && <div className="demo-banner"><CircleHelp size={16} /><span>Local demo · synthetic records</span></div>}
         <Feedback error={signoutError || error} />
         {error && <button className="button retry-load" onClick={() => void refresh()}>Reload workspace</button>}
         {!owner && friendRows && <RequestsPage actor={actor} rows={friendRows} open={openRequest} create={() => setDialog({ type:'new-request' })} />}
@@ -308,18 +310,17 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
           {section === 'models' && <ModelLibrary models={data.models} refresh={refresh} planPrint={model =>
             create('prints',{ name:model.name,modelId:model.id,modelUrl:model.sourceUrl,licence:model.licence })} />}
           {section === 'files' && <FileManager data={data} />}
-          {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} create={() => {}} />}
-          {section === 'settings' && <>
-            <SettingsPage settings={data.settings} saved={refresh} demo={demo} />
-            <WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />
-          </>}
+          {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} share={<RequestLink workshopId={workshop.id} />} />}
+          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo}
+            access={<WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />} />}
         </>}
       </main>
     </div>
 
     {dialog?.type === 'search' && data && <SearchDialog data={data} close={close} open={open} request={openRequest} />}
     {dialog?.type === 'quick-add' && data && <Modal title="Quick add" onClose={close}><div className="quick-list">
-      {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span><ArrowRight size={15} /></button>)}
+      {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span></button>)}
+      <button className="simple-row" onClick={() => { close();go('requests'); }}><Link2 size={17} /><span className="row-copy">Print request link for friends</span></button>
     </div></Modal>}
     {dialog?.type === 'requester-profile' && <RequesterProfile close={close} />}
     {dialog?.type === 'new-workspace' && <NewWorkspace close={close} />}
@@ -396,7 +397,7 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
         <button className="button" onClick={edit}>{row.status === 'Received' ? 'Edit payment and warranty' : 'Edit ' + singular[kind]}</button>
       </div>
     </div>
-    {(files || kind === 'bom') && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Project context','Tasks','BOM','Purchases','Files'] : kind === 'inventory' ? ['Details','Suppliers','History','Files'] : kind === 'bom' ? ['Details','Suppliers'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
+    {(files || kind === 'bom') && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Plan','Tasks','Parts','Purchases','Files'] : kind === 'inventory' ? ['Details','Suppliers','History','Files'] : kind === 'bom' ? ['Details','Suppliers'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
     {tab === 'Details' && <>
       {kind === 'bom' && <div className="bom-meter">{[['Owned',num(row,'owned')],['Issued to project',num(row,'issued')],['Reserved elsewhere',num(row,'elsewhere')],['This reservation',num(row,'reserved')],['Shortage',num(row,'shortage')],['For purchase',num(row,'selected')],['Ordered',num(row,'ordered')],['Received',num(row,'received')],['Estimated',cash(num(row,'estimated'))],['Actual',typeof row.actual === 'number' ? cash(row.actual) : '—']].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</div>}
       {kind === 'bom' && uncovered > 0 && <button className="button primary" onClick={() => create('purchases',{ projectId:str(row,'projectId'),itemId:str(row,'itemId'),bomId:row.id,quantity:uncovered,name:title,status:'To order' })}><ShoppingBag size={16} /> Plan shortage purchase</button>}
@@ -411,15 +412,15 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
         <ReceiveButton row={row} refresh={refresh} />
       </>}
     </>}
-    {tab === 'Project context' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('BOM')} showFiles={() => setTab('Files')} openPurchase={purchase => open('purchases',purchase)} />}
+    {tab === 'Plan' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('Parts')} showFiles={() => setTab('Files')} openPurchase={purchase => open('purchases',purchase)} />}
     {tab === 'Files' && <>
       <FileManager target={kind} id={row.id} project={kind === 'projects' ? row : undefined} refreshProject={refresh} />
       {kind === 'prints' && str(row,'requestId') && <section><h3>Source request attachments</h3><FileManager target="requests" id={str(row,'requestId')} canUpload={false} /></section>}
     </>}
     {tab === 'Suppliers' && supplierItem && <SupplierOffers item={supplierItem} workspace={data} bom={kind === 'bom' ? row : undefined} refresh={refresh} openPurchase={purchase => open('purchases',purchase)} />}
     {tab === 'History' && <StockHistory data={data} itemId={row.id} />}
-    {kind === 'projects' && ['Tasks','BOM','Purchases'].includes(tab) && (() => {
-      const linked = tab === 'Tasks' ? 'tasks' : tab === 'BOM' ? 'bom' : 'purchases';
+    {kind === 'projects' && ['Tasks','Parts','Purchases'].includes(tab) && (() => {
+      const linked = tab === 'Tasks' ? 'tasks' : tab === 'Parts' ? 'bom' : 'purchases';
       const rows = data[linked].filter(child => child.projectId === row.id || child.shares?.some(share => share.projectId === row.id));
       return <section className="panel"><div className="panel-title"><h3>{tab}</h3><button className="text-action" onClick={() => create(linked,{ projectId:row.id })}><Plus size={16} /> Add {singular[linked]}</button></div>
         {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}><span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong>{child.shares?.filter(share => share.projectId === row.id).map(share => <small key={share.bomId}>{share.quantity} of {num(child,'quantity')} for this project</small>)}</span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}

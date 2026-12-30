@@ -26,7 +26,7 @@ export function ModelLibrary({ models,refresh,planPrint }: { models:Model[]; ref
 
   return <>
     <div className="page-heading">
-      <div><h1>Model library</h1></div>
+      <div><h1>Model library</h1><p>Keep model files, sources and licences together.</p></div>
       <div className="heading-actions">
         <a className="button" href={apiUrl('csv/models')}><Download size={16} /> Export CSV</a>
         <button className="button primary" onClick={() => { setSelected(undefined);setEditing(true); }}><Plus size={17} />New model</button>
@@ -34,12 +34,12 @@ export function ModelLibrary({ models,refresh,planPrint }: { models:Model[]; ref
     </div>
     <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input aria-label="Search models" placeholder="Search models" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <select className="filter-select" aria-label="Filter by collection" value={collection} onChange={event => setCollection(event.target.value)}>
+      <label className="filter-select"><select aria-label="Filter by collection" value={collection} onChange={event => setCollection(event.target.value)}>
         <option value="">All collections</option>{names('collections').map(name => <option key={name}>{name}</option>)}
-      </select>
-      <select className="filter-select" aria-label="Filter by tag" value={tag} onChange={event => setTag(event.target.value)}>
+      </select></label>
+      <label className="filter-select"><select aria-label="Filter by tag" value={tag} onChange={event => setTag(event.target.value)}>
         <option value="">All tags</option>{names('tags').map(name => <option key={name}>{name}</option>)}
-      </select>
+      </select></label>
     </div>
     {visible.length ? <div className="cards">{visible.map(row => <button type="button" className="panel model-card" key={row.id}
       aria-label={'Open '+row.name} onClick={() => selectModel(row.id)}>

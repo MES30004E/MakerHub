@@ -160,21 +160,21 @@ export function PurchaseAssistant({ workspace, refresh, openPurchase }: {
     <Feedback error={error}>{message}</Feedback>
     {!entries && !error && <p role="status">Loading purchase reviews…</p>}
     {!entries && error && <button className="button" onClick={() => { setError('');setReload(value => value + 1); }}>Retry loading</button>}
-    {entries?.length === 0 && <Empty>Start a review to upload screenshots or enter details manually.</Empty>}
+    {entries?.length === 0 && <section className="panel"><Empty>Start a review to upload screenshots or enter details manually.</Empty></section>}
     {!!entries?.length && <div className="panel review-list">{entries.map(entry =>
       <button key={entry.id} type="button" className="button purchase-list-entry" disabled={busy} onClick={() => void run(() => selectReview(entry.id))}>
         <span>{entry.title}</span><Pill status={stages[entry.status]} />
       </button>)}</div>}
-    {options && <details className="panel inset purchase-retention"><summary>Evidence retention</summary>
+    {options && <details className="panel inset purchase-retention"><summary>How long to keep screenshots and recordings</summary>
       <form className="purchase-fields" onSubmit={event => {
         event.preventDefault();
         void run(async () => {
           await patch(prefix+'/options',{ days:Number(retention) });
-          setMessage('Evidence retention saved.');
+          setMessage('Saved how long to keep screenshots and recordings.');
         });
       }}>
-        <Field label="Retain evidence for days"><input type="number" min={0} max={3650} required value={retention} onChange={event => setRetention(event.target.value)} /></Field>
-        <button className="button" disabled={busy}>Save retention</button>
+        <Field label="Days to keep them"><input type="number" min={0} max={3650} required value={retention} onChange={event => setRetention(event.target.value)} /></Field>
+        <button className="button" disabled={busy}>Save</button>
       </form>
       <p className="muted-text">Set 0 to keep screenshots and recordings until you remove them. Saved backups follow their own retention.</p>
     </details>}

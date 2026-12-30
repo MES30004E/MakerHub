@@ -33,7 +33,7 @@ Set the environment variable on the server process. During recognition, the help
 
 Use Prepare context to collect project notes, requirements, BOM rows, stock and alternatives. The default JSON excludes raw transcripts, order references and image content. It removes common labelled contact or address lines and redacts recognised contact patterns. Review free text and manually redact any separately downloaded screenshot before sharing it. Paste the returned proposal JSON into Import analysis, preview the validated fields and inspect them before saving. An imported result never approves a purchase.
 
-Set **Evidence retention** from the review list. A zero value keeps screenshots and recordings until you remove them. Removing a review deletes its evidence references and leaves approved purchases in place. Standard workspace backups include the evidence database. Manage old backups separately.
+Open **How long to keep screenshots and recordings** below the review list. A zero value keeps screenshots and recordings until you remove them. Removing a review deletes its evidence references and leaves approved purchases in place. Standard workspace backups include the evidence database. Manage old backups separately.
 
 ## Synthetic benchmark
 

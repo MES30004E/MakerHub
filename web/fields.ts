@@ -63,7 +63,7 @@ export function fields(kind: Collection, workspace: Workspace, current?: WorkRec
   if (kind === 'purchases') return [
     name('Purchase name'), project, link('itemId','Stock part',items), count('quantity','Quantity',1,{ min: 1 }),
     select('status','Order status',['Wishlist','To order','Ordered','Shipped','Cancelled'],'Wishlist'),
-    input('supplier','Supplier'), input('variant','Variant / specification'), input('currency','Original currency',{ initial:'SGD',required:true }),
+    input('supplier','Supplier'), detail('variant','Variant / specification'), input('currency','Original currency',{ initial:'SGD',required:true }),
     decimal('originalCost','Original order total'), decimal('estimatedSgd','Estimated order total (SGD)'), decimal('shippingSgd','Shipping and charges (SGD)'),
     decimal('actualSgd','Actual total including charges (SGD)',{ initial: undefined, advanced:true }),
     link('bomId','BOM line',workspace.bom.map(row => ({
@@ -74,13 +74,13 @@ export function fields(kind: Collection, workspace: Workspace, current?: WorkRec
   return [
     name('Print job name'), project, select('status','Job status',['Backlog','Queued','Printing','Completed','Failed','Cancelled'],'Backlog'),
     select('material','Material',materials,'PLA'), input('colour','Colour'), count('copies','Copies',1,{ min: 1, max: 1000 }),
-    link('spoolId','Filament spool',spoolOptions), input('batch','Batch label'),
+    link('spoolId','Filament spool',spoolOptions), detail('batch','Batch label'),
     link('modelId','Library model',workspace.models.map(model => ({ value:model.id,label:model.name }))),
-    select('source','Measurement source',['Estimate','Slicer','Completed print'],'Estimate'),
+    select('source','Measurement source',['Estimate','Slicer','Completed print'],'Estimate',{ advanced:true }),
     decimal('grams','Filament per copy (g)'), decimal('minutes','Printing time per copy (minutes)'),
-    decimal('ratePerKg','Filament price (SGD/kg)'), decimal('watts','Average printer power (W)'),
-    decimal('electricityRate','Electricity rate (SGD/kWh)'), decimal('consumables','Consumables per job (SGD)'),
-    decimal('wastePercent','Waste allowance (%)',{ max: 500 }), decimal('handling','Handling per job (SGD)'),
+    decimal('ratePerKg','Filament price (SGD/kg)'), decimal('watts','Average printer power (W)',{ advanced:true }),
+    decimal('electricityRate','Electricity rate (SGD/kWh)',{ advanced:true }), decimal('consumables','Consumables per job (SGD)',{ advanced:true }),
+    decimal('wastePercent','Waste allowance (%)',{ max: 500, advanced:true }), decimal('handling','Handling per job (SGD)',{ advanced:true }),
     url('modelUrl','Model source URL',true), detail('licence','Model licence'), detail('nozzle','Nozzle (mm)'), detail('layer','Layer height (mm)'),
     count('infill','Infill (%)',20,{ max:100, advanced:true }), input('supports','Use supports',{ kind:'toggle',advanced:true }),
     decimal('actualGrams','Actual filament used (g)',{ initial:undefined,advanced:true }),

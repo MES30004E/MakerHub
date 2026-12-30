@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { api, cash, errorText, label, num, patch, post, str, type WorkRecord, type Workspace } from './api';
 import { count, decimal, input, link, notes, options, startingValues, type Field } from './fields';
 import { SupplierOffers } from './supplier-offers';
@@ -71,8 +71,8 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
       <div className="inline-actions"><h3>Project context</h3><button className="button" onClick={() => setEditor({ kind:'brief' })}>Edit context</button></div>
       <div className="context-links">
         <span><small>Budget</small><strong>{cash(num(project,'budget'))}</strong></span>
-        <span><small>BOM</small><button className="text-action" onClick={showBom}>{lines.length} {lines.length === 1 ? 'line' : 'lines'} · {lines.filter(row => num(row,'shortage') > 0).length} short <ArrowRight size={13} /></button></span>
-        <span><small>Design files</small><button className="text-action" onClick={showFiles}>Project files <ArrowRight size={13} /></button></span>
+        <span><small>BOM</small><button className="text-action" onClick={showBom}>{lines.length} {lines.length === 1 ? 'line' : 'lines'}, {lines.filter(row => num(row,'shortage') > 0).length} short</button></span>
+        <span><small>Design files</small><button className="text-action" onClick={showFiles}>Project files</button></span>
       </div>
       {editor?.kind === 'brief' ? <Form fields={projectFields} initial={startingValues(projectFields,project)} submit="Save context" close={close}
         save={async values => { await patch('projects/' + project.id,{ ...values,updatedAt:project.updatedAt });await refresh();close(); }} />

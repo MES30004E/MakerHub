@@ -41,9 +41,11 @@ test('a guest requests a print from a shared link and follows it without an acco
   await signIn(page,'owner');
   await navigate(page,'Settings');
   await expect(page.getByLabel('App name')).toHaveValue('MakerHub');
+  await page.getByRole('button',{ name:'Quick add' }).click();
+  await page.getByRole('button',{ name:'Print request link for friends' }).click();
   await page.getByRole('button',{ name:'Create request link' }).click();
   const link = await page.getByLabel('Request link').inputValue();
-  await expect(page.getByText('(guest)')).toHaveCount(0);
+  await expect(page.getByText('For now this link only opens on this computer.')).toBeVisible();
   await page.getByLabel('Request link').scrollIntoViewIfNeeded();
   await page.screenshot({ path:testInfo.outputPath('guest-link.png') });
   const context = await browser.newContext({ ...testInfo.project.use });
@@ -127,8 +129,9 @@ test('a guest requests a print from a shared link and follows it without an acco
     await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveCount(0);
   } finally { await context.close(); }
   await page.getByRole('button',{ name:'Close',exact:true }).click();
-  await navigate(page,'Settings');
+  await navigate(page,'Print requests');
   await page.getByRole('button',{ name:'Turn off' }).click();
+  await page.getByRole('button',{ name:'Turn off link' }).click();
   await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -140,6 +143,7 @@ test('a guest accepts a quote and the owner queues it',async ({ page,browser },t
   await page.getByLabel('Labour (SGD/hour)').fill('12.5');
   await page.getByRole('button',{ name:'Save settings' }).click();
   await expect(page.getByText('Workspace settings saved.')).toBeVisible();
+  await navigate(page,'Print requests');
   await page.getByRole('button',{ name:'Create request link' }).click();
   const link = await page.getByLabel('Request link').inputValue();
   const context = await browser.newContext({ ...testInfo.project.use });
@@ -193,8 +197,28 @@ test('a guest accepts a quote and the owner queues it',async ({ page,browser },t
   } finally { await context.close(); }
   await navigate(page,'Settings');
   await page.screenshot({ path:testInfo.outputPath('quote-settings.png'),fullPage:true });
+  await navigate(page,'Print requests');
   await page.getByRole('button',{ name:'Turn off' }).click();
+  await page.getByRole('button',{ name:'Turn off link' }).click();
   await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
+});
+
+test('the overview, stock list and request tracker show what needs doing at a glance', async ({ page }) => {
+  await signIn(page,'owner');
+  const attention = page.getByRole('region',{ name:'Needs your attention' });
+  await expect(attention.getByRole('button',{ name:/Headphone stand bracket/ })).toContainText('New request from friend');
+  await expect(attention.getByRole('button',{ name:/Measure mounting hole spacing/ })).toContainText('Overdue');
+  await expect(attention.getByRole('button',{ name:/M3 × 12 socket screw/ })).toContainText('3 pcs available, minimum 12');
+  await attention.getByRole('button',{ name:/Headphone stand bracket/ }).click();
+  const steps = page.getByRole('dialog').getByRole('list',{ name:'Request progress' });
+  await expect(steps.getByRole('listitem')).toHaveText([/Sent/,/Review/,/Approved/,/Printing/,/Ready/]);
+  await expect(steps.locator('[aria-current=step]')).toContainText('Sent');
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Inventory');
+  const spool = page.getByRole('row',{ name:/PETG · graphite/ });
+  await expect(spool.locator('.swatch')).toHaveCSS('background-color','rgb(74, 77, 80)');
+  await expect(spool.getByRole('progressbar',{ name:'Filament left' })).toHaveAttribute('value','460');
+  await expect(page.getByRole('row',{ name:/M3 × 12 socket screw/ }).locator('.swatch')).toHaveCount(0);
 });
 
 test('workshop overview, stored filters, search and both themes render without overflow', async ({ page },testInfo) => {
@@ -202,14 +226,14 @@ test('workshop overview, stored filters, search and both themes render without o
   page.on('pageerror',error => errors.push(error.message));
   await signInWithForm(page,'owner');
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
-  await expect(page.getByText('Local demo · synthetic records',{ exact:true })).toBeVisible();
+  await expect(page.getByTitle('Made-up records. Nothing here touches your workshop.')).toBeVisible();
   await expect(page.getByRole('region',{ name:'Active projects' }).getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
-  await expect(page.getByText('Manual tracking')).toBeVisible();
+  await expect(page.getByRole('button',{ name:/Open requests/ })).toContainText('1');
   await page.screenshot({ path:testInfo.outputPath('overview-light.png'),fullPage:true });
   const switchTheme = page.getByRole('button',{ name:'Switch to dark theme' });
   if (await switchTheme.isVisible()) await switchTheme.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
-  expect(await page.locator('.stat').first().evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(41, 46, 39)');
+  expect(await page.locator('.stat').first().evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(28, 32, 30)');
   await page.screenshot({ path:testInfo.outputPath('overview-dark.png'),fullPage:true });
   await navigate(page,'Projects');
   await page.getByRole('button',{ name:'List',exact:true }).click();
@@ -237,6 +261,9 @@ test('owner creates a project, opens its task tab and saves a task', async ({ pa
   await expect(page.getByRole('dialog').getByRole('heading',{ name })).toBeVisible();
   await page.getByRole('dialog').getByRole('button',{ name:'Files',exact:true }).click();
   await expect(page.getByText('No attachments yet.')).toBeVisible();
+  await expect(page.getByLabel('Search attachments')).toHaveCount(0);
+  await page.getByLabel('Choose an attachment').setInputFiles({ name:'guide.txt',mimeType:'text/plain',buffer:Buffer.from('Fence guide') });
+  await page.getByRole('button',{ name:'Upload' }).click();
   await page.getByLabel('Search attachments').fill('jig');
   await expect(page.getByText('No matching attachments.')).toBeVisible();
   await page.getByRole('dialog').getByRole('button',{ name:'Tasks',exact:true }).click();
@@ -312,6 +339,7 @@ test('validation failure keeps the form and recovers on retry', async ({ page })
 test('CSV mapping imports a selected part without importing invalid records', async ({ page },testInfo) => {
   await signIn(page,'owner');
   await navigate(page,'Inventory');
+  await page.getByText('Import or export').click();
   await page.getByRole('button',{ name:'Import CSV' }).click();
   const good = 'Test clamp ' + testInfo.project.name;
   await page.getByLabel('CSV contents').fill('Part,Opening\n' + good + ',4\nBroken row,nan\n');
@@ -342,7 +370,7 @@ test('BOM reservation and purchase receipt update the owner stock view', async (
   await page.getByRole('button',{ name:'New project' }).click();
   await page.getByLabel('Project name').fill(project);
   await page.getByRole('button',{ name:'Create project' }).click();
-  await page.getByRole('button',{ name:'BOM',exact:true }).click();
+  await page.getByRole('button',{ name:'Parts',exact:true }).click();
   await page.getByRole('button',{ name:'Add BOM line' }).click();
   await page.getByLabel('Inventory part').selectOption({ label:part });
   await page.getByLabel('Required quantity').fill('7');
@@ -362,7 +390,7 @@ test('BOM reservation and purchase receipt update the owner stock view', async (
   await navigate(page,'Inventory');
   const stock = page.getByRole('row').filter({ hasText:part });
   await expect(stock).toContainText('3 pcs');
-  await expect(stock.getByRole('cell').nth(2)).toHaveText('4');
+  await expect(stock.locator('[data-label=Reserved]')).toHaveText('4');
 });
 
 test('changing accounts in another tab removes the owner workspace from the first tab', async ({ page,context }) => {
@@ -393,6 +421,7 @@ test('owners switch, rename and archive isolated workspaces while preserving Per
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
   await expect(page.getByText('No active projects yet.')).toBeVisible();
   await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Workspace and people' }).click();
   const access = page.getByRole('region',{ name:'Workspace access' });
   await access.getByLabel('Workspace name',{ exact:true }).fill('Prototype bench');
   await access.getByRole('button',{ name:'Save workspace name' }).click();
@@ -411,6 +440,7 @@ test('owners switch, rename and archive isolated workspaces while preserving Per
   await page.getByRole('textbox',{ name:'Search projects' }).fill('Modular bench lighting');
   await expect(page.getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
   await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Workspace and people' }).click();
   await page.getByRole('button',{ name:'Restore Prototype bench',exact:true }).click();
   await expect(page.getByRole('button',{ name:'Restore Prototype bench',exact:true })).toHaveCount(0);
 });
@@ -421,7 +451,7 @@ test('project context captures decisions and a component specification without a
   await page.getByRole('button',{ name:'New project',exact:true }).click();
   await page.getByLabel('Project name').fill('Sensor rig ' + info.project.name);
   await page.getByRole('button',{ name:'Create project',exact:true }).click();
-  await page.getByRole('button',{ name:'Project context',exact:true }).click();
+  await page.getByRole('button',{ name:'Plan',exact:true }).click();
   await page.getByRole('button',{ name:'Edit context' }).click();
   await page.getByLabel('Design decisions').fill('Removable upper face');
   await page.getByRole('button',{ name:'Save context' }).click();
@@ -454,7 +484,7 @@ test('assembly material plan combines the same part across projects and respects
   await navigate(page,'Projects');
   await page.getByRole('button',{ name:/Assembly planning child/ }).click();
   let dialog = page.getByRole('dialog',{ name:child.name });
-  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   await dialog.getByRole('button',{ name:'Edit context' }).click();
   await dialog.getByLabel('Subassembly of',{ exact:true }).selectOption(parent.id);
   await dialog.getByRole('spinbutton',{ name:'Copies per parent assembly' }).fill('2');
@@ -463,7 +493,7 @@ test('assembly material plan combines the same part across projects and respects
   await dialog.getByRole('button',{ name:'Close',exact:true }).click();
   await page.getByRole('button',{ name:/Assembly planning fixture/ }).click();
   dialog = page.getByRole('dialog',{ name:parent.name });
-  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   const plan = dialog.getByRole('region',{ name:'Assembly material plan' });
   const material = plan.getByRole('article',{ name:part.name });
   await expect(material.getByText('7 pcs',{ exact:true })).toBeVisible();
@@ -496,7 +526,7 @@ test('an unfilled requirement gains a stock part, compares suppliers and plans o
   await navigate(page,'Projects');
   await page.getByRole('button',{ name:/Requirement fixture/ }).click();
   const dialog = page.getByRole('dialog',{ name:project.name });
-  await dialog.getByRole('button',{ name:'Project context',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   await dialog.getByRole('button',{ name:'Choose stock part' }).click();
   const picker = dialog.getByRole('region',{ name:'Choose stock part' });
   await picker.getByLabel('Stock part').selectOption(part.id);
@@ -800,6 +830,7 @@ test('owner shares an invitation and the verified requester manages their profil
   const password = 'synthetic requester password';
   await signIn(page,'owner');
   await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Workspace and people' }).click();
   await page.getByLabel('Invite email').fill(email);
   await page.getByRole('button',{ name:'Create invitation' }).click();
   const link = await page.getByLabel('Invitation link').inputValue();
@@ -840,6 +871,7 @@ test('owner shares an invitation and the verified requester manages their profil
 test('requester completes a simulated Google redirect with the initiating browser', async ({ page,browser },testInfo) => {
   await signIn(page,'owner');
   await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Workspace and people' }).click();
   await page.getByLabel('Invite email').fill('google-fixture@example.test');
   await page.getByRole('button',{ name:'Create invitation' }).click();
   const link = await page.getByLabel('Invitation link').inputValue();
@@ -859,6 +891,7 @@ test('requester completes a simulated Google redirect with the initiating browse
 test('owner imports a synthetic XLSX worksheet through the existing preview and undo', async ({ page },testInfo) => {
   await signIn(page,'owner');
   await navigate(page,'Print queue');
+  await page.getByText('Import or export').click();
   await page.getByRole('button',{ name:'Import CSV or Excel' }).click();
   const dialog = page.getByRole('dialog',{ name:'Import print queue' });
   await dialog.getByLabel('Choose XLSX').setInputFiles('tests/fixtures/workbooks/synthetic-print-planner.xlsx');

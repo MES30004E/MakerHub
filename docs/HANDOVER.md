@@ -1,15 +1,37 @@
 # MakerHub handover
 
-## Current state — 30 December 2026
+## Current state — 31 December 2026
 
 Updated by Claude Code. Start here; the sections below this one are earlier checkpoints. Development rules are in [AGENTS.md](../AGENTS.md) and next steps are in [the roadmap](ROADMAP.md).
 
 ### Checkout
 
 - Version 0.2.0 is released locally, with the owner's approval, as tag `v0.2.0` on `main`. Nothing is published. The agent completed [the QA checklist](QA.md) in Chrome at both sizes and fixed what it found.
-- `main` was fast-forwarded to the release, so `feat/requirement-part-suppliers` holds the same commits and is no longer needed. Start 0.3.0 on a new branch from `main`.
+- Branch `feat/app-cleanup`, from `main`, holds the 0.2.1 clean-up described below. It is committed but not merged or released. `package.json` still says 0.2.0.
+- [The 0.3.0 plan](plans/0.3.0.md) is written and waits for the owner's approval. None of it is built.
+- `feat/requirement-part-suppliers` holds the same commits as `main` and is no longer needed.
 - The repository has no remote, so its history exists only where this folder is stored or backed up.
 - `node_modules` was missing four locked packages and was restored from the lockfile. `package-lock.json` did not change.
+
+### Waiting for the owner's check: clean-up (0.2.1)
+
+The owner found the app messy and could not find guest requests. Only the interface, its tests and documents changed. The API and database are the same.
+
+- **Print requests** has the friend link at the top (`web/request-link.tsx`), with a preview, a note that it only opens on this computer, and confirmations for replacing it or turning it off. **Quick add** links to it, and the sign-in page tells friends they do not need an account.
+- The menu groups are **Plan**, **Printing**, **Parts** and **Manage**. A project's tabs **Project context** and **BOM** are now **Plan** and **Parts**. Older sections below use the earlier names.
+- Settings has three tabs: **General**, **Workspace and people**, and **Exports and backup**.
+- Dialogs keep a fixed top position. A request shows its actions first. **Prepare quote** is the main button until there is a quote.
+- Lists keep import and export in one menu, the whole row opens the record, and tasks sort by due date with finished ones last. Phone lists are shorter and hide empty values.
+- The demo notice is a small label in the top bar.
+
+The owner then asked for a cleaner look, with ideas from similar apps.
+
+- Colours in `web/style.css` each have one job: orange is the main action, green is the current place and progress, and a tinted label means a problem. The menu is light and shadows are gone. Keep to this when adding screens.
+- The overview starts with **Needs your attention**: new and approved requests, failed prints that have no reprint, overdue tasks and low stock. It follows the overview choices in Settings. Overdue tasks no longer repeat under **Upcoming tasks**.
+- `RequestSteps` (`web/requests.tsx`) shows Sent, Review, Approved, Printing and Ready to the owner, friends and guests. Drafts and stopped requests show no line.
+- `Swatch` (`web/ui.tsx`) draws a recorded colour name or hex code. It is an approximation, and a name it cannot match shows no square. A spool shows a level bar only when its new filament weight is recorded.
+- The ideas came from Linear (quieter menu and lines), Spoolman (colour squares and level bars), Shopify (what needs attention first) and order tracking pages.
+- Observed: `npm run verify` passed with 72 server tests and 48 browser tests. The walkthrough passed 19 of 19 steps at both sizes. Every page and the main dialogs were viewed at both sizes, in light and dark.
 
 ### Completed: requirement to part to supplier
 
@@ -34,7 +56,7 @@ This finishes the next step named in the assembly planning checkpoint.
 
 ### Completed: guest print requests
 
-- **Settings** has one request link per workspace. The owner can copy, replace or turn it off. Requests already sent can still be followed.
+- **Print requests** has one request link per workspace. The owner can copy, replace or turn it off. Requests already sent can still be followed.
 - The guest form takes a name, optional contact details and budget, and the existing request fields. Signed-in requesters also get the budget field.
 - After sending, the page becomes the tracking page: status, quote, messages, files and cancellation. If an upload fails, the request stays a draft the owner cannot see until a file is added and sent.
 - The owner sees the guest's name and contact details with a **Guest** label, and can issue a new tracking link. Review, approval and conversion are unchanged.
@@ -63,15 +85,15 @@ This finishes the next step named in the assembly planning checkpoint.
 
 ### Verification
 
-Run locally on the release, with synthetic data:
+Run locally on the clean-up branch, with synthetic data:
 
 | Check | Result |
 | --- | --- |
 | Lint, TypeScript and production build | Passed |
 | Node tests | 72 passed, 18 of them for quotes |
 | Desktop and mobile Chrome checks | 46 passed. The requester and guest journeys now cover quotes |
-| QA checklist walked in Chrome at 1440 and 390 pixels wide | 19 of 19 steps at each size |
-| Changed screens at both sizes | Inspected; a truncated mobile part picker was widened, and the internal guest account was removed from the member list |
+| QA steps scripted in Chrome at 1440 and 390 pixels wide | 19 of 19 at each size |
+| Every page and the main dialogs, both sizes and themes | Inspected from screenshots; no page scrolls sideways |
 
 The quote tests cover exact cents, unknown costs, hidden costs, old and repeated acceptance, free prints, retries, price locking, requester denial and existing quotes. Three earlier tests now send and accept a quote, because a review can no longer set a price.
 
@@ -93,9 +115,9 @@ The requirement tests cover simultaneous confirmation, a stale quantity, an alre
 
 ### Next
 
-1. The owner reported no results for the short check at the top of [the QA checklist](QA.md). Fix anything they find in 0.2.1 or 0.3.0, depending on its level.
+1. The owner does the short check at the top of [the QA checklist](QA.md). Fix what they find, then ask before committing and releasing 0.2.1.
 2. Before opening a real workspace with this version, back it up. The schema goes up to 15 and earlier versions cannot open it afterwards.
-3. Confirm the 0.3.0 features in [the roadmap](ROADMAP.md) with the owner before building. Payments and completion photos are proposed.
+3. Get the owner's approval of [the 0.3.0 plan](plans/0.3.0.md), then build it on a new branch.
 
 ## MakerHub 0.1.0 checkpoint
 

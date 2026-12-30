@@ -25,7 +25,7 @@ npm run admin -- account friend guest
 
 Use the workspace selector to switch workshops or start a new one. Workspace settings control the name, assigned local accounts and archive state. Existing data is in Personal workshop. Projects in one workspace can reserve the same physical part from a common balance.
 
-Project details include **Project context**, where you can record decisions and attach reusable component specifications before selecting a BOM part. For a requirement without a part, use **Choose stock part** to add one to the project BOM, then **Compare suppliers** to price its saved offers for the quantity you need.
+A project's **Plan** tab is where you record decisions and attach reusable component specifications before selecting a BOM part. For a requirement without a part, use **Choose stock part** to add one to the project BOM, then **Compare suppliers** to price its saved offers for the quantity you need.
 
 Open **Suppliers** from a stock part or BOM line to compare pack prices and confirm a proposed purchase.
 
@@ -35,7 +35,7 @@ Link a project to its parent in **Edit context** and enter how many copies the p
 
 ## Take print requests from guests
 
-In **Settings**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
+In **Print requests**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
 
 MakerHub listens on this computer only by default, so these links do not work from other devices until a deployment is approved.
 
@@ -52,7 +52,7 @@ npm run demo
 
 Open [http://127.0.0.1:4181](http://127.0.0.1:4181). The terminal prints the demo credentials. Use `owner` for the dashboard and `friend` for the request portal. The demo has its own temporary storage and removes it on an ordinary shutdown. Its records are synthetic.
 
-The optional private idea catalogue is a local CSV if delivered with your workspace. In Projects, choose **Import CSV**, open the CSV, preview the rows and confirm the selection. A fresh workspace starts empty.
+The optional private idea catalogue is a local CSV if delivered with your workspace. In Projects, open **Import or export**, choose **Import CSV or Excel**, open the CSV, preview the rows and confirm the selection. A fresh workspace starts empty.
 
 ## Develop and test
 

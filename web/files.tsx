@@ -113,10 +113,10 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
         <button className="button primary" disabled={busy || !file || (!id && !link)}><Upload size={16} />{busy ? 'Uploading…' : 'Upload'}</button>
       </div><small className="muted-text">Up to 20 MiB per file.</small>
     </form>}
-    <div className="toolbar">
+    {Boolean(files?.length) && <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} aria-label="Search attachments" placeholder="Search files" /></label>
       {owner && <button className="button" aria-pressed={showTrash} onClick={() => setShowTrash(value => !value)}><Trash2 size={15} />{showTrash ? 'Show active files' : 'Trash'}</button>}
-    </div>
+    </div>}
     <section className="panel">
       {!files && !error ? <p className="loading" role="status">Loading attachments…</p>
         : rows?.length ? <ul className="attachment-list">{rows.map(row => <li key={row.id}>

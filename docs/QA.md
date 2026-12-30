@@ -1,14 +1,17 @@
-# QA checklist: 0.2.0
+# QA checklist: 0.2.1
 
-The agent worked through every step below on 30 December 2026, in Chrome at 1440 and 390 pixels wide, using made-up records. All steps now give the expected results. What it found and fixed is listed at the end.
+This version tidies the screens and gives them a calmer look, with a few new ways to see what needs doing. The agent walked sections 1 to 4 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records, and all 19 scripted steps passed at both sizes. It also looked at every page and the main dialogs in the light and dark themes.
 
 ## Your short check
 
 These are the parts only you can judge. They take a few minutes.
 
-- [ ] Compare two supplier offers for a part (section 1). Is it clear which one to buy, and does the scroll bar stay clear of the content?
-- [ ] Prepare a quote for the headphone stand (section 2). Are these the costs you would really use?
-- [ ] Open a guest link in a phone-sized window (section 3). Would a friend understand it without help?
+- [ ] Open **Print requests** and use **Create request link**, then **See what friends see**. Is it easy to find, and would a friend understand the form?
+- [ ] Look at the **Overview**. Does **Needs your attention** list the right things first? Click one to open it.
+- [ ] Go through the menu. Is everything in the group where you would look for it?
+- [ ] Open a project and switch between its tabs, then open a request. Does anything still jump, feel crowded or look out of place?
+- [ ] Follow a request as a friend. Does the line from **Sent** to **Ready** make its progress clear?
+- [ ] In **Inventory** and **Print queue**, do the colour squares look close enough to your real filament?
 
 ## Start
 
@@ -23,9 +26,9 @@ Use a private browser window for the friend or guest, so both stay signed in. Do
 
 ## 1. Parts and purchases
 
-- [ ] In **Projects**, open **Workshop storage wall**, then **Project context**, and add a **New specification** with quantity 1. Use **Choose stock part** on it and pick **Digital temperature sensor**. The part appears on the project's BOM and stock does not change.
+- [ ] In **Projects**, open **Workshop storage wall**, then **Plan**, and add a **New specification** with quantity 1. Use **Choose stock part** on it and pick **Digital temperature sensor**. The part appears on the project's BOM and stock does not change.
 - [ ] In the supplier panel that opens, add two supplier offers with different pack sizes, then use **Compare offers**. The cheapest whole order is listed first.
-- [ ] Open **Sensor enclosure**, then **BOM**, and add **M3 × 12 socket screw** with 6 required.
+- [ ] Open **Sensor enclosure**, then **Parts**, and add **M3 × 12 socket screw** with 6 required.
 - [ ] In **Purchases**, open **M3 fastener refill** and use **Split between projects**: 14 for the storage wall and 6 for the enclosure. The editor says 13 and 6 screws are still needed and that 3 unreserved screws can cover part of that. The estimates show S$2.87 and S$1.23.
 - [ ] Use **Mark received**. **Inventory** shows 23 screws available and 5 reserved, 28 in total, and the split can no longer be edited.
 
@@ -50,7 +53,7 @@ Use a private browser window for the friend or guest, so both stay signed in. Do
 
 ## 3. A guest without an account
 
-- [ ] As `owner`, in **Settings**, use **Create request link**. Open the link in the private window.
+- [ ] As `owner`, in **Print requests**, use **Create request link**. Open the link in the private window.
 - [ ] Send a request with a name, a budget and a model link. The tracking page opens.
 - [ ] As `owner`, find the request, marked **Guest**. Send a **Fixed price** quote with some production costs filled in. The guest sees the price and none of the costs.
 - [ ] Use **Record acceptance** with a note, as if the friend agreed in a chat. The request changes to **Approved**.
@@ -60,19 +63,30 @@ Use a private browser window for the friend or guest, so both stay signed in. Do
 ## 4. Settings
 
 - [ ] Save a usual labour rate, electricity rate and printer power. They are filled in when you prepare a first quote for a request.
+- [ ] Members and invitations are under **Workspace and people**. Downloads are under **Exports and backup**.
 
 ## Found and fixed
 
 | Problem | Level |
 | --- | --- |
-| The split editor took the same spare stock off every project's need, so the needs added up to too little | Normal |
-| Supplier and purchase prices had no consistent format, such as "4" or "SGD 4" | Normal |
-| Text said "1 units" and "1 packs" | Normal |
-| Settings had two different fields called **Workspace name**. One is now **App name** | Normal |
-| A record with no files said "No matching attachments" | Normal |
-| The dialog scroll bar touched the content in the owner's screenshot. It is now narrower, which needs a look on the owner's Mac | Normal |
-| Some buttons and headings were spaced unevenly | Normal |
-| This checklist expected one stock figure of 28, but the app shows available and reserved separately | Checklist |
+| The friend request link was at the bottom of Settings, and Print requests did not mention it | Normal |
+| The menu had twelve items in groups called Workspace and Workshop | Normal |
+| Dialogs were centred, so they jumped when a tab changed their height | Normal |
+| The overview counted low stock twice and showed a printer box with no information | Normal |
+| Import and export buttons competed with the main button on every list | Normal |
+| Settings was one long page with several save buttons | Normal |
+| On a phone, the project filters shrank to one letter | Normal |
+| Much of the text was 10 to 12 pixels high | Normal |
+
+The second pass, on 31 December 2026, changed the look:
+
+| Problem | Level |
+| --- | --- |
+| The dark menu was the strongest thing on every page | Normal |
+| Orange marked links, progress and buttons, so the main action did not stand out | Normal |
+| Every status had a coloured box, so real problems did not stand out | Normal |
+| Overdue tasks, new requests and low stock were spread over three places on the overview | Normal |
+| Friends saw a status word but not how far their request had come | Normal |
 
 ## Report
 
@@ -86,4 +100,4 @@ What happened:
 Level: Blocker, Normal or Idea
 ```
 
-Version 0.2.0 was released locally on 30 December 2026. Problems found later go into the next version, or a 0.2.1 fix if they are blockers.
+Version 0.2.0 was released locally on 30 December 2026. Problems found in this check are fixed before 0.2.1 is released.

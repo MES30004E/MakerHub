@@ -12,6 +12,25 @@ export function Pill({ status }: { status: string }) {
   return <span className={'pill ' + tone}><i />{status || '—'}</span>;
 }
 
+// Finishes say nothing about the colour, so "Silk dark blue" still finds dark blue.
+const finishes = new Set(['basic','gloss','glossy','matt','matte','metallic','satin','silk']);
+const filamentColours: Record<string,string> = { orange:'#f2701d',graphite:'#4a4d50',charcoal:'#36393c',natural:'#e8e0cd',bronze:'#8c6239',copper:'#b87333' };
+const notColours = new Set(['currentcolor','inherit','initial','revert','transparent','unset']);
+
+function colourOf(name: string) {
+  const text = name.trim().toLowerCase();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(text)) return text;
+  const key = text.split(/[\s-]+/).filter(word => !finishes.has(word)).join('');
+  if (filamentColours[key]) return filamentColours[key];
+  return /^[a-z]+$/.test(key) && !notColours.has(key) && CSS.supports('color',key) ? key : undefined;
+}
+
+/** Shows a recorded colour. Names it cannot match, such as "Rainbow", get no swatch rather than a guess. */
+export function Swatch({ colour }: { colour: string }) {
+  const value = colourOf(colour);
+  return value ? <span className="swatch" style={{ backgroundColor:value }} title={colour} aria-hidden="true" /> : null;
+}
+
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <div className="empty"><Box size={21} /><p>{children}</p>{action}</div>;
 }
@@ -107,7 +126,27 @@ export function CostBreakdown({ values, measured }: { values: Values; measured?:
 }
 
 export function FileInput({ label, onChange, accept, disabled }: { label: string; onChange: (file: File | null) => void; accept?: string; disabled?: boolean }) {
-  return <label className="file-input"><FileUp size={19} /><span>{label}</span><input type="file" onChange={event => onChange(event.target.files?.[0] ?? null)} accept={accept} disabled={disabled} /></label>;
+  const [name,setName] = useState('');
+  return <label className="file-input"><FileUp size={19} /><span className="row-copy"><strong>{label}</strong><small>{name || 'No file chosen'}</small></span>
+    <input type="file" onChange={event => { const file = event.target.files?.[0] ?? null;setName(file?.name ?? '');onChange(file); }} accept={accept} disabled={disabled} /></label>;
+}
+
+/** Holds less common actions. It closes after a choice, a click elsewhere or Escape. */
+export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: Event) => {
+      const menu = ref.current;
+      if (!menu?.open) return;
+      if (event instanceof KeyboardEvent) { if (event.key === 'Escape') { menu.open = false;menu.querySelector('summary')?.focus(); } }
+      else if (!menu.contains(event.target as Node)) menu.open = false;
+    };
+    document.addEventListener('pointerdown',close);
+    document.addEventListener('keydown',close);
+    return () => { document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',close); };
+  },[]);
+  return <details className="action-menu" ref={ref}><summary className="button">{label}<ChevronDown size={15} /></summary>
+    <div className="action-list" onClick={() => { if (ref.current) ref.current.open = false; }}>{children}</div></details>;
 }
 
 export function CopyLink({ label,value }: { label:string; value:string }) {

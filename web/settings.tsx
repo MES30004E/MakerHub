@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Download, FileCheck2, FileSpreadsheet } from 'lucide-react';
 import { apiUrl, errorText, patch, post, type Collection, type Settings, type Workspace } from './api';
 import { fields, labels } from './fields';
@@ -95,40 +95,45 @@ export function CsvImport({ kind, data, close, refresh }: { kind: Collection; da
 }
 
 const options = [
-  ['projects','Active projects'],['tasks','Tasks'],['prints','Print queue'],['inventory','Inventory'],
-  ['requests','Requests'],['purchases','Purchases'],['spend','Budget and spend'],['activity','Activity'],
+  ['requests','Print requests'],['tasks','Tasks'],['prints','Print queue'],['inventory','Low stock'],
+  ['projects','Active projects'],['purchases','Purchases'],['spend','Budget and spend'],['activity','Recent activity'],
 ];
 
 const rateFields = [['labourRate','Labour (SGD/hour)',10_000,'0.01'],['electricityRate','Electricity (SGD/kWh)',100_000,'any'],['printerWatts','Printer power (W)',5000,'any']] as const;
 
-export function SettingsPage({ settings, saved, demo }: { settings: Settings; saved: () => Promise<void>; demo: boolean }) {
+const settingsTabs = ['General','Workspace and people','Exports and backup'];
+
+export function SettingsPage({ settings, saved, demo, access }: { settings: Settings; saved: () => Promise<void>; demo: boolean; access: ReactNode }) {
+  const [tab,setTab] = useState(settingsTabs[0]);
   const [brand,setBrand] = useState(settings.brand);
   const [sections,setSections] = useState(settings.dashboard);
   const [rates,setRates] = useState({ labourRate:settings.labourRate ?? null,electricityRate:settings.electricityRate ?? null,printerWatts:settings.printerWatts ?? null });
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
-  return <>
-    <div className="page-heading"><div><h1>Settings</h1><p>Configure the workspace and export your records.</p></div></div>
-    <div className="settings-grid">
-      <form className="panel inset" onSubmit={async event => {
-        event.preventDefault();setBusy(true);setError('');setNotice('');
-        try { await patch('settings',{ brand,dashboard:sections,...rates });await saved();setNotice('Workspace settings saved.'); }
-        catch (err) { setError(errorText(err)); }
-        finally { setBusy(false); }
-      }}>
-        <h2>Workspace</h2><Feedback error={error}>{notice}</Feedback>
-        <label className="field">App name<input value={brand} onChange={event => setBrand(event.target.value)} required maxLength={160} /></label>
-        <fieldset><legend>Dashboard sections</legend>{options.map(([key,name]) => <label key={key} className="check-field"><input type="checkbox" checked={sections.includes(key)} onChange={event => setSections(old => event.target.checked ? [...old,key] : old.filter(section => section !== key))} />{name}</label>)}</fieldset>
-        <fieldset className="quote-rates"><legend>Usual quote rates</legend>{rateFields.map(([key,name,max,step]) => <label key={key} className="field">{name}<input type="number" min={0} max={max} step={step} value={rates[key] ?? ''}
-          onChange={event => setRates(old => ({ ...old,[key]:event.target.value === '' ? null : event.target.valueAsNumber }))} /></label>)}</fieldset>
-        <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
-      </form>
-      <section className="panel inset"><h2>Exports and storage</h2><p>Download CSV records or export scheduled tasks for future Notionary integration.</p>
-        <div className="export-links">{csvKinds.map(kind => <a key={kind} href={apiUrl('csv/' + kind)} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href={apiUrl('csv/models')} className="text-action"><Download size={16} /> Model library CSV</a><a href={apiUrl('tasks/export')} className="text-action"><Download size={16} /> Tasks JSON</a></div>
-        <hr /><h3>Local backup</h3><p>Use the project’s backup command to copy the database and attachments together.</p><code>npm run admin -- backup ./makerhub-backup</code>
-        <p className="muted-text">{demo ? 'This isolated demo uses synthetic data.' : 'MakerHub is using its local database. Printer and server monitoring are unavailable.'}</p>
-      </section>
-    </div>
-  </>;
+  return <div className="settings-page">
+    <div className="page-heading"><h1>Settings</h1></div>
+    <div className="detail-tabs">{settingsTabs.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
+    {tab === 'General' && <form className="panel inset" onSubmit={async event => {
+      event.preventDefault();setBusy(true);setError('');setNotice('');
+      try { await patch('settings',{ brand,dashboard:sections,...rates });await saved();setNotice('Workspace settings saved.'); }
+      catch (err) { setError(errorText(err)); }
+      finally { setBusy(false); }
+    }}>
+      <Feedback error={error}>{notice}</Feedback>
+      <label className="field">App name<input value={brand} onChange={event => setBrand(event.target.value)} required maxLength={160} /></label>
+      <fieldset><legend>Usual quote rates</legend><p className="muted-text">Filled in for you when you prepare a quote.</p>
+        <div className="quote-rates">{rateFields.map(([key,name,max,step]) => <label key={key} className="field">{name}<input type="number" min={0} max={max} step={step} value={rates[key] ?? ''}
+          onChange={event => setRates(old => ({ ...old,[key]:event.target.value === '' ? null : event.target.valueAsNumber }))} /></label>)}</div></fieldset>
+      <fieldset><legend>Show on the overview</legend>
+        <div className="dashboard-options">{options.map(([key,name]) => <label key={key} className="check-field"><input type="checkbox" checked={sections.includes(key)} onChange={event => setSections(old => event.target.checked ? [...old,key] : old.filter(section => section !== key))} />{name}</label>)}</div></fieldset>
+      <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+    </form>}
+    {tab === 'Workspace and people' && access}
+    {tab === 'Exports and backup' && <section className="panel inset"><h2>Exports</h2><p className="muted-text">Download your records as CSV files, or your tasks for Notionary.</p>
+      <div className="export-links">{csvKinds.map(kind => <a key={kind} href={apiUrl('csv/' + kind)} className="text-action"><Download size={16} /> {labels[kind]} CSV</a>)}<a href={apiUrl('csv/models')} className="text-action"><Download size={16} /> Model library CSV</a><a href={apiUrl('tasks/export')} className="text-action"><Download size={16} /> Tasks JSON</a></div>
+      <hr /><h2>Backup</h2><p>Run this command in the project folder to copy the database and attachments together.</p><code>npm run admin -- backup ./makerhub-backup</code>
+      {demo && <p className="muted-text">This demo uses made-up records, so there is nothing to back up.</p>}
+    </section>}
+  </div>;
 }

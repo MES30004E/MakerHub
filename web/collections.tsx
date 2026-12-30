@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowRight, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectMark } from './overview';
-import { Empty, ExternalLink, Feedback, Pill } from './ui';
+import { ActionMenu, Empty, ExternalLink, Feedback, Pill, Swatch } from './ui';
 
 type Column = { label: string; key?: string; render: (row: WorkRecord) => ReactNode };
 export type AddRecord = (kind: Collection, defaults?: Values) => void;
@@ -17,17 +17,18 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
   const [view, setView] = useState(['Cards','Board','List'].includes(initialView) ? initialView : 'List');
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [filter, setFilter] = useState(params.get('status') ?? '');
-  const [sort, setSort] = useState(params.get('sort') ?? 'Recent');
+  const usualSort = kind === 'tasks' ? 'Due date' : 'Recent';
+  const [sort, setSort] = useState(params.get('sort') ?? usualSort);
   const [history, setHistory] = useState(false);
   useEffect(() => {
     const settings = new URLSearchParams();
     if (query) settings.set('q',query);
     if (filter) settings.set('status',filter);
-    if (sort !== 'Recent') settings.set('sort',sort);
+    if (sort !== usualSort) settings.set('sort',sort);
     if (view !== (kind === 'projects' ? 'Cards' : 'List')) settings.set('view',view);
     const hash = '#' + kind + (settings.size ? '?' + settings : '');
     if (location.hash.split('?')[0] === '#' + kind) window.history.replaceState(null,'',hash);
-  }, [kind, query, filter, sort, view]);
+  }, [kind, query, filter, sort, usualSort, view]);
 
   const columns = getColumns(kind,data);
   const rows = data[kind].filter(row => (!filter || filterValue(kind,row) === filter)
@@ -35,6 +36,7 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
   if (sort === 'Name') rows.sort((a,b) => recordName(a,kind,data).localeCompare(recordName(b,kind,data)));
   if (sort === 'Oldest') rows.sort((a,b) => str(a,'updatedAt').localeCompare(str(b,'updatedAt')));
   if (sort === 'Due date') rows.sort((a,b) => (str(a,'deadline') || str(a,'targetDate') || '9999').localeCompare(str(b,'deadline') || str(b,'targetDate') || '9999'));
+  if (kind === 'tasks' && sort === 'Due date') rows.sort((a,b) => Number(a.status === 'Done') - Number(b.status === 'Done'));
   const statuses = [...new Set(data[kind].map(row => filterValue(kind,row)).filter(Boolean))].sort();
   const subtitle: Record<Collection, string> = {
     projects:'Plan builds and follow their progress.', tasks:'Schedule the work that moves each project forward.',
@@ -46,23 +48,26 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
     <div className="page-heading">
       <div><h1>{labels[kind]}</h1><p>{subtitle[kind]}</p></div>
       <div className="heading-actions">
-        {kind === 'tasks' ? <a className="button" href={apiUrl('tasks/export')}><Download size={16} /> Task export</a> : <>
-          <button className="button" onClick={importCsv}><FileSpreadsheet size={16} /> Import CSV or Excel</button>
-          <a aria-label={'Export ' + labels[kind] + ' CSV'} title="Export CSV" className="button square" href={apiUrl('csv/' + kind)}><Download size={17} /></a>
-        </>}
+        <ActionMenu label={kind === 'tasks' ? 'Export' : 'Import or export'}>
+          {kind === 'tasks' ? <a href={apiUrl('tasks/export')}><Download size={16} /> Export tasks</a> : <>
+            <button onClick={importCsv}><FileSpreadsheet size={16} /> Import CSV or Excel</button>
+            <a href={apiUrl('csv/' + kind)}><Download size={16} /> Export {labels[kind]} CSV</a>
+          </>}
+        </ActionMenu>
         <button className="button primary" onClick={() => create(kind)}><Plus size={17} /> New {singular[kind]}</button>
       </div>
     </div>
     <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input aria-label={'Search ' + labels[kind].toLowerCase()} placeholder={'Search ' + labels[kind].toLowerCase()} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <label className="filter-select"><SlidersHorizontal size={15} /><select aria-label="Filter records" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All {kind === 'inventory' || kind === 'bom' ? 'stock' : 'statuses'}</option>{statuses.map(status => <option key={status}>{status}</option>)}</select></label>
-      <label className="filter-select"><ArrowDown size={15} /><select aria-label="Sort records" value={sort} onChange={event => setSort(event.target.value)}><option>Recent</option><option>Oldest</option><option>Name</option>{['tasks','projects'].includes(kind) && <option>Due date</option>}</select></label>
+      <label className="filter-select"><ArrowDown size={15} /><select aria-label="Sort records" value={sort} onChange={event => setSort(event.target.value)}><option value="Recent">Newest first</option><option value="Oldest">Oldest first</option><option>Name</option>{['tasks','projects'].includes(kind) && <option>Due date</option>}</select></label>
       {kind === 'projects' && <div className="segmented" aria-label="Project view">{[{name:'Cards',icon:LayoutGrid},{name:'List',icon:List},{name:'Board',icon:Columns3}].map(({name,icon:Icon}) =>
         <button type="button" key={name} aria-pressed={name === view} onClick={() => setView(name)}><Icon size={15} />{name}</button>)}</div>}
       {kind === 'inventory' && <button className="button" aria-pressed={history} onClick={() => setHistory(value => !value)}>Stock history</button>}
     </div>
     {history && kind === 'inventory' && <StockHistory data={data} />}
-    {!rows.length ? <section className="panel"><Empty action={!query && !filter && <button className="text-action" onClick={() => create(kind)}>Add {singular[kind]} <ArrowRight size={15} /></button>}>{query || filter ? 'No records match your filters.' : 'No records here yet.'}</Empty></section>
+    {!rows.length ? <section className="panel"><Empty action={query || filter ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
+      : <button className="button" onClick={() => create(kind)}>Add {singular[kind]}</button>}>{query || filter ? 'Nothing matches these filters.' : 'No ' + labels[kind].toLowerCase() + ' yet.'}</Empty></section>
       : kind === 'projects' && view === 'Cards' ? <div className="cards">{rows.map(row => <ProjectCard key={row.id} row={row} data={data} onClick={() => open(kind,row)} />)}</div>
         : kind === 'projects' && view === 'Board' ? <div className="board">
           {projectStates.filter(status => !filter || status === filter).map(status => <section key={status} className="board-column"><h2>{status}<span>{rows.filter(row => row.status === status).length}</span></h2>
@@ -70,7 +75,7 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
             <button className="text-action" onClick={() => create(kind,{ status })}><Plus size={14} /> Add project</button>
           </section>)}
         </div>
-          : <RecordTable rows={rows} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} />}
+          : <RecordTable rows={rows} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} mark={kind === 'inventory' ? row => str(row,'material') && <Swatch colour={str(row,'colour')} /> : undefined} />}
   </>;
 }
 
@@ -91,18 +96,26 @@ function getColumns(kind: Collection, data: Workspace): Column[] {
   const project: Column = { label:'Project',render:row => label(data.projects.find(item => item.id === row.projectId) ?? {}) || '—' };
   if (kind === 'projects') return [text('Category','category'),status,text('Priority','priority'),{label:'Target',render:row => dateLabel(str(row,'targetDate'))}];
   if (kind === 'tasks') return [project,status,text('Priority','priority'),{ label:'Deadline',render:row => dateLabel(str(row,'deadline')) }];
-  if (kind === 'inventory') return [text('Location','location'),{label:'Available',render:row => num(row,'available') + ' ' + str(row,'unit')},quantity('Reserved','reserved'),status];
+  if (kind === 'inventory') return [text('Location','location'),{label:'Available',render:row => <StockLevel row={row} />},quantity('Reserved','reserved'),status];
   if (kind === 'bom') return [project,quantity('Required','required'),quantity('Reserved','reserved'),quantity('Shortage','shortage')];
   if (kind === 'purchases') return [text('Supplier','supplier'),status,{ ...project,render:row => row.shares?.length ? row.shares.map(share => label(data.projects.find(item => item.id === share.projectId) ?? {})).join(', ') : project.render(row) },{label:'Order value',render:row => cash(num(row,'originalCost'),str(row,'currency') || 'SGD')}];
-  return [text('Material','material'),quantity('Copies','copies'),status,{label:'Cost (SGD)',render:row => cash(typeof row.costs === 'object' && row.costs ? row.costs.total : 0)}];
+  return [{ label:'Material',render:row => <span className="with-swatch"><Swatch colour={str(row,'colour')} />{[str(row,'material'),str(row,'colour')].filter(Boolean).join(', ') || '—'}</span> },quantity('Copies','copies'),status,{label:'Cost (SGD)',render:row => cash(typeof row.costs === 'object' && row.costs ? row.costs.total : 0)}];
 }
 
-export function RecordTable({ rows, columns, open, name = label }: {
-  rows: WorkRecord[]; columns: Column[]; open: (row: WorkRecord) => void; name?: (row: WorkRecord) => string;
+// Only a spool with its new weight recorded has a known full amount to draw a bar against.
+function StockLevel({ row }: { row: WorkRecord }) {
+  const full = num(row,'spoolNominalGrams');
+  const amount = num(row,'available').toLocaleString('en-GB') + ' ' + str(row,'unit');
+  if (full) return <span className="stock-level"><span>{amount} <small>of {full.toLocaleString('en-GB')} g</small></span><progress value={num(row,'available')} max={full} aria-label="Filament left" /></span>;
+  return <>{amount}{num(row,'available') < num(row,'minimum') && <small className="muted-text"> minimum {num(row,'minimum').toLocaleString('en-GB')}</small>}</>;
+}
+
+export function RecordTable({ rows, columns, open, name = label, mark }: {
+  rows: WorkRecord[]; columns: Column[]; open: (row: WorkRecord) => void; name?: (row: WorkRecord) => string; mark?: (row: WorkRecord) => ReactNode;
 }) {
   return <div className="table-wrap panel"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Name</th>{columns.map(column => <th key={column.label} role="columnheader" scope="col">{column.label}</th>)}</tr></thead>
-    <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row"><th role="rowheader" scope="row"><button className="record-link" onClick={() => open(row)}>{name(row)} <ArrowRight size={14} /></button></th>
-      {columns.map(column => <td key={column.label} role="cell" data-label={column.label}>{column.render(row)}</td>)}</tr>)}</tbody></table></div>;
+    <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row"><th role="rowheader" scope="row">{mark?.(row)}<button className="record-link" onClick={() => open(row)}>{name(row)}</button></th>
+      {columns.map(column => { const value = column.render(row);return <td key={column.label} role="cell" data-label={column.label} className={value === '—' ? 'blank' : undefined}>{value}</td>; })}</tr>)}</tbody></table></div>;
 }
 
 function ProjectCard({ row,data,onClick }: { row: WorkRecord; data: Workspace; onClick: () => void }) {
@@ -133,7 +146,7 @@ export function StockHistory({ data, itemId }: { data: Workspace; itemId?: strin
 }
 
 export function FieldSummary({ kind, row, data }: { kind: Collection; row: WorkRecord; data: Workspace }) {
-  const summaries = fields(kind,data,row).filter(field => !['name','title'].includes(field.key) && row[field.key] !== '' && row[field.key] !== undefined && row[field.key] !== null);
+  const summaries = fields(kind,data,row).filter(field => !['name','title','status'].includes(field.key) && row[field.key] !== '' && row[field.key] !== undefined && row[field.key] !== null);
   return <dl className="record-facts">{summaries.map(field => {
     const value = row[field.key];
     const option = field.options?.find(option => typeof option !== 'string' && option.value === value);

@@ -20,7 +20,7 @@ export function seedDemo(db) {
     const server = saveRecord(db,'projects',{ name:'Lab server shelf',category:'Home laboratory',status:'Researching',budget:80,targetDate:days(30) });
     const screw = saveRecord(db,'inventory',{ name:'M3 × 12 socket screw',model:'M3-12-SH',initial:8,minimum:12,location:'Fastener drawer B2',unitCost:0.18,category:'Fasteners' });
     const sensor = saveRecord(db,'inventory',{ name:'Digital temperature sensor',initial:2,minimum:3,location:'Parts bin E1',unitCost:3.4 });
-    const spool = saveRecord(db,'inventory',{ name:'PETG · graphite',initial:460,minimum:200,unit:'g',material:'PETG',colour:'Graphite',category:'Filament',location:'Dry box 1',unitCost:0.028 });
+    const spool = saveRecord(db,'inventory',{ name:'PETG · graphite',initial:460,minimum:200,unit:'g',material:'PETG',colour:'Graphite',spoolNominalGrams:1000,category:'Filament',location:'Dry box 1',unitCost:0.028 });
     const line = saveRecord(db,'bom',{ projectId:wall.id,itemId:screw.id,required:18,notes:'Reserve fasteners before assembling samples.' });
     changeStock(db,{ itemId:screw.id,bomId:line.id,kind:'reserve',quantity:5 });
     saveRecord(db,'bom',{ projectId:caseProject.id,itemId:sensor.id,required:1 });
@@ -31,8 +31,8 @@ export function seedDemo(db) {
       [server,'Measure equipment footprint','To do',8],
     ]) saveRecord(db,'tasks',{ projectId:project.id,title,status,deadline:days(offset) });
     saveRecord(db,'prints',{ name:'Sensor enclosure · fit check',projectId:caseProject.id,material:'PETG',colour:'Graphite',spoolId:spool.id,status:'Printing',source:'Slicer',grams:35,minutes:78,ratePerKg:28,watts:110,electricityRate:0.31 });
-    saveRecord(db,'prints',{ name:'Wall hooks · prototype set',projectId:wall.id,material:'PLA',copies:3,status:'Queued',grams:28,minutes:54,ratePerKg:24,source:'Slicer' });
-    saveRecord(db,'prints',{ name:'Desk cable brackets',projectId:light.id,material:'PETG',copies:4,status:'Backlog',grams:17,minutes:40,ratePerKg:28 });
+    saveRecord(db,'prints',{ name:'Wall hooks · prototype set',projectId:wall.id,material:'PLA',colour:'Orange',copies:3,status:'Queued',grams:28,minutes:54,ratePerKg:24,source:'Slicer' });
+    saveRecord(db,'prints',{ name:'Desk cable brackets',projectId:light.id,material:'PETG',colour:'Dark blue',copies:4,status:'Backlog',grams:17,minutes:40,ratePerKg:28 });
     saveRecord(db,'purchases',{ name:'M3 fastener refill',projectId:wall.id,itemId:screw.id,bomId:line.id,supplier:'Sample hardware shop',quantity:20,status:'Ordered',originalCost:18,estimatedSgd:4.1,currency:'CNY' });
     const prior = saveRecord(db,'purchases',{ name:'Bench lighting materials',projectId:light.id,status:'Ordered',originalCost:36,actualSgd:36 });
     receive(db,prior.id);

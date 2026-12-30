@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Inbox, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Inbox, Plus } from 'lucide-react';
 import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Pricing, type WorkRecord, type Workspace } from './api';
 import { count, input, materials, notes, requestFields, select } from './fields';
 import { FileManager, modelFormats } from './files';
 import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quotes';
 import { RecordTable } from './collections';
-import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill } from './ui';
+import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill, Swatch } from './ui';
 
 export function RequestFacts({ record }: { record: WorkRecord }) {
   return <dl className="record-facts">
     <div><dt>Material</dt><dd>{str(record,'material')}</dd></div><div><dt>Copies</dt><dd>{num(record,'copies')}</dd></div>
-    <div><dt>Colour</dt><dd>{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
+    <div><dt>Colour</dt><dd className="with-swatch"><Swatch colour={str(record,'colour')} />{str(record,'colour') || 'Any'}</dd></div><div><dt>Preferred deadline</dt><dd>{dateLabel(str(record,'deadline'))}</dd></div>
     <div><dt>Quote</dt><dd>{typeof record.quote === 'number' ? cash(record.quote) : 'Awaiting quote'}</dd></div>
     <div><dt>Budget</dt><dd>{typeof record.budget === 'number' ? cash(record.budget) : 'Not given'}</dd></div>
     {str(record,'contact') && <div><dt>Contact</dt><dd>{str(record,'contact')}</dd></div>}
@@ -19,18 +19,32 @@ export function RequestFacts({ record }: { record: WorkRecord }) {
   </dl>;
 }
 
+const steps = ['Sent','Review','Approved','Printing','Ready'];
+const stepOf: Record<string,number> = {
+  Submitted:0,'Under review':1,'Awaiting clarification':1,Quoted:1,Approved:2,Queued:2,Printing:3,Completed:4,Collected:5,
+};
+
+/** How far a request has come. Drafts and stopped requests have no place on the line, so they show none. */
+export function RequestSteps({ status }: { status: string }) {
+  const at = stepOf[status];
+  if (at === undefined) return null;
+  return <ol className="request-steps" aria-label="Request progress">{steps.map((step,index) =>
+    <li key={step} className={index < at ? 'is-done' : undefined} aria-current={index === at ? 'step' : undefined}><span>{step}{index < at && <span className="sr-only"> (done)</span>}</span></li>)}</ol>;
+}
+
 export function RequestMessages({ messages,requester = 'Requester' }: { messages: Message[]; requester?: string }) {
   if (!messages.length) return <p className="muted-text">No messages yet.</p>;
   return <ul className="history-list">{messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : requester}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul>;
 }
 
-export function RequestsPage({ rows, actor, open, create }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create: () => void }) {
+export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create?: () => void; share?: ReactNode }) {
   const owner = actor.role === 'owner';
   const [filter, setFilter] = useState('');
   const filtered = rows.filter(row => !filter || row.status === filter);
   return <>
     <div className="page-heading"><div><h1>{owner ? 'Print requests' : 'My print requests'}</h1><p>{owner ? 'Review submissions and move approved work into the print queue.' : 'Send a model to the workshop and follow your request.'}</p></div>
       {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
+    {share}
     {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
     {filtered.length ? <RecordTable rows={filtered} open={open} columns={[
       {label:'Status',render:row => <Pill status={str(row,'status')} />},
@@ -38,7 +52,7 @@ export function RequestsPage({ rows, actor, open, create }: { rows: WorkRecord[]
       {label:'Copies',render:row => num(row,'copies')},
       {label:'Quote',render:row => typeof row.quote === 'number' ? cash(row.quote) : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
-    ]} /> : <section className="panel"><Empty action={!owner && !filter && <button className="text-action" onClick={create}>Start a request <ArrowRight size={15} /></button>}>{filter ? 'No requests match this status.' : 'No requests yet.'}</Empty></section>}
+    ]} /> : <section className="panel"><Empty action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
   </>;
 }
 
@@ -131,13 +145,10 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
     <Feedback error={error} />
     {!current && !error && <p className="loading" role="status">Loading request…</p>}
     <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}{record.guest && <small className="guest-tag">Guest</small>}</span>}</div>
-    <RequestFacts record={record} />
+    <RequestSteps status={status} />
     {current && <>
-      {pricing && <QuotePanel pricing={pricing} viewer={owner ? 'owner' : 'friend'} busy={busy}
-        accept={!owner && status === 'Quoted' ? () => void press('accept',{ version:pricing.version }) : undefined} />}
-      {owner && pricing && linkedPrint && <QuoteOutcome pricing={pricing} print={linkedPrint} />}
       <div className="inline-actions detail-actions">
-        {owner && !linkedPrint && [...reviewing,'Approved'].includes(status) && <button className="button" onClick={() => setAction('quote')}>{pricing ? 'Change quote' : 'Prepare quote'}</button>}
+        {owner && !linkedPrint && [...reviewing,'Approved'].includes(status) && <button className={!pricing && status !== 'Approved' ? 'button primary' : 'button'} onClick={() => setAction('quote')}>{pricing ? 'Change quote' : 'Prepare quote'}</button>}
         {owner && unaccepted && reviewing.includes(status) && <button className="button" onClick={() => setAction('accept')}>Record acceptance</button>}
         {owner && choices.length > 0 && <button className="button" onClick={() => setAction('review')}>Update review</button>}
         {owner && status === 'Approved' && <button className="button primary" onClick={() => setAction('convert')}>Add to print queue</button>}
@@ -162,6 +173,10 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         ? <><p>Send this to {str(record,'requester')}. It is shown once.</p><CopyLink label="Tracking link" value={tracking} /></>
         : <Form fields={[]} close={() => setAction(undefined)} submit="Create link" save={async () => { setTracking((await post<{ link:string }>(base + '/guest-link')).link); }}>{() => <p>Use this if they lost their link. The old link stops working.</p>}</Form>}</section>}
       {action === 'cancel' && <section className="panel inset"><Form fields={[]} close={() => setAction(undefined)} save={() => change('cancel')} submit="Confirm cancellation">{() => <p>The workshop will see this request as cancelled.</p>}</Form></section>}
+      {pricing && <QuotePanel pricing={pricing} viewer={owner ? 'owner' : 'friend'} busy={busy}
+        accept={!owner && status === 'Quoted' ? () => void press('accept',{ version:pricing.version }) : undefined} />}
+      {owner && pricing && linkedPrint && <QuoteOutcome pricing={pricing} print={linkedPrint} />}
+      <RequestFacts record={record} />
       <section><h3>Messages</h3><RequestMessages messages={current.messages} /></section>
       <section><h3>Attachments</h3><FileManager target="requests" id={row.id} owner={owner} canUpload={!owner && ['Draft','Submitted','Awaiting clarification'].includes(status)} /></section>
     </>}

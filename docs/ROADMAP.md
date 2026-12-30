@@ -27,7 +27,8 @@ The order puts work first if it finishes something already started, is needed by
 | Version | Goal | Status |
 | --- | --- | --- |
 | 0.2.0 | Buy parts for projects, and take and price requests from friends | Released locally on 30 December 2026 |
-| 0.3.0 | Finish a friend's order: payment and handover | Next |
+| 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
+| 0.3.0 | Finish a friend's order: payment and handover | [Planned](plans/0.3.0.md), waiting for approval |
 | 0.4.0 | Run MakerHub on the GS65 with real data | Needs approval |
 | 0.5.0 | Open the design and slicing tools from MakerHub | Partly needs approval |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
@@ -40,14 +41,18 @@ The order puts work first if it finishes something already started, is needed by
 3. Guest print requests without an account.
 4. Quotes with optional labour, discounts, free prints and acceptance.
 
+### 0.2.1: Tidier screens
+
+No database change. The friend request link moved from the bottom of Settings to the top of Print requests, the menu is grouped by job, and crowded screens were simplified. The look is calmer, the overview starts with what needs attention, requests show their progress, and filament shows its colour and the amount left.
+
 ### 0.3.0: Payment and handover
 
-Can be built and tested locally.
+Can be built and tested locally. [The plan](plans/0.3.0.md) has the design and build steps.
 
-1. **Manual payment records.** Record PayNow or cash payments, deposits and outstanding balances. MakerHub does not take payments.
+1. **Manual payment records.** Record PayNow or cash payments, deposits, refunds and outstanding balances. Friends see their own balance. MakerHub does not take payments.
 2. **Completion photos.** The owner chooses which photos of a finished print the friend can see.
 
-To settle first: whether friends see their balance, and whether a refund can be recorded.
+The owner chose visible balances and refunds. Ideas left for later: PayNow details in Settings, and friends marking a payment as sent.
 
 ### 0.4.0: Real use on the GS65
 
@@ -93,6 +98,8 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 7. Search parts by specification, such as voltage or size.
 8. Reserve an approved alternative when the first-choice part is short.
 9. Group compatible print requests into one batch.
+10. Show spools grouped by where they are stored, as Spoolman does.
+11. Show part photos in the inventory list, as Part-DB does.
 
 ## Not in a version yet
 

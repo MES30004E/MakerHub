@@ -4,7 +4,7 @@ import { api, errorText, label, str, type Message, type Pricing, type WorkRecord
 import { input, notes, requestFields } from './fields';
 import { modelFormats } from './files';
 import { QuotePanel } from './quotes';
-import { RequestFacts, RequestMessages } from './requests';
+import { RequestFacts, RequestMessages, RequestSteps } from './requests';
 import { CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
 type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[] };
@@ -120,6 +120,7 @@ function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; m
       <button className="button" disabled={busy} onClick={() => void run(async () => { await load();return 'Status updated.'; })}><RefreshCw size={15} />Refresh</button></div>
     <Feedback error={feedback.error}>{feedback.message}</Feedback>
     <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
+    <RequestSteps status={status} />
     {record.pricing && <QuotePanel pricing={record.pricing} viewer="friend" busy={busy} accept={status === 'Quoted'
       ? () => void run(async () => {
         try { await act('accept',{ version:record.pricing?.version }); }
