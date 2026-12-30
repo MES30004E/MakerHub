@@ -4,6 +4,7 @@ import {
   ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
   HardDrive, House, Inbox, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
+  ImagePlus,
 } from 'lucide-react';
 import { api, ApiError, cash, collections, dateLabel, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
@@ -13,7 +14,8 @@ import { FilamentStock, PrintFilament } from './filament';
 import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
 import { Overview, spentOn } from './overview';
-import { BuildPicture, Meter, PrintPicture, ProjectCover, Spool, projectTasks, spoolOf } from './pictures';
+import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectCover, RecordPicture, Spool, projectTasks, spoolOf } from './pictures';
+import { PictureEditor } from './picture-editor';
 import { RequestLink } from './request-link';
 import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
@@ -388,17 +390,24 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
   const title = kind === 'bom' ? label(data.inventory.find(part => part.id === row.itemId) ?? {}) : label(row);
   const files = ['projects','prints','inventory'].includes(kind);
   const supplierItem = kind === 'inventory' ? row : kind === 'bom' ? data.inventory.find(item => item.id === row.itemId) : undefined;
+  const [picturing,setPicturing] = useState(false);
+  const hasPicture = ['projects','inventory','bom'].includes(kind);
+  const picture = str(row,'coverFileId');
+  const shown = kind === 'projects' ? '' : picture || (kind === 'bom' ? str(supplierItem ?? {},'coverFileId') : '');
   const uncovered = num(row,'shortage') - num(row,'ordered') - num(row,'selected');
   return <Modal title={title} onClose={close} wide><div className="detail-body">
     {kind === 'projects' && <ProjectBanner row={row} data={data} />}
-    <div className="detail-top">{kind === 'prints' && <PrintPicture row={row} data={data} />}{kind === 'inventory' && str(row,'material') && <span className="print-picture"><Spool {...spoolOf(row)} /></span>}{str(row,'status') && <Pill status={str(row,'status')} />}
+    <div className="detail-top">{kind === 'prints' && <PrintPicture row={row} data={data} />}{kind === 'inventory' && str(row,'material') && <span className="print-picture"><Spool {...spoolOf(row)} /></span>}{shown && <RecordPicture key={shown} id={shown} />}{str(row,'status') && <Pill status={str(row,'status')} />}
       {kind === 'inventory' && <><strong>{num(row,'available')} {str(row,'unit')} available</strong><span>{num(row,'reserved')} reserved</span></>}
       <div className="inline-actions">
+        {hasPicture && <button className="button" onClick={() => setPicturing(true)}><ImagePlus size={16} /> {picture ? 'Change picture' : 'Add picture'}</button>}
         {kind === 'inventory' && <button className="button" onClick={() => stock(row.id)}>Record stock movement</button>}
         {kind === 'bom' && <button className="button" onClick={() => stock(str(row,'itemId'),row.id)}>Manage reservation</button>}
         <button className="button" onClick={edit}>{row.status === 'Received' ? 'Edit payment and warranty' : 'Edit ' + singular[kind]}</button>
       </div>
     </div>
+    {picturing && <PictureEditor target={kind} id={row.id} name={title} picture={picture} close={() => setPicturing(false)}
+      save={async coverFileId => { await patch(kind + '/' + row.id,{ coverFileId,updatedAt:row.updatedAt });await refresh(); }} />}
     {(files || kind === 'bom') && <div className="detail-tabs">{(kind === 'projects' ? ['Details','Plan','Tasks','Parts','Purchases','Files'] : kind === 'inventory' ? ['Details','Suppliers','History','Files'] : kind === 'bom' ? ['Details','Suppliers'] : ['Details','Files']).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
     {tab === 'Details' && <>
       {kind === 'bom' && <div className="bom-meter">{[['Owned',num(row,'owned')],['Issued to project',num(row,'issued')],['Reserved elsewhere',num(row,'elsewhere')],['This reservation',num(row,'reserved')],['Shortage',num(row,'shortage')],['For purchase',num(row,'selected')],['Ordered',num(row,'ordered')],['Received',num(row,'received')],['Estimated',cash(num(row,'estimated'))],['Actual',typeof row.actual === 'number' ? cash(row.actual) : '—']].map(([label,value]) => <span key={label}><small>{label}</small><strong>{value}</strong></span>)}</div>}
@@ -416,7 +425,7 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
     </>}
     {tab === 'Plan' && <ProjectContext project={row} workspace={data} refresh={refresh} showBom={() => setTab('Parts')} showFiles={() => setTab('Files')} openPurchase={purchase => open('purchases',purchase)} />}
     {tab === 'Files' && <>
-      <FileManager target={kind} id={row.id} project={kind === 'projects' ? row : undefined} refreshProject={refresh} />
+      <FileManager target={kind} id={row.id} record={kind === 'prints' ? undefined : row} refreshRecord={refresh} />
       {kind === 'prints' && str(row,'requestId') && <section><h3>Source request attachments</h3><FileManager target="requests" id={str(row,'requestId')} canUpload={false} /></section>}
     </>}
     {tab === 'Suppliers' && supplierItem && <SupplierOffers item={supplierItem} workspace={data} bom={kind === 'bom' ? row : undefined} refresh={refresh} openPurchase={purchase => open('purchases',purchase)} />}
@@ -424,8 +433,9 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
     {kind === 'projects' && ['Tasks','Parts','Purchases'].includes(tab) && (() => {
       const linked = tab === 'Tasks' ? 'tasks' : tab === 'Parts' ? 'bom' : 'purchases';
       const rows = data[linked].filter(child => child.projectId === row.id || child.shares?.some(share => share.projectId === row.id));
+      const pictured = rows.some(child => str(child,'coverFileId') || str(data.inventory.find(part => part.id === child.itemId) ?? {},'coverFileId'));
       return <section className="panel"><div className="panel-title"><h3>{tab}</h3><button className="text-action" onClick={() => create(linked,{ projectId:row.id })}><Plus size={16} /> Add {singular[linked]}</button></div>
-        {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}><span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong>{child.shares?.filter(share => share.projectId === row.id).map(share => <small key={share.bomId}>{share.quantity} of {num(child,'quantity')} for this project</small>)}</span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}
+        {rows.length ? rows.map(child => <button className="simple-row" key={child.id} onClick={() => open(linked,child)}>{linked === 'bom' && pictured && <PartPicture part={data.inventory.find(part => part.id === child.itemId)} line={child} />}<span className="row-copy"><strong>{linked === 'bom' ? label(data.inventory.find(part => part.id === child.itemId) ?? {}) : label(child)}</strong>{child.shares?.filter(share => share.projectId === row.id).map(share => <small key={share.bomId}>{share.quantity} of {num(child,'quantity')} for this project</small>)}</span>{linked === 'bom' ? <small>{num(child,'shortage')} short</small> : <Pill status={str(child,'status')} />}<ArrowRight size={16} /></button>) : <Empty>No linked {tab.toLowerCase()} yet.</Empty>}
       </section>;
     })()}
   </div></Modal>;

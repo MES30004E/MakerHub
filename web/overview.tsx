@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Package, Plus } from 'lucide-react';
-import { cash, counted, dateLabel, label, num, str, type Section, type WorkRecord, type Workspace } from './api';
-import { Meter, PrintPicture, ProjectCover, ProjectMark, Spool, StockMeter, projectTasks, spoolOf } from './pictures';
+import { Plus } from 'lucide-react';
+import { cash, counted, dateLabel, label, localToday, num, str, type Section, type WorkRecord, type Workspace } from './api';
+import { Meter, PartPicture, PrintPicture, ProjectCover, ProjectMark, Spool, StockMeter, projectTasks, spoolOf } from './pictures';
 import { Empty, Pill } from './ui';
 
 type OverviewKind = 'projects' | 'prints' | 'tasks' | 'requests' | 'inventory';
@@ -10,7 +10,7 @@ export function Overview({ data, go, open, create }: {
   data: Workspace; go: (section: Section) => void; open: (kind: OverviewKind, row: WorkRecord) => void; create: () => void;
 }) {
   const today = new Date();
-  const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString().slice(0,10);
+  const iso = localToday(today);
   const active = data.projects.filter(row => !['Completed','Archived','On hold'].includes(str(row,'status')));
   const openTasks = data.tasks.filter(row => row.status !== 'Done');
   const late = openTasks.filter(row => str(row,'deadline') && str(row,'deadline') < iso);
@@ -44,8 +44,7 @@ export function Overview({ data, go, open, create }: {
   const picture = (kind: OverviewKind,row: WorkRecord) => {
     const owner = kind === 'projects' ? row : project(row);
     if (kind === 'prints' || kind === 'requests') return <PrintPicture row={row} data={data} />;
-    if (kind === 'inventory' && str(row,'material')) return <span className="print-picture"><Spool {...spoolOf(row)} /></span>;
-    return owner ? <ProjectMark row={owner} /> : <span className="project-mark muted"><Package size={19} /></span>;
+    return owner ? <ProjectMark row={owner} /> : <PartPicture part={kind === 'inventory' ? row : undefined} />;
   };
   const spools = data.inventory.filter(row => str(row,'material') && num(row,'available') > 0);
   const activity = [
@@ -100,7 +99,7 @@ export function Overview({ data, go, open, create }: {
       {sections.has('inventory') && spools.length > 0 && <section className="panel">
         <PanelTitle title="Filament" action="All stock" onClick={() => go('inventory')} />
         <div className="mini-shelf">{spools.slice(0,6).map(row => <button key={row.id} onClick={() => open('inventory',row)}>
-          <Spool {...spoolOf(row)} /><strong>{label(row)}</strong><small>{num(row,'available').toLocaleString('en-GB')} {str(row,'unit')}</small>
+          {str(row,'coverFileId') ? <PartPicture part={row} /> : <Spool {...spoolOf(row)} />}<strong>{label(row)}</strong><small>{num(row,'available').toLocaleString('en-GB')} {str(row,'unit')}</small>
         </button>)}</div>
       </section>}
       {(sections.has('purchases') || sections.has('spend')) && <section className="panel">

@@ -6,14 +6,28 @@ Updated by Claude Code. Start here; the sections below this one are earlier chec
 
 ### Checkout
 
-- Version 0.2.0 is released locally, with the owner's approval, as tag `v0.2.0` on `main`. Nothing is published. The agent completed [the QA checklist](QA.md) in Chrome at both sizes and fixed what it found.
-- Branch `feat/app-cleanup`, from `main`, holds the 0.2.1 clean-up described below. The first two passes are commit `7900321`, and the third, which adds the pictures, is the commit after it. Nothing is merged or released. `package.json` still says 0.2.0.
-- [The 0.3.0 plan](plans/0.3.0.md) is written and waits for the owner's approval. None of it is built.
-- `feat/requirement-part-suppliers` holds the same commits as `main` and is no longer needed.
+- Version 0.2.0 is released locally as tag `v0.2.0` on `main`. Nothing is published.
+- Branch `feat/app-cleanup` holds 0.2.1 in commits `7900321` and `787c70f`. It is neither merged nor released.
+- Branch `feat/payment-handover` starts from `787c70f` and holds 0.3.0 in the commit after it, made with the owner's approval. It is neither merged nor released. `package.json` still says 0.2.0.
 - The repository has no remote, so its history exists only where this folder is stored or backed up.
-- `node_modules` was missing four locked packages and was restored from the lockfile. `package-lock.json` did not change.
 
-### Waiting for the owner's check: clean-up (0.2.1)
+### Waiting for the owner's check: payments, photos and pictures (0.3.0)
+
+Built from [the plan](plans/0.3.0.md). The owner added pictures to this version. [The QA checklist](QA.md) has a short check for them.
+
+- Migration `016_payments_and_photos.sql` adds `request_payments`, rebuilds `files` with three more targets and raises the SQLite schema to 16. Earlier releases refuse to open an upgraded workspace, so **back up a real workspace first**.
+- **Payments** (`server/payments.mjs`, `web/payments.tsx`): entries are kept in whole cents and the balance is worked out on every read. The browser makes the entry's ID once per form, so a retry records it once. Removing keeps the row. An unaccepted or missing price is never shown as owed. Dates use the server's local day, which matters if the GS65 runs in another time zone.
+- API: `POST requests/:id/payment` and `POST requests/:id/remove-payment`, owner only. Request details carry `payments`, and the owner's request list carries `due`.
+- **Finished print photos** (`server/photos.mjs`, `web/photos.tsx`): attachments with the target `photos` and the request's ID. The browser redraws each photo and the server then strips its metadata. Guests load them from `GET guest/photo?id=` with their key in a header, so the page's image policy now allows `blob:`.
+- **Own pictures** (`web/picture-editor.tsx`, `web/picture-chooser.tsx`, `web/images.ts`): `coverFileId` now works on `inventory`, `bom` and component specifications as well as projects. `POST component-specs/:id/picture` sets one on a specification. `PartPicture` in `web/pictures.tsx` picks the needed part's picture, then the stock part's, then the drawing. A parts list shows pictures only once one of its rows has one.
+- The demo has a finished, part-paid request called **Cable clips**.
+- Observed: `npm run verify` passed with 100 server tests and 58 browser tests. The 17 steps in the QA checklist and the 19 older ones passed at 1440 and 390 pixels. Every changed screen was viewed at both sizes.
+- Not tested: real phone photos, HEIC files, Safari and Firefox, and pasting from the real clipboard, which the tests imitate. A browser that cannot open a photo says so and asks for a JPEG or PNG.
+- The final review was done by the agent that wrote the code, not by a separate reviewer.
+
+Next: the owner's short check, then a decision on releasing 0.2.1 and 0.3.0 together. After that comes 0.4.0, which needs approval because it uses the GS65 and real data.
+
+### Built, not released: clean-up (0.2.1)
 
 The owner found the app messy and could not find guest requests. Only the interface, its tests and documents changed. The API and database are the same.
 

@@ -13,6 +13,10 @@ export const decimalString = value => {
   return remainder ? whole + '.' + remainder : String(whole);
 };
 
+/** An SGD amount or rate with whole cents. */
+export const hundredths = max => z.number().min(0).max(max)
+  .refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,'Use up to two decimal places.');
+
 export const toCents = amount => BigInt(Math.round(amount * 100));
 export const fromCents = cents => Number(cents) / 100;
 

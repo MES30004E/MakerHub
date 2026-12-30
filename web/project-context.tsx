@@ -3,11 +3,13 @@ import { Plus } from 'lucide-react';
 import { api, cash, errorText, label, num, patch, post, str, type WorkRecord, type Workspace } from './api';
 import { count, decimal, input, link, notes, options, startingValues, type Field } from './fields';
 import { SupplierOffers } from './supplier-offers';
+import { PartPicture, RecordPicture } from './pictures';
+import { PictureEditor } from './picture-editor';
 import { Empty, Feedback, Form } from './ui';
 
 type ComponentSpec = WorkRecord & { name: string };
 type Requirement = Omit<ComponentSpec,'id'> & { specId: string; name: string; quantity: number; bomId: string | null };
-type Editor = { kind:'brief' | 'new' | 'reuse' } | { kind:'requirement' | 'specification' | 'unlink' | 'part' | 'suppliers'; row:Requirement };
+type Editor = { kind:'brief' | 'new' | 'reuse' } | { kind:'requirement' | 'specification' | 'unlink' | 'part' | 'suppliers' | 'picture'; row:Requirement };
 type MaterialPlan = {
   projects: { id:string; name:string; copies:number }[];
   parts: { id:string; name:string; unit:string; required:number; issued:number; reserved:number; available:number; shortage:number }[];
@@ -98,7 +100,9 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
         const line = lines.find(line => line.id === row.bomId);
         const part = workspace.inventory.find(item => item.id === line?.itemId);
         const alternative = workspace.inventory.find(item => item.id === line?.alternativeId);
+        const own = str(row as unknown as WorkRecord,'coverFileId');
         return <article className="context-requirement" key={row.specId}>
+          {own ? <RecordPicture key={own} id={own} /> : part && str(part,'coverFileId') ? <PartPicture part={part} /> : null}
           <h4>{row.name} · {row.quantity} required</h4>
           <p>{part ? label(part) + ' · ' + num(part,'available') + ' available · ' + num(line ?? {},'reserved') + ' reserved here · ' + num(line ?? {},'shortage') + ' short' : 'No BOM part selected'}</p>
           {alternative && <p>Inventory alternative · {label(alternative)}</p>}
@@ -109,10 +113,13 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
           <div className="inline-actions">
             {!row.bomId && workspace.inventory.length > 0 && <button className="text-action" onClick={() => setEditor({ kind:'part',row })}>Choose stock part</button>}
             {part && <button className="text-action" onClick={() => setEditor({ kind:'suppliers',row })}>Compare suppliers</button>}
+            <button className="text-action" onClick={() => setEditor({ kind:'picture',row })}>{own ? 'Change picture' : 'Add picture'}</button>
             <button className="text-action" onClick={() => setEditor({ kind:'requirement',row })}>Edit project allocation</button>
             <button className="text-action" onClick={() => setEditor({ kind:'specification',row })}>Edit reusable specification</button>
             <button className="text-action" onClick={() => setEditor({ kind:'unlink',row })}>Unlink</button>
           </div>
+          {editor?.kind === 'picture' && editor.row.specId === row.specId && <PictureEditor target="component_specs" id={row.specId} name={row.name} picture={own}
+            save={async fileId => { await post('component-specs/' + row.specId + '/picture',{ fileId });setReload(value => value + 1); }} close={close} />}
         </article>;
       })}
       {editor?.kind === 'new' && <Form key="new" fields={[...specFields,...requirementFields]} close={close} submit="Save specification"

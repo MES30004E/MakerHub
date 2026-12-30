@@ -4,23 +4,30 @@ import { extname, join } from 'node:path';
 import { atomic } from './db.mjs';
 import { HttpError, referenceId } from './domain.mjs';
 import { rowFor, visibleRequest } from './workspace.mjs';
+import { findSpec } from './components.mjs';
 import { modelById } from './models.mjs';
+import { cleanJpeg } from './photos.mjs';
 
 export const maxFile = 20 * 1024 * 1024;
 const maxStorage = 512 * 1024 * 1024;
 const maxGuestStorage = 256 * 1024 * 1024;
 const maxGuestFiles = 3;
+const maxPhotos = 10;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const allowed = new Set(['.stl','.3mf','.obj','.step','.stp','.blend','.pdf','.jpg','.jpeg','.png','.webp','.txt','.csv','.zip','.kicad_pcb','.kicad_sch','.ino','.scad']);
 const model = new Set(['.stl','.3mf','.obj','.step','.stp']);
+const photo = new Set(['.jpg','.jpeg']);
+const picture = new Set(['.png','.jpg','.jpeg','.webp']);
 const modelAttachments = new Set([...model,'.blend','.scad','.png','.jpg','.jpeg','.webp']);
 
 function checkTarget(db, actor, target, id) {
   referenceId(id);
-  if (target === 'requests') return visibleRequest(db, actor, id);
+  // A shared photo belongs to a request, so the same people can see it.
+  if (target === 'requests' || target === 'photos') return visibleRequest(db, actor, id);
   if (target === 'models' && actor.role === 'owner') return modelById(db,id);
-  if (actor.role !== 'owner' || !['projects','inventory','prints'].includes(target)) throw new HttpError(404, 'Attachment target not found.');
+  if (target === 'component_specs' && actor.role === 'owner') return findSpec(db,id);
+  if (actor.role !== 'owner' || !['projects','inventory','prints','bom'].includes(target)) throw new HttpError(404, 'Attachment target not found.');
   return rowFor(db, target, id);
 }
 
@@ -54,6 +61,11 @@ function checkGuestSpace(db,requestId,size) {
   if (used + size > maxGuestStorage) throw new HttpError(409,'The workshop cannot accept more files right now. Send a model link instead.');
 }
 
+function checkPhotoSpace(db,requestId) {
+  const { total } = db.prepare("SELECT count(*) AS total FROM files WHERE target='photos' AND target_id=? AND deleted_at IS NULL").get(requestId);
+  if (total >= maxPhotos) throw new HttpError(409,'You can share up to ten photos. Stop sharing one first.');
+}
+
 function fileRecord(db, actor, id) {
   const file = db.prepare('SELECT ' + fieldList + ' FROM files WHERE id=?').get(id);
   if (!file) throw new HttpError(404, 'Attachment not found.');
@@ -63,7 +75,7 @@ function fileRecord(db, actor, id) {
 
 function validateContent(name, bytes, target) {
   const ext = extname(name).toLowerCase();
-  if (!allowed.has(ext) || (target === 'requests' && !model.has(ext)) || (target === 'models' && !modelAttachments.has(ext))) throw new HttpError(400, 'This file extension is unsupported.');
+  if (!allowed.has(ext) || (target === 'requests' && !model.has(ext)) || (target === 'models' && !modelAttachments.has(ext)) || (target === 'photos' && !photo.has(ext)) || (['bom','component_specs'].includes(target) && !picture.has(ext))) throw new HttpError(400, 'This file extension is unsupported.');
   if (!bytes.length) throw new HttpError(400, 'Choose a non-empty file.');
   const head = bytes.subarray(0, 24);
   const text = head.toString('utf8');
@@ -86,6 +98,10 @@ function validateContent(name, bytes, target) {
 
 export function addFile(db, root, actor, target, targetId, inputName, bytes) {
   const record = checkTarget(db, actor, target, targetId);
+  if (target === 'photos') {
+    if (actor.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+    if (!['Completed','Collected'].includes(record.status)) throw new HttpError(409,'Share photos once the print is finished.');
+  }
   if (actor.role === 'friend' && !['Draft','Submitted','Awaiting clarification'].includes(record.status)) {
     throw new HttpError(409, 'Files cannot be added in this request status.');
   }
@@ -94,11 +110,13 @@ export function addFile(db, root, actor, target, targetId, inputName, bytes) {
     throw new HttpError(400, 'Use a file name without path separators or control characters.');
   }
   validateContent(name, bytes, target);
+  if (target === 'photos') bytes = cleanJpeg(bytes);
   const hash = digest(bytes);
   return atomic(db, () => {
     const existing = db.prepare('SELECT ' + fieldList + ' FROM files WHERE target=? AND target_id=? AND name=? AND hash=? AND deleted_at IS NULL ORDER BY version DESC LIMIT 1')
       .get(target, targetId, name, hash);
     if (existing) return { value: modelDuplicates(db,existing), status: 200 };
+    if (target === 'photos') checkPhotoSpace(db,targetId);
     if (actor.requestId) checkGuestSpace(db,targetId,bytes.length);
     const size = db.prepare('SELECT coalesce(sum(size),0) AS total FROM (SELECT size FROM files GROUP BY hash)').get().total;
     const destination = join(root, 'blobs', hash);
@@ -135,10 +153,19 @@ export function download(db, root, actor, id, preview) {
   return { file, bytes, type };
 }
 
+/** A guest can open the photos shared on their own request, and no other file. */
+export function guestPhoto(db,root,actor,id) {
+  if (fileRecord(db,actor,id).target !== 'photos') throw new HttpError(404,'Attachment not found.');
+  return download(db,root,actor,id,true);
+}
+
 export function fileState(db, actor, id, restore) {
   if (actor.role !== 'owner') throw new HttpError(403, 'Owner access is required.');
   const file = fileRecord(db, actor, id);
   const deletedAt = restore ? null : (file.deletedAt ?? new Date().toISOString());
-  db.prepare('UPDATE files SET deleted_at=? WHERE id=?').run(deletedAt, id);
+  atomic(db, () => {
+    if (restore && file.deletedAt && file.target === 'photos') checkPhotoSpace(db,file.targetId);
+    db.prepare('UPDATE files SET deleted_at=? WHERE id=?').run(deletedAt, id);
+  });
   return { ...file, deletedAt };
 }

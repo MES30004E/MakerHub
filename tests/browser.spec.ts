@@ -34,6 +34,41 @@ async function navigate(page: Page, title: string) {
   await page.getByRole('navigation',{ name:'Workshop' }).getByRole('link',{ name:title,exact:true }).click();
 }
 
+/** Creates an accepted S$10.00 guest request through the API and returns its tracking key. Reload an open page to see it. */
+async function acceptedGuestRequest(page: Page, name: string, ready = false) {
+  const origin = demoOrigin(), id = crypto.randomUUID(), key = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-','');
+  const send = async (path: string, data: object, guestKey?: string) => {
+    const response = await page.request.post(origin + '/api/' + path,{ data,headers:{ Origin:origin,...(guestKey && { 'X-Guest-Key':guestKey }) } });
+    expect(response.ok(),await response.text()).toBe(true);
+    return response.json();
+  };
+  const { link } = await send('workspaces/personal/guest-link',{ enabled:true });
+  await send('guest/requests',{ guestName:'Alex',name,modelUrl:'https://example.test/hook',copies:1,clientRequestId:id,trackingKey:key },new URLSearchParams(link.split('?')[1]).get('key')!);
+  await send('requests/' + id + '/quote',{ previousVersion:0,base:'fixed',price:10 });
+  await send('guest/accept',{ version:1 },key);
+  if (ready) {
+    const print = await send('requests/' + id + '/convert',{});
+    const done = await page.request.patch(origin + '/api/prints/' + print.id,{ data:{ status:'Completed' },headers:{ Origin:origin } });
+    expect(done.ok()).toBe(true);
+  }
+  await page.reload();
+  return { id,key };
+}
+
+/** A plain picture made in the page, because the browser needs a real one to redraw. */
+async function drawnPicture(page: Page, colour: string, width = 2400, height = 1200) {
+  const data = await page.evaluate(([colour,width,height]) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Number(width);canvas.height = Number(height);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = String(colour);context.fillRect(0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  },[colour,width,height]);
+  return { name:'IMG_2041.jpg',mimeType:'image/jpeg',buffer:Buffer.from(data,'base64') };
+}
+
+const loadedWidth = (image: Locator) => image.evaluate((element: HTMLImageElement) => element.complete ? element.naturalWidth : 0);
+
 // The longest journeys come first so that other tests can run beside them.
 test('a guest requests a print from a shared link and follows it without an account', async ({ page,browser },testInfo) => {
   const errors: string[] = [];
@@ -203,6 +238,209 @@ test('a guest accepts a quote and the owner queues it',async ({ page,browser },t
   await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
 });
 
+test('a friend’s payments and refund are visible on both sides',async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  const name = 'Paid hook ' + testInfo.project.name;
+  const { key } = await acceptedGuestRequest(page,name);
+  await navigate(page,'Print requests');
+  await page.getByLabel('Filter requests').selectOption('Money owed');
+  const row = page.getByRole('row').filter({ hasText:name });
+  await expect(row).toContainText('S$10.00 to pay');
+  await row.getByRole('button',{ name,exact:true }).click();
+  const dialog = page.getByRole('dialog',{ name });
+  const panel = dialog.getByRole('region',{ name:'Payments' });
+  const record = async (action: string,amount: string,method: string,note = '') => {
+    await panel.getByRole('button',{ name:'Record ' + action,exact:true }).click();
+    await panel.getByLabel('Amount (SGD)').fill(amount);
+    await panel.getByLabel('Method').selectOption(method);
+    if (note) await panel.getByLabel('Private note').fill(note);
+    await panel.locator('form').getByRole('button',{ name:'Record ' + action,exact:true }).click();
+    await expect(panel.locator('form')).toHaveCount(0);
+  };
+  await panel.getByRole('button',{ name:'Record payment',exact:true }).click();
+  await expect(panel.getByLabel('Amount (SGD)')).toHaveValue('10');
+  await panel.getByRole('button',{ name:'Cancel' }).click();
+  await record('payment','6','PayNow','Told me in person');
+  await expect(panel).toContainText('S$4.00 to pay');
+  await expect(panel).toContainText('Told me in person');
+
+  const context = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await context.newPage();
+    await guest.goto('/#track?key=' + key);
+    const seen = guest.getByRole('region',{ name:'Payments' });
+    await expect(seen).toContainText('S$4.00 to pay');
+    await expect(seen.getByRole('button')).toHaveCount(0);
+    await record('payment','5','Cash');
+    await expect(panel).toContainText('Overpaid by S$1.00');
+    await record('refund','1','Cash');
+    await expect(panel).toContainText('Paid in full');
+    await page.screenshot({ path:testInfo.outputPath('payments-owner.png') });
+    await guest.getByRole('button',{ name:'Refresh' }).click();
+    await expect(seen).toContainText('Paid in full');
+    await expect(seen.getByRole('listitem')).toHaveCount(3);
+    await expect(seen.getByRole('listitem').filter({ hasText:'Refund' })).toContainText('S$1.00');
+    await expect(guest.getByText('Told me in person')).toHaveCount(0);
+    await guest.screenshot({ path:testInfo.outputPath('payments-guest.png'),fullPage:true });
+  } finally { await context.close(); }
+
+  await panel.getByRole('button',{ name:'Remove S$1.00 refund' }).click();
+  await expect(panel).toContainText('Remove the S$1.00 cash refund from');
+  await expect(panel.getByRole('button',{ name:'Keep' })).toBeFocused();
+  await panel.getByRole('button',{ name:'Remove refund' }).click();
+  await expect(panel).toContainText('Overpaid by S$1.00');
+  await expect(panel.getByRole('listitem').filter({ hasText:'Removed' })).toHaveCount(1);
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('the owner shares a finished print photo and takes it back',async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  const name = 'Photo hook ' + testInfo.project.name;
+  const { key } = await acceptedGuestRequest(page,name,true);
+  await navigate(page,'Print requests');
+  await page.getByRole('button',{ name,exact:true }).click();
+  const panel = page.getByRole('dialog',{ name }).getByRole('region',{ name:'Photos' });
+  await panel.getByRole('button',{ name:'Add a photo' }).click();
+  await expect(panel.getByRole('button',{ name:'Share photo' })).toBeDisabled();
+  await panel.getByLabel('Choose a photo').setInputFiles({ name:'notes.jpg',mimeType:'image/jpeg',buffer:Buffer.from('not a picture') });
+  await expect(panel.getByRole('alert')).toContainText('This browser cannot open that picture.');
+  await panel.getByLabel('Choose a photo').setInputFiles(await drawnPicture(page,'#2a6a4a'));
+  await expect(panel.getByRole('img',{ name:'Preview' })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('photo-preview.png') });
+  await panel.getByRole('button',{ name:'Share photo' }).click();
+  const photo = panel.getByRole('img',{ name:'Photo 1 of ' + name });
+  await expect.poll(() => loadedWidth(photo)).toBe(2000);
+  await page.screenshot({ path:testInfo.outputPath('photo-owner.png') });
+
+  const context = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await context.newPage();
+    const addresses: string[] = [], problems: string[] = [];
+    guest.on('request',request => addresses.push(request.url()));
+    guest.on('console',message => { if (message.type() === 'error') problems.push(message.text()); });
+    await guest.goto('/#track?key=' + key);
+    const seen = guest.getByRole('img',{ name:'Photo 1 of ' + name });
+    await expect.poll(() => loadedWidth(seen)).toBe(2000);
+    await guest.getByRole('button',{ name:'Enlarge photo 1' }).click();
+    await expect(guest.getByRole('button',{ name:'Shrink photo 1' })).toBeVisible();
+    await guest.screenshot({ path:testInfo.outputPath('photo-guest.png'),fullPage:true });
+    expect(addresses.filter(address => address.includes(key))).toEqual([]);
+    expect(problems).toEqual([]);
+    await panel.getByRole('button',{ name:'Stop sharing photo 1' }).click();
+    await expect(panel.getByRole('button',{ name:'Keep sharing' })).toBeFocused();
+    await panel.getByRole('button',{ name:'Stop sharing',exact:true }).click();
+    await expect(photo).toHaveCount(0);
+    await guest.reload();
+    await expect(guest.getByRole('heading',{ name })).toBeVisible();
+    await expect(guest.getByRole('img',{ name:'Photo 1 of ' + name })).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('the owner adds pictures to a project, a part and a needed part',async ({ page },testInfo) => {
+  await signIn(page,'owner');
+  const dialog = page.getByRole('dialog');
+  const editor = dialog.getByRole('region',{ name:'Picture' });
+  const sees = (scope: Locator) => expect.poll(() => scope.locator('img').first().evaluate((image: HTMLImageElement) => image.naturalWidth).catch(() => 0)).toBeGreaterThan(0);
+  const choose = async (colour: string) => {
+    await dialog.getByRole('button',{ name:'Add picture' }).first().click();
+    await editor.getByLabel('Choose a picture').setInputFiles(await drawnPicture(page,colour));
+    await expect(editor.getByRole('img',{ name:'Preview' })).toBeVisible();
+    await editor.getByRole('button',{ name:'Save picture' }).click();
+    await expect(editor).toHaveCount(0);
+  };
+  await navigate(page,'Projects');
+  const card = page.getByRole('button',{ name:/Lab server shelf/ });
+  await expect(card.locator('svg.build')).toBeVisible();
+  await card.click();
+  await choose('#7443a8');
+  await sees(dialog.locator('.project-cover'));
+  await page.screenshot({ path:testInfo.outputPath('picture-project.png') });
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await sees(card);
+
+  await navigate(page,'Bill of materials');
+  const needed = page.getByRole('row').filter({ hasText:'Digital temperature sensor' });
+  await expect(needed.locator('img')).toHaveCount(0);
+  await navigate(page,'Inventory');
+  await page.getByRole('button',{ name:'Digital temperature sensor',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Add picture' }).click();
+  await editor.evaluate(async element => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600;canvas.height = 400;
+    canvas.getContext('2d')!.fillRect(0,0,300,400);
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob],'image.png',{ type:'image/png' }));
+    element.dispatchEvent(new ClipboardEvent('paste',{ clipboardData,bubbles:true,cancelable:true }));
+  });
+  await expect(editor.getByRole('img',{ name:'Preview' })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('picture-paste.png') });
+  await editor.getByRole('button',{ name:'Save picture' }).click();
+  const enlarge = dialog.getByRole('button',{ name:'Enlarge picture' });
+  await sees(enlarge);
+  await enlarge.click();
+  await expect(dialog.getByRole('button',{ name:'Shrink picture' })).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('picture-part.png') });
+  await dialog.getByRole('button',{ name:'Files',exact:true }).click();
+  const attached = dialog.getByRole('listitem').filter({ has:page.getByRole('button',{ name:'Remove picture' }) });
+  await expect(attached.locator('strong')).toHaveText('Digital temperature sensor picture.jpg');
+  expect((await attached.locator('strong').boundingBox())!.width).toBeGreaterThan(120);
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await sees(page.getByRole('row').filter({ hasText:'Digital temperature sensor' }));
+  await page.screenshot({ path:testInfo.outputPath('picture-inventory.png'),fullPage:true });
+
+  // A needed part shows the stock part's picture until it has its own.
+  await navigate(page,'Bill of materials');
+  await sees(needed);
+  const inherited = await needed.locator('img').getAttribute('src');
+  await page.getByRole('button',{ name:'Digital temperature sensor',exact:true }).click();
+  await choose('#c4412d');
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(needed.locator('img')).not.toHaveAttribute('src',inherited!);
+  await page.getByRole('button',{ name:'Digital temperature sensor',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Change picture' }).click();
+  await editor.getByRole('button',{ name:'Remove picture' }).click();
+  await expect(editor).toHaveCount(0);
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await expect(needed.locator('img')).toHaveAttribute('src',inherited!);
+
+  await navigate(page,'Projects');
+  await card.click();
+  await dialog.getByRole('button',{ name:'Change picture' }).click();
+  await editor.getByRole('button',{ name:'Remove picture' }).click();
+  await expect(dialog.locator('.project-cover svg.build')).toBeVisible();
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
+  await dialog.getByRole('button',{ name:'New specification' }).click();
+  await dialog.getByLabel('Component name').fill('Shelf bracket');
+  await dialog.getByRole('button',{ name:'Save specification' }).click();
+  const requirement = dialog.getByRole('article').filter({ hasText:'Shelf bracket' });
+  await requirement.getByRole('button',{ name:'Add picture' }).click();
+  await editor.getByLabel('Choose a picture').setInputFiles(await drawnPicture(page,'#2563b8'));
+  await editor.getByRole('button',{ name:'Save picture' }).click();
+  await sees(requirement);
+  await page.screenshot({ path:testInfo.outputPath('picture-requirement.png') });
+
+  // With two choosers open, a pasted screenshot goes to the newer one. Text pasted into a field stays text.
+  await dialog.getByRole('button',{ name:'Add picture' }).first().click();
+  await requirement.getByRole('button',{ name:'Change picture' }).click();
+  await expect(editor).toHaveCount(2);
+  const paste = (target: Locator, text = '') => target.evaluate(async (element,text) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob],'image.png',{ type:'image/png' }));
+    if (text) clipboardData.setData('text/plain',text);
+    return element.dispatchEvent(new ClipboardEvent('paste',{ clipboardData,bubbles:true,cancelable:true }));
+  },text);
+  expect(await paste(editor.first())).toBe(false);
+  await expect(requirement.getByRole('img',{ name:'Preview' })).toBeVisible();
+  await expect(dialog.getByRole('img',{ name:'Preview' })).toHaveCount(1);
+  await requirement.getByRole('button',{ name:'Edit project allocation' }).click();
+  expect(await paste(dialog.getByRole('spinbutton').first(),'3')).toBe(true);
+});
+
 test('the overview, stock list and request tracker show what needs doing at a glance', async ({ page }) => {
   await signIn(page,'owner');
   const attention = page.getByRole('region',{ name:'Needs your attention' });
@@ -270,7 +508,11 @@ test('workshop overview, stored filters, search and both themes render without o
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
   await expect(page.getByTitle('Made-up records. Nothing here touches your workshop.')).toBeVisible();
   await expect(page.getByRole('region',{ name:'Active projects' }).getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
-  await expect(page.getByRole('button',{ name:/Open requests/ })).toContainText('1');
+  // Journeys that ran earlier in the same demo can leave requests open, so count what the server holds.
+  const requests: { status: string }[] = await (await page.request.get(demoOrigin() + '/api/requests')).json();
+  const waiting = requests.filter(({ status }) => ['Submitted','Under review','Awaiting clarification','Quoted','Approved'].includes(status)).length;
+  expect(waiting).toBeGreaterThan(0);
+  await expect(page.getByRole('button',{ name:/Open requests/ })).toHaveText(new RegExp('^' + waiting + 'Open requests'));
   await page.screenshot({ path:testInfo.outputPath('overview-light.png'),fullPage:true });
   const switchTheme = page.getByRole('button',{ name:'Switch to dark theme' });
   if (await switchTheme.isVisible()) await switchTheme.click();

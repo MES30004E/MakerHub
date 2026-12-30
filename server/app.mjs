@@ -7,11 +7,11 @@ import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
-import { maxFile, listFiles, addFile, download, fileState } from './files.mjs';
+import { guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
-import { componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
+import { setSpecificationPicture, componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { compareOffers, offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
 import { listWorkshops, personal, workshopAccess, workshopStores } from './workshops.mjs';
 import { proposalSchema, purchaseQuote } from './purchase-analysis.mjs';
@@ -87,7 +87,7 @@ function serveStatic(req, res, path, directory) {
   let data;
   try { data = readFileSync(join(directory, name)); }
   catch { throw new HttpError(path === '/' ? 503 : 404, path === '/' ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:; connect-src 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'");
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length,
     'Cache-Control': path === '/' ? 'no-store' : 'public, max-age=31536000, immutable' });
   res.end(req.method === 'HEAD' ? undefined : data);
@@ -139,6 +139,12 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     };
     const { db,root:storageRoot,workshop,actor } = open();
     if (step === 'request' && method === 'GET') return json(res,200,{ ...guestDetail(db,actor),workshop:workshop.name });
+    if (step === 'photo' && method === 'GET') {
+      const { bytes,type } = guestPhoto(db,storageRoot,actor,referenceId(url.searchParams.get('id')));
+      res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+      res.writeHead(200,{ 'Content-Type':type,'Content-Length':bytes.length });
+      return res.end(bytes);
+    }
     if (step === 'files' && method === 'POST') {
       if (guestUploads >= 2) throw new HttpError(429,'Other uploads are in progress. Try again shortly.');
       guestUploads += 1;
@@ -411,6 +417,9 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
         return json(res, result.status, result.value);
       }
+    }
+    if (kind === 'component-specs' && key && action === 'picture' && method === 'POST') {
+      return json(res, 200, atomic(db, () => setSpecificationPicture(db,referenceId(key),input)));
     }
     if (kind === 'component-specs' && !action) {
       if (method === 'GET' && !key) return json(res, 200, componentLibrary(db));

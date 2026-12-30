@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError, uuid, validate } from './domain.mjs';
-import { rowFor, saveRecord } from './workspace.mjs';
+import { checkPicture, rowFor, saveRecord } from './workspace.mjs';
 
 const descriptor = z.string().trim().max(240).default('');
 const detail = z.string().trim().max(4500).default('');
@@ -18,6 +18,7 @@ const requirementInput = z.union([
   z.strictObject({ ...requirementFields, specification:specInput }),
   z.strictObject({ ...requirementFields, specId:uuid }),
 ]);
+const pictureInput = z.strictObject({ fileId:uuid.nullable() });
 const partChoice = z.strictObject({ specId:uuid,itemId:uuid,quantity:requirementFields.quantity });
 const projectRequirementQuery = `
   SELECT r.spec_id AS specId,r.quantity,r.bom_id AS bomId,s.name,s.data
@@ -29,7 +30,7 @@ function view(row) {
   return { ...JSON.parse(data), ...record };
 }
 
-function findSpec(db,id) {
+export function findSpec(db,id) {
   const row = db.prepare('SELECT * FROM component_specs WHERE id=?').get(id);
   if (!row) throw new HttpError(404,'Component specification not found.');
   return row;
@@ -45,10 +46,20 @@ export function projectRequirements(db,projectId) {
 }
 
 export function updateSpecification(db,id,input) {
-  findSpec(db,id);
-  const { name,...data } = validate(specInput,input);
+  const { coverFileId } = JSON.parse(findSpec(db,id).data);
+  const { name,...details } = validate(specInput,input);
+  const data = { ...details,...(coverFileId && { coverFileId }) };
   db.prepare('UPDATE component_specs SET name=?,data=? WHERE id=?').run(name,JSON.stringify(data),id);
   return { id,name,...data };
+}
+
+export function setSpecificationPicture(db,id,input) {
+  const spec = findSpec(db,id);
+  const { fileId } = validate(pictureInput,input);
+  if (fileId) checkPicture(db,'component_specs',id,fileId);
+  const data = { ...JSON.parse(spec.data),coverFileId:fileId };
+  db.prepare('UPDATE component_specs SET data=? WHERE id=?').run(JSON.stringify(data),id);
+  return { id,name:spec.name,...data };
 }
 
 function findRequirement(db,projectId,specId) {

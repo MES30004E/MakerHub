@@ -28,7 +28,7 @@ The order puts work first if it finishes something already started, is needed by
 | --- | --- | --- |
 | 0.2.0 | Buy parts for projects, and take and price requests from friends | Released locally on 30 December 2026 |
 | 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
-| 0.3.0 | Finish a friend's order: payment and handover | [Planned](plans/0.3.0.md), waiting for approval |
+| 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
 | 0.4.0 | Run MakerHub on the GS65 with real data | Needs approval |
 | 0.5.0 | Open the design and slicing tools from MakerHub | Partly needs approval |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
@@ -45,12 +45,13 @@ The order puts work first if it finishes something already started, is needed by
 
 No database change. The friend request link moved from the bottom of Settings to the top of Print requests, the menu is grouped by job, and crowded screens were simplified. The overview shows what needs attention and the next 14 days. Projects are drawn as objects that fill up as tasks are finished, filament as reels in its colour with the amount left, and stock and budgets as bars against their limits.
 
-### 0.3.0: Payment and handover
+### 0.3.0: Payment, handover and pictures
 
-Can be built and tested locally. [The plan](plans/0.3.0.md) has the design and build steps.
+Built and tested locally. [The plan](plans/0.3.0.md) has the design.
 
 1. **Manual payment records.** Record PayNow or cash payments, deposits, refunds and outstanding balances. Friends see their own balance. MakerHub does not take payments.
 2. **Completion photos.** The owner chooses which photos of a finished print the friend can see.
+3. **Your own pictures.** Add a photo or paste a screenshot for a project, a stock part, a part a project needs and a component specification. They show in lists, cards and details instead of the drawing. Added by the owner before building started.
 
 The owner chose visible balances and refunds. Ideas left for later: PayNow details in Settings, and friends marking a payment as sent.
 
@@ -99,7 +100,6 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 8. Reserve an approved alternative when the first-choice part is short.
 9. Group compatible print requests into one batch.
 10. Show spools grouped by where they are stored, as Spoolman does.
-11. Show part photos in the inventory list, as Part-DB does.
 
 ## Not in a version yet
 

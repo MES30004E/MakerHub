@@ -3,7 +3,7 @@ import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus,
 import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectCard } from './overview';
-import { BuildPicture, Meter, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
+import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
 import { ActionMenu, Empty, ExternalLink, Feedback, Pill } from './ui';
 
 type Column = { label: string; key?: string; render: (row: WorkRecord) => ReactNode };
@@ -48,7 +48,11 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
   const spools = kind === 'inventory' ? rows.filter(row => str(row,'material')) : [];
   const listed = rows.filter(row => !spools.includes(row));
   const owner = (row: WorkRecord) => kind === 'projects' ? row : data.projects.find(item => item.id === row.projectId);
-  const mark = kind === 'prints' ? (row: WorkRecord) => <PrintPicture row={row} data={data} />
+  const partOf = (row: WorkRecord) => kind === 'inventory' ? row : data.inventory.find(item => item.id === row.itemId);
+  // A column of identical boxes says nothing, so parts get one only once a picture is there to tell them apart.
+  const pictured = ['inventory','bom','purchases'].includes(kind) && listed.some(row => str(row,'coverFileId') || str(partOf(row) ?? {},'coverFileId'));
+  const mark = pictured ? (row: WorkRecord) => <PartPicture part={partOf(row)} line={kind === 'bom' ? row : undefined} />
+    : kind === 'prints' ? (row: WorkRecord) => <PrintPicture row={row} data={data} />
     : kind === 'tasks' || kind === 'projects' ? (row: WorkRecord) => { const project = owner(row);return project && <ProjectMark row={project} />; } : undefined;
 
   return <>
@@ -93,7 +97,7 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
 function SpoolShelf({ rows,open }: { rows: WorkRecord[]; open: (row: WorkRecord) => void }) {
   return <section aria-labelledby="filament-heading" className="shelf"><h2 id="filament-heading" className="list-heading">Filament</h2><ul>{rows.map(row => {
     const { full } = spoolOf(row);
-    return <li key={row.id}><Spool {...spoolOf(row)} />
+    return <li key={row.id}>{str(row,'coverFileId') ? <PartPicture part={row} /> : <Spool {...spoolOf(row)} />}
       <button className="record-link" onClick={() => open(row)}>{label(row)}</button>
       <span>{num(row,'available').toLocaleString('en-GB')} {str(row,'unit')}{full && ' of ' + full.toLocaleString('en-GB') + ' g'}</span>
       <small>{[str(row,'location'),num(row,'reserved') > 0 && num(row,'reserved').toLocaleString('en-GB') + ' reserved'].filter(Boolean).join(', ')}</small>

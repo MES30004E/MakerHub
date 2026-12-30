@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Package } from 'lucide-react';
 import { apiUrl, counted, num, str, type WorkRecord, type Workspace } from './api';
 import { colourOf } from './ui';
 
@@ -93,6 +94,22 @@ export function PrintPicture({ row,data }: { row: WorkRecord; data?: Workspace }
   const [failed,setFailed] = useState('');
   return <span className="print-picture" aria-hidden="true">{thumbnail && failed !== thumbnail
     ? <img alt="" loading="lazy" src={apiUrl('files/' + thumbnail + '?preview=1')} onError={() => setFailed(thumbnail)} /> : <Spool colour={str(row,'colour')} left={1} full={1} />}</span>;
+}
+
+/** The picture for a part: the needed part's own, then the stock part's, then a reel or a plain box. */
+export function PartPicture({ part,line }: { part?: WorkRecord; line?: WorkRecord }) {
+  const picture = str(line ?? {},'coverFileId') || str(part ?? {},'coverFileId');
+  const photo = useCover({ id:part?.id ?? '',coverFileId:picture });
+  return photo ? <span className="print-picture" aria-hidden="true">{photo}</span>
+    : part && str(part,'material') ? <span className="print-picture" aria-hidden="true"><Spool {...spoolOf(part)} /></span>
+      : <span className="project-mark muted" aria-hidden="true"><Package size={19} /></span>;
+}
+
+/** A record's picture at a readable size. Choosing it shows the whole picture. */
+export function RecordPicture({ id }: { id: string }) {
+  const [large,setLarge] = useState(false);
+  const photo = useCover({ id,coverFileId:id });
+  return photo && <button className={'photo record-picture' + (large ? ' is-large' : '')} aria-label={(large ? 'Shrink' : 'Enlarge') + ' picture'} onClick={() => setLarge(value => !value)}>{photo}</button>;
 }
 
 /** A bar against a real limit. `mark` draws a line on it, such as a minimum. */

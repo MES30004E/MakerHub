@@ -58,8 +58,8 @@ export function trackedGuest(db,key) {
 }
 
 export function guestDetail(db,actor) {
-  const files = db.prepare("SELECT id,name,size FROM files WHERE target='requests' AND target_id=? AND deleted_at IS NULL ORDER BY created_at,version").all(actor.requestId);
-  return { ...requestDetail(db,actor,actor.requestId),files };
+  const active = db.prepare('SELECT id,name,size FROM files WHERE target=? AND target_id=? AND deleted_at IS NULL ORDER BY created_at,version');
+  return { ...requestDetail(db,actor,actor.requestId),files:active.all('requests',actor.requestId),photos:active.all('photos',actor.requestId) };
 }
 
 export function submitGuest(db,input) {

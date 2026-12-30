@@ -56,14 +56,14 @@ export const schemas = {
     deadline: date, scheduled: date, minutes: z.int().min(0).max(100_000).default(0), notes: note, parentId: optionalId,
   }),
   inventory: z.object({
-    name: title, model: small, category: small, specifications: note, unit: small.default('pcs'), location: small,
+    name: title, coverFileId: optionalId, model: small, category: small, specifications: note, unit: small.default('pcs'), location: small,
     condition: small, supplier: small, supplierUrl: webUrl, datasheet: webUrl,
     unitCost: money.default(0), minimum: amount.default(0), notes: note, initial: amount.default(0),
     material: z.union([z.enum(materials), z.literal('')]).default(''), colour: small, barcode: small,
     manufacturer:small,spoolTareGrams:amount.nullable().default(null),
     spoolNominalGrams:count.nullable().default(null),spoolPurchaseSgd:money.nullable().default(null),
   }),
-  bom: z.object({ projectId: uuid, itemId: uuid, required: count, usage: status(['Consumable','Reusable']), alternativeId: optionalId, notes: note }),
+  bom: z.object({ projectId: uuid, itemId: uuid, required: count, coverFileId: optionalId, usage: status(['Consumable','Reusable']), alternativeId: optionalId, notes: note }),
   purchases: z.object({
     name: title, projectId: optionalId, itemId: optionalId, bomId: optionalId, quantity: count.default(1),
     currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('SGD'),

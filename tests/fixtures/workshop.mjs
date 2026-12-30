@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createApp, createAccount } from '../../server/app.mjs';
 
-const password = 'synthetic-test-password-2026';
+export const password = 'synthetic-test-password-2026';
 export const secret = () => randomBytes(32).toString('hex');
 export const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
 
@@ -36,6 +36,6 @@ export async function setup(t) {
     assert.equal(result.status,200,JSON.stringify(result.value));
     return keyFrom(result.value.link);
   }
-  return { root,api,signIn,owner,link,get db() { return app.db; },
+  return { root,api,signIn,owner,link,origin,get db() { return app.db; },
     async restart(whileStopped) { await app.close();whileStopped?.();app = createApp({ root,origin });await app.listen(Number(new URL(origin).port)); } };
 }

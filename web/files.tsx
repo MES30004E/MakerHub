@@ -7,10 +7,11 @@ import { ModelPreview } from './model-preview';
 const supported = '.stl,.3mf,.obj,.step,.stp,.blend,.pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.zip,.kicad_pcb,.kicad_sch,.ino,.scad';
 export const modelFormats = '.stl,.3mf,.obj,.step,.stp';
 const libraryFormats = modelFormats+',.blend,.scad,.png,.jpg,.jpeg,.webp';
+const origins: Record<string,string> = { photos:'Shared photo',bom:'Needed part',component_specs:'Component specification' };
 const raster = /\.(png|jpe?g|webp)$/i;
 
-export function FileManager({ target, id, data, owner = true, canUpload = true, project, refreshProject, model, refreshModel }: {
-  target?: string; id?: string; data?: Workspace; owner?: boolean; canUpload?: boolean; project?: WorkRecord; refreshProject?: () => Promise<void>;
+export function FileManager({ target, id, data, owner = true, canUpload = true, record, refreshRecord, model, refreshModel }: {
+  target?: string; id?: string; data?: Workspace; owner?: boolean; canUpload?: boolean; record?: WorkRecord; refreshRecord?: () => Promise<void>;
   model?: Model; refreshModel?: () => Promise<void>;
 }) {
   const [files, setFiles] = useState<Attachment[]>();
@@ -66,14 +67,14 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
     finally { setBusy(false); }
   }
 
-  async function setCover(row: Attachment) {
-    if (!project || !refreshProject) return;
+  async function setPicture(row: Attachment) {
+    if (!record || !refreshRecord) return;
     setBusy(true);setError('');setNotice('');
     try {
-      const coverFileId = project.coverFileId === row.id ? null : row.id;
-      await patch('projects/' + project.id,{ coverFileId,updatedAt:project.updatedAt });
-      await refreshProject();
-      setNotice(coverFileId ? 'Project cover saved.' : 'Project cover removed.');
+      const coverFileId = record.coverFileId === row.id ? null : row.id;
+      await patch(target + '/' + record.id,{ coverFileId,updatedAt:record.updatedAt });
+      await refreshRecord();
+      setNotice(coverFileId ? 'Picture saved.' : 'Picture removed.');
     } catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -120,11 +121,11 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
     <section className="panel">
       {!files && !error ? <p className="loading" role="status">Loading attachments…</p>
         : rows?.length ? <ul className="attachment-list">{rows.map(row => <li key={row.id}>
-          <File size={18} /><span className="row-copy"><strong>{row.name}</strong><small>Version {row.version} · {(row.size / 1024).toFixed(1)} KiB · {dateLabel(row.createdAt)}</small><small className="hash" title={row.hash}>SHA-256 {row.hash.slice(0,12)}…</small>{!!row.identicalModels?.length && <small>Identical file in {row.identicalModels.map(record => record.name).join(', ')}</small>}</span>
+          {raster.test(row.name) && !row.deletedAt ? <img className="file-thumb" alt="" loading="lazy" src={apiUrl('files/' + row.id + '?preview=1')} /> : <File size={18} />}<span className="row-copy"><strong>{row.name}</strong><small>{!target && origins[row.target] && origins[row.target] + ' · '}Version {row.version} · {(row.size / 1024).toFixed(1)} KiB · {dateLabel(row.createdAt)}</small><small className="hash" title={row.hash}>SHA-256 {row.hash.slice(0,12)}…</small>{!!row.identicalModels?.length && <small>Identical file in {row.identicalModels.map(record => record.name).join(', ')}</small>}</span>
           <div className="inline-actions">
             {!row.deletedAt && (raster.test(row.name) || (row.target === 'models' && /\.stl$/i.test(row.name))) && <button className="icon-button" aria-label={'Preview ' + row.name} onClick={() => setPreview(row)}><Eye size={17} /></button>}
             {!row.deletedAt && <a className="icon-button" aria-label={'Download ' + row.name} href={apiUrl('files/' + row.id)}><Download size={17} /></a>}
-            {project && !row.deletedAt && /\.(png|jpe?g|webp)$/i.test(row.name) && <button className="button" disabled={busy} onClick={() => void setCover(row)}>{project.coverFileId === row.id ? 'Remove cover' : 'Set as cover'}</button>}
+            {record && !row.deletedAt && raster.test(row.name) && <button className="button" disabled={busy} onClick={() => void setPicture(row)}>{record.coverFileId === row.id ? 'Remove picture' : 'Use as picture'}</button>}
             {model && !row.deletedAt && raster.test(row.name) && <button className="button" disabled={busy} onClick={() => void setModelThumbnail(row)}>{model.thumbnailId === row.id ? 'Remove thumbnail' : 'Use as thumbnail'}</button>}
             {owner && (row.deletedAt
               ? <button className="icon-button" aria-label={'Restore ' + row.name} disabled={busy} onClick={() => void change(row,true)}><RotateCcw size={17} /></button>

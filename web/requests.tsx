@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Inbox, Plus } from 'lucide-react';
-import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Pricing, type WorkRecord, type Workspace } from './api';
+import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Payments, type Pricing, type WorkRecord, type Workspace } from './api';
 import { count, input, materials, notes, requestFields, select } from './fields';
 import { FileManager, modelFormats } from './files';
 import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quotes';
 import { RecordTable } from './collections';
+import { PaymentPanel } from './payments';
+import { PhotoPanel } from './photos';
 import { BuildPicture, PrintPicture, StageBar } from './pictures';
 import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill, Swatch } from './ui';
 
@@ -38,22 +40,24 @@ export function RequestMessages({ messages,requester = 'Requester' }: { messages
   return <ul className="history-list">{messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : requester}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul>;
 }
 
+const owed = 'Money owed';
+
 export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create?: () => void; share?: ReactNode }) {
   const owner = actor.role === 'owner';
   const [filter, setFilter] = useState('');
-  const filtered = rows.filter(row => !filter || row.status === filter);
+  const filtered = rows.filter(row => !filter || (filter === owed ? num(row,'due') > 0 : row.status === filter));
   return <>
     <div className="page-heading"><div><h1>{owner ? 'Print requests' : 'My print requests'}</h1><p>{owner ? 'Review submissions and move approved work into the print queue.' : 'Send a model to the workshop and follow your request.'}</p></div>
       {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
     {share}
-    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
+    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{owner && <option>{owed}</option>}{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
     {filtered.length ? <RecordTable rows={filtered} open={open} mark={row => <PrintPicture row={row} />} columns={[
       {label:'Status',render:row => { const at = stepOf[str(row,'status')];return <span className="stage"><Pill status={str(row,'status')} />{at !== undefined && <StageBar at={Math.min(at,steps.length - 1)} of={steps.length} />}</span>; }},
       {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : str(row,'material') || '—'},
       {label:'Copies',render:row => num(row,'copies')},
-      {label:'Quote',render:row => typeof row.quote === 'number' ? cash(row.quote) : '—'},
+      {label:'Quote',render:row => typeof row.quote === 'number' ? <>{cash(row.quote)}{num(row,'due') > 0 && <small className="owed">{cash(num(row,'due'))} to pay</small>}</> : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
-    ]} /> : <section className="panel"><Empty picture={!filter && <BuildPicture category="3D printing" />} action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
+    ]} /> : <section className="panel"><Empty picture={!filter && <BuildPicture category="3D printing" />} action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter === owed ? 'Nobody owes you anything.' : filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
   </>;
 }
 
@@ -92,9 +96,11 @@ const transitions: Record<string,string[]> = {
   Quoted:['Under review','Awaiting clarification','Rejected'],
   Approved:['Cancelled'],Completed:['Collected'],
 };
+const paying = ['Approved','Queued','Printing','Completed','Collected'];
+const stopped = ['Cancelled','Rejected'];
 const reviewing = ['Submitted','Under review','Awaiting clarification','Quoted'];
 
-type RequestRecord = WorkRecord & { messages: Message[]; pricing: Pricing | null };
+type RequestRecord = WorkRecord & { messages: Message[]; pricing: Pricing | null; payments?: Payments };
 
 export function RequestView({ row, actor, data, close, refresh, printOpened }: {
   row: WorkRecord; actor: Actor; data?: Workspace; close: () => void; refresh: () => Promise<void>; printOpened: (id: string) => void;
@@ -161,7 +167,8 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
       </div>
       {action === 'review' && <section className="panel inset"><h3>Update review</h3><Form fields={[
         select('status','New status',choices,choices[0]), notes('message','Message'),
-      ]} close={() => setAction(undefined)} save={values => change('review',values)} submit="Save review" /></section>}
+      ]} close={() => setAction(undefined)} save={values => change('review',values)} submit="Save review" footer={values => values.status === 'Collected' && current.payments?.due
+        ? <p>{cash(current.payments.due)} is still to pay. You can record it after collection.</p> : null} /></section>}
       {action === 'quote' && <QuoteEditor path={base} pricing={pricing} settings={data?.settings} close={() => setAction(undefined)} send={terms => change('quote',terms)} />}
       {action === 'accept' && pricing && <section className="panel inset"><h3>Record acceptance</h3><Form fields={acceptanceFields} close={() => setAction(undefined)}
         save={values => change('accept',{ ...values,version:pricing.version })} submit="Record acceptance" /></section>}
@@ -174,8 +181,11 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         ? <><p>Send this to {str(record,'requester')}. It is shown once.</p><CopyLink label="Tracking link" value={tracking} /></>
         : <Form fields={[]} close={() => setAction(undefined)} submit="Create link" save={async () => { setTracking((await post<{ link:string }>(base + '/guest-link')).link); }}>{() => <p>Use this if they lost their link. The old link stops working.</p>}</Form>}</section>}
       {action === 'cancel' && <section className="panel inset"><Form fields={[]} close={() => setAction(undefined)} save={() => change('cancel')} submit="Confirm cancellation">{() => <p>The workshop will see this request as cancelled.</p>}</Form></section>}
+      {!owner && <PhotoPanel requestId={row.id} name={label(record)} owner={false} />}
       {pricing && <QuotePanel pricing={pricing} viewer={owner ? 'owner' : 'friend'} busy={busy}
         accept={!owner && status === 'Quoted' ? () => void press('accept',{ version:pricing.version }) : undefined} />}
+      {current.payments && <PaymentPanel payments={current.payments} canRecord={!stopped.includes(status) && (paying.includes(status) || Boolean(linkedPrint))} act={owner ? change : undefined} />}
+      {owner && <PhotoPanel requestId={row.id} name={label(record)} owner canShare={['Completed','Collected'].includes(status)} />}
       {owner && pricing && linkedPrint && <QuoteOutcome pricing={pricing} print={linkedPrint} />}
       <RequestFacts record={record} />
       <section><h3>Messages</h3><RequestMessages messages={current.messages} /></section>

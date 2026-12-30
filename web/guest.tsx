@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { File, RefreshCw } from 'lucide-react';
-import { api, errorText, label, str, type Message, type Pricing, type WorkRecord } from './api';
+import { api, errorText, label, str, type Message, type Payments, type Pricing, type WorkRecord } from './api';
 import { input, notes, requestFields } from './fields';
 import { modelFormats } from './files';
+import { PaymentPanel } from './payments';
+import { GuestPhotos } from './photos';
 import { BuildPicture } from './pictures';
 import { QuotePanel } from './quotes';
 import { RequestFacts, RequestMessages, RequestSteps } from './requests';
 import { CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
-type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[] };
+type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; payments?:Payments; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[]; photos?:{ id:string;name:string;size:number }[] };
 type Route = { page:'request' | 'track'; key:string };
 
 export function guestRoute(): Route | null {
@@ -122,12 +124,14 @@ function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; m
     <Feedback error={feedback.error}>{feedback.message}</Feedback>
     <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
     <RequestSteps status={status} />
+    {record.photos && <GuestPhotos photos={record.photos} name={label(record)} guestKey={link} />}
     {record.pricing && <QuotePanel pricing={record.pricing} viewer="friend" busy={busy} accept={status === 'Quoted'
       ? () => void run(async () => {
         try { await act('accept',{ version:record.pricing?.version }); }
         catch (failure) { await load().catch(() => undefined);throw failure; }
         return 'Quote accepted.';
       }) : undefined} />}
+    {record.payments && <PaymentPanel payments={record.payments} />}
     <section className="panel inset"><h2>Keep this link</h2><p>It is the only way back to this request. Anyone with the link can see and reply to it.</p><CopyLink label="Tracking link" value={location.href} /></section>
     <RequestFacts record={record} />
     <section><h2>Model files</h2>

@@ -43,6 +43,16 @@ MakerHub listens on this computer only by default, so these links do not work fr
 
 Open a request and use **Prepare quote**. Start from the production cost, a fixed price or free, then add labour or a discount if you want. **Check price** shows the result before anything is sent. The friend accepts the quote before the print can be queued, or you can use **Record acceptance** if they agreed elsewhere. Changing the price asks them to accept again. Save your usual labour rate, electricity rate and printer power in **Settings**.
 
+## Record payments and share photos
+
+An accepted quote shows what is paid and what is still owed. Use **Record payment** when a friend has paid you by PayNow, cash or bank transfer, and **Record refund** if you give money back. MakerHub only keeps the record and never moves money. Choose **Money owed** in **Print requests** to list what is outstanding.
+
+When a print is finished, use **Add a photo** on its request. The friend sees a photo only after you press **Share photo**. Location details are removed first.
+
+## Add your own pictures
+
+Open a project, a part or a line in **Bill of materials** and use **Add picture**. Choose a photo, or copy a screenshot and paste it. Component specifications have the same action in a project's **Plan** tab. Friends cannot see these pictures.
+
 ## Explore the isolated demo
 
 ```sh

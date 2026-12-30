@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { atomic } from '../server/db.mjs';
 import { createAccount } from '../server/auth.mjs';
 import { addRequest, changeStock, receive, requestAction, saveRecord } from '../server/workspace.mjs';
@@ -41,5 +42,11 @@ export function seedDemo(db) {
     receive(db,prior.id);
     const request = addRequest(db,friend,{ name:'Headphone stand bracket',modelUrl:'https://example.test/models/stand',copies:2,material:'PETG',colour:'Graphite',intendedUse:'Indoor desk setup.' });
     requestAction(db,owner,request.id,'message',{ message:'Is the bracket intended for a thick or thin desktop?' });
+    const clips = addRequest(db,friend,{ name:'Cable clips',modelUrl:'https://example.test/models/clips',copies:6,material:'PLA',colour:'Orange' });
+    requestAction(db,owner,clips.id,'quote',{ previousVersion:0,base:'fixed',price:12 });
+    requestAction(db,friend,clips.id,'accept',{ version:1 });
+    const print = requestAction(db,owner,clips.id,'convert',{}).value;
+    saveRecord(db,'prints',{ status:'Completed' },print.id,true);
+    requestAction(db,owner,clips.id,'payment',{ kind:'payment',amount:5,method:'PayNow',paidOn:days(0),id:randomUUID() });
   });
 }

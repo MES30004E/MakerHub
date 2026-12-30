@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { HttpError, costPrint, validate } from './domain.mjs';
-import { fromCents, roundedDivision, toCents } from './money.mjs';
+import { fromCents, hundredths, roundedDivision, toCents } from './money.mjs';
 
-const hundredths = max => z.number().min(0).max(max)
-  .refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,'Use up to two decimal places.');
 const amount = max => z.number().min(0).max(max).optional();
 const costFields = {
   grams:amount(1_000_000),minutes:amount(1_000_000),ratePerKg:amount(100_000),watts:amount(5000),
@@ -69,6 +67,16 @@ const quoteRows = (db,id) => db.prepare('SELECT * FROM request_quotes WHERE requ
   .map(row => ({ ...row,data:JSON.parse(row.data) }));
 
 export const latestQuote = (db,id) => quoteRows(db,id)[0];
+
+const agreed = ['Approved','Queued','Printing','Completed','Collected'];
+
+/** What the requester has agreed to pay. A price they have not accepted yet is waiting, and no quote means no price. */
+export function agreedPrice(db,request) {
+  const quote = latestQuote(db,request.id);
+  if (!quote) return { state:'none',cents:null };
+  const settled = quote.accepted_at || agreed.includes(request.status) || db.prepare('SELECT 1 FROM prints WHERE request_id=?').get(request.id);
+  return settled ? { state:'agreed',cents:toCents(quote.data.total) } : { state:'waiting',cents:null };
+}
 
 export function quoteView(db,id,role) {
   const rows = quoteRows(db,id);

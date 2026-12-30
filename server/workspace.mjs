@@ -4,6 +4,7 @@ import { modelById } from './models.mjs';
 import { acceptQuote, latestQuote, previewQuote, quotedPrint, quoteView, sendQuote } from './quotes.mjs';
 import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput, purchaseSharesInput } from './domain.mjs';
 import { divideCost } from './money.mjs';
+import { paymentView, recordPayment, removePayment } from './payments.mjs';
 
 export const collections = ['projects', 'tasks', 'inventory', 'bom', 'purchases', 'prints'];
 const now = () => new Date().toISOString();
@@ -175,13 +176,15 @@ export function materialPlan(db, id) {
   };
 }
 
+export function checkPicture(db, target, id, fileId) {
+  const file = db.prepare('SELECT name FROM files WHERE id=? AND target=? AND target_id=? AND deleted_at IS NULL').get(fileId,target,id);
+  if (!file || !/\.(png|jpe?g|webp)$/i.test(file.name)) throw new HttpError(400, 'Choose an image attached to this record.');
+}
+
 function checkLinks(db, kind, id, data, prior) {
   if (data.projectId) rowFor(db, 'projects', data.projectId);
   if (data.modelId) modelById(db,data.modelId);
-  if (data.coverFileId && data.coverFileId !== JSON.parse(prior?.data ?? '{}').coverFileId) {
-    const cover = db.prepare("SELECT name FROM files WHERE id=? AND target='projects' AND target_id=? AND deleted_at IS NULL").get(data.coverFileId,id);
-    if (!cover || !/\.(png|jpe?g|webp)$/i.test(cover.name)) throw new HttpError(400, 'Choose a raster image linked to this project.');
-  }
+  if (data.coverFileId && data.coverFileId !== JSON.parse(prior?.data ?? '{}').coverFileId) checkPicture(db,kind,id,data.coverFileId);
   if (data.relatedId) {
     if (data.relatedId === id) throw new HttpError(400, 'Select a different related project.');
     rowFor(db, 'projects', data.relatedId);
@@ -447,13 +450,13 @@ export function requests(db, actor) {
   const rows = actor.role === 'owner'
     ? db.prepare(requestRows + "WHERE r.submitted_at IS NOT NULL" + order).all()
     : db.prepare(requestRows + 'WHERE r.account_id=?' + order).all(actor.id);
-  return rows.map(row => requestView(row, actor));
+  return rows.map(row => ({ ...requestView(row, actor), ...(actor.role === 'owner' && { due: paymentView(db, row, actor.role).due }) }));
 }
 
 export function requestDetail(db, actor, id) {
   const row = visibleRequest(db, actor, id);
   const messages = db.prepare('SELECT id,role,body AS message,created_at AS createdAt FROM messages WHERE request_id=? ORDER BY created_at,rowid').all(id);
-  return { ...requestView(row, actor), messages, pricing: quoteView(db, id, actor.role) };
+  return { ...requestView(row, actor), messages, pricing: quoteView(db, id, actor.role), payments: paymentView(db, row, actor.role) };
 }
 
 export function addRequest(db, actor, input) {
@@ -512,6 +515,10 @@ export function requestAction(db, actor, id, action, input) {
   if (action === 'quote-preview') return { status: 200, value: previewQuote(db, row, input) };
   if (action === 'quote') {
     sendQuote(db, row, input, now());
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
+  if (action === 'payment' || action === 'remove-payment') {
+    (action === 'payment' ? recordPayment : removePayment)(db, row, input, now());
     return { status: 200, value: requestDetail(db, actor, id) };
   }
   if (action === 'review') {

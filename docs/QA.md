@@ -1,19 +1,16 @@
-# QA checklist: 0.2.1
+# QA checklist: 0.3.0
 
-This version tidies the screens and draws the workshop from its records: projects, filament, stock and the coming days. The agent walked sections 1 to 4 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records, and all 19 scripted steps passed at both sizes. It also looked at every page and the main dialogs in the light and dark themes.
+This version adds payment records, photos of finished prints and your own pictures. The agent walked sections 1 to 3 on 31 December 2026, in Chrome at 1440 and 390 pixels wide with made-up records. All 17 scripted steps passed at both sizes, and so did the 19 steps from version 0.2.1. It also looked at every changed screen at both sizes, in light and dark on the phone and light on the desktop.
 
 ## Your short check
 
 These are the parts only you can judge. They take a few minutes.
 
-- [ ] Open **Print requests** and use **Create request link**, then **See what friends see**. Is it easy to find, and would a friend understand the form?
-- [ ] Look at the **Overview**. Does it still feel like a wall of text? Does **Needs your attention** list the right things first?
-- [ ] Look at the project drawings. Is it clear that they fill up from the bottom as tasks are finished? A cover photo replaces the drawing.
-- [ ] In **Coming up**, press a marked day. Only that day's tasks are listed. Press it again to see them all.
-- [ ] Go through the menu. Is everything in the group where you would look for it?
-- [ ] Open a project and switch between its tabs, then open a request. Does anything still jump, feel crowded or look out of place?
-- [ ] Follow a request as a friend. Does the line from **Sent** to **Ready** make its progress clear?
-- [ ] In **Inventory** and **Print queue**, do the reel colours look close enough to your real filament? A reel drawn with broken lines has no full weight recorded, so MakerHub does not guess how much is left.
+- [ ] Add a real photo from your phone or camera to a project and to a part. Does it look right in the cards and lists?
+- [ ] Take a screenshot, open **Add picture** on something and paste it. Is it quicker than saving a file first?
+- [ ] Open **Cable clips** in **Print requests**. Is it clear at a glance what is paid and what is still owed?
+- [ ] Look at the same request as `friend`. Are you happy with everything they can see?
+- [ ] Share a photo, then stop sharing it. Was it always clear who could see it?
 
 ## Start
 
@@ -22,84 +19,45 @@ npm run build
 npm run demo
 ```
 
-Open [http://127.0.0.1:4181](http://127.0.0.1:4181) and sign in as `owner` with the password shown in the terminal. The demo uses made-up records and never touches your workshop. Stopping it deletes everything entered, so finish a section before stopping.
+Open [http://127.0.0.1:4181](http://127.0.0.1:4181) and sign in as `owner` with the password shown in the terminal. The demo uses made-up records and never touches your workshop. Stopping it deletes everything entered, so finish a section before stopping. A demo that was already running must be restarted to get this version.
 
-Use a private browser window for the friend or guest, so both stay signed in. Do section 2 or 3 again with a phone-sized window.
+Use a private browser window for `friend`, so both stay signed in. Do each section again with a phone-sized window.
 
-## 1. Parts and purchases
+## 1. Payments
 
-- [ ] In **Projects**, open **Workshop storage wall**, then **Plan**, and add a **New specification** with quantity 1. Use **Choose stock part** on it and pick **Digital temperature sensor**. The part appears on the project's BOM and stock does not change.
-- [ ] In the supplier panel that opens, add two supplier offers with different pack sizes, then use **Compare offers**. The cheapest whole order is listed first.
-- [ ] Open **Sensor enclosure**, then **Parts**, and add **M3 × 12 socket screw** with 6 required.
-- [ ] In **Purchases**, open **M3 fastener refill** and use **Split between projects**: 14 for the storage wall and 6 for the enclosure. The editor says 13 and 6 screws are still needed and that 3 unreserved screws can cover part of that. The estimates show S$2.87 and S$1.23.
-- [ ] Use **Mark received**. **Inventory** shows 23 screws available and 5 reserved, 28 in total, and the split can no longer be edited.
+- [ ] As `owner`, open **Print requests**. **Cable clips** shows S$12.00 with S$7.00 to pay. Choose **Money owed** in the filter. Only **Cable clips** is listed.
+- [ ] Open it and use **Record payment**. The amount starts at 7. Change it to 8, choose **Cash**, add a private note and save. The panel says **Overpaid by S$1.00**.
+- [ ] Use **Record refund**. The amount starts at 1. Save it. The panel says **Paid in full**.
+- [ ] Try to record a refund of S$100. It is refused.
+- [ ] Remove the S$8.00 payment. MakerHub asks first and names the entry. It stays in the list, crossed out, and S$8.00 is to pay.
+- [ ] Try to remove the S$5.00 payment. MakerHub asks you to remove the refund first.
+- [ ] As `friend`, open the request. The balance, the payment and the refund are there. Your notes and the removed entry are not, and there is nothing to press.
 
-## 2. A friend with an account
+## 2. Photos of a finished print
 
-- [ ] As `owner`, open **Print requests**, then **Headphone stand bracket** (2 copies), and use **Prepare quote** with:
+- [ ] As `owner`, in **Cable clips**, use **Add a photo** and choose one. You see a preview. As `friend`, refresh: the photo is not there yet.
+- [ ] Use **Share photo**. As `friend`, refresh and open the request. The photo is there and grows when you press it.
+- [ ] As `owner`, use **Stop sharing**. As `friend`, refresh. It is gone.
+- [ ] Use **Update review** and choose **Collected**. A reminder says how much is still to pay. You can save anyway.
+- [ ] Open **Headphone stand bracket**. It is not finished, so it has no photos or payments.
 
-  | Field | Value |
-  | --- | --- |
-  | Starting price | Production cost |
-  | Filament per copy | 60 g |
-  | Filament price | S$20 per kg |
-  | Consumables | S$0.60 |
-  | Labour or design | Hourly, 1 hour at S$10 |
-  | Discount | Amount, S$3 |
+## 3. Your own pictures
 
-- [ ] **Check price** shows a total of S$10.00 and an estimated production cost of S$3.00. Send it. The request changes to **Quoted** and cannot be added to the print queue yet.
-- [ ] As `friend`, in the private window, open the request. The total and the lines behind it are clear, and **Accept quote** is there. Do not accept yet.
-- [ ] As `owner`, use **Change quote** to send a different price. As `friend`, without refreshing, use **Accept quote**. It is refused, and the new price appears.
-- [ ] As `friend`, accept the new price. As `owner`, reopen the request. It is **Approved** and can be added to the print queue.
-- [ ] Add it to the queue, then reopen the request. **Cost and price** is shown and the quote can no longer be changed.
-
-## 3. A guest without an account
-
-- [ ] As `owner`, in **Print requests**, use **Create request link**. Open the link in the private window.
-- [ ] Send a request with a name, a budget and a model link. The tracking page opens.
-- [ ] As `owner`, find the request, marked **Guest**. Send a **Fixed price** quote with some production costs filled in. The guest sees the price and none of the costs.
-- [ ] Use **Record acceptance** with a note, as if the friend agreed in a chat. The request changes to **Approved**.
-- [ ] Send a second guest request and quote it as **Free**. It is approved without the guest accepting.
-- [ ] Use **New tracking link** on a guest request. The old link stops working and the new one opens the request.
-
-## 4. Settings
-
-- [ ] Save a usual labour rate, electricity rate and printer power. They are filled in when you prepare a first quote for a request.
-- [ ] Members and invitations are under **Workspace and people**. Downloads are under **Exports and backup**.
+- [ ] Open **Workshop storage wall** in **Projects** and use **Add picture**. After saving, it replaces the drawing in the project, on its card and on the overview.
+- [ ] Open **M3 × 12 socket screw** in **Inventory** and add a picture. It also appears in **Bill of materials** and **Purchases**, because those use the same part.
+- [ ] In **Bill of materials**, open **Digital temperature sensor** and add a picture. This one belongs to the needed part only.
+- [ ] Open **Files**. Each picture is named after its record.
+- [ ] Open the project again, then **Change picture** and **Remove picture**. The drawing returns and the file is still in **Files**.
 
 ## Found and fixed
 
 | Problem | Level |
 | --- | --- |
-| The friend request link was at the bottom of Settings, and Print requests did not mention it | Normal |
-| The menu had twelve items in groups called Workspace and Workshop | Normal |
-| Dialogs were centred, so they jumped when a tab changed their height | Normal |
-| The overview counted low stock twice and showed a printer box with no information | Normal |
-| Import and export buttons competed with the main button on every list | Normal |
-| Settings was one long page with several save buttons | Normal |
-| On a phone, the project filters shrank to one letter | Normal |
-| Much of the text was 10 to 12 pixels high | Normal |
-
-The second pass, on 31 December 2026, changed the look:
-
-| Problem | Level |
-| --- | --- |
-| The dark menu was the strongest thing on every page | Normal |
-| Orange marked links, progress and buttons, so the main action did not stand out | Normal |
-| Every status had a coloured box, so real problems did not stand out | Normal |
-| Overdue tasks, new requests and low stock were spread over three places on the overview | Normal |
-| Friends saw a status word but not how far their request had come | Normal |
-
-The third pass, on 31 December 2026, replaced text with pictures:
-
-| Problem | Level |
-| --- | --- |
-| The screens were still mostly text, with nothing to tell projects or filament apart at a glance | Normal |
-| Stock, budgets and parts needed were numbers with no sense of how close they were to a limit | Normal |
-| A nearly empty reel looked completely empty | Normal |
-| White filament could not be seen on the light reel, or grey on the dark one | Normal |
-| Between midnight and 08:00 in Singapore, the demo's sample deadlines were a day early | Normal |
-| The browser tab had no icon | Normal |
+| On a phone, a file name was squeezed to one letter per line beside **Remove picture** | Normal |
+| Every added picture was called picture.jpg, so **Files** could not tell them apart | Normal |
+| With two picture panels open, a pasted screenshot went into both | Normal |
+| Text pasted into a field could be ignored while a picture panel was open | Normal |
+| On a phone, the buttons for removing a payment were split over two lines | Normal |
 
 ## Report
 
@@ -113,4 +71,4 @@ What happened:
 Level: Blocker, Normal or Idea
 ```
 
-Version 0.2.0 was released locally on 30 December 2026. Problems found in this check are fixed before 0.2.1 is released.
+The [0.2.1](ROADMAP.md) screens are part of this version. Problems found in this check are fixed before 0.3.0 is released.

@@ -27,6 +27,14 @@ export type Pricing = PricedQuote & {
   version: number; note: string; createdAt: string; acceptedAt: string | null; acceptedBy: Acceptance;
   terms?: Values; acceptanceNote?: string; history?: { version: number; total: number; createdAt: string; acceptedBy: Acceptance }[];
 };
+export type Payment = {
+  id: string; kind: 'payment' | 'refund'; amount: number; method: string; paidOn: string; createdAt: string;
+  note?: string; removedAt?: string | null;
+};
+export type Payments = {
+  state: 'agreed' | 'waiting' | 'none' | 'closed'; price: number | null; paid: number; refunded: number;
+  due: number | null; overpaid: number | null; entries: Payment[];
+};
 export type Model = {
   id:string; name:string; description:string; tags:string[]; collections:string[]; sourceUrl:string; licence:string;
   parentId:string|null; thumbnailId:string|null; updatedAt:string;
@@ -82,6 +90,8 @@ export const str = (row: WorkRecord | Values, key: string) => typeof row[key] ==
 export const num = (row: WorkRecord | Values, key: string) => typeof row[key] === 'number' ? row[key] : 0;
 export const label = (row: WorkRecord | Values) => str(row, 'name') || str(row, 'title');
 export const dateLabel = (value: string) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value.length === 10 ? value + 'T00:00:00' : value)) : '—';
+/** Today where the person is, which is not always the UTC date. */
+export const localToday = (now = new Date()) => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0,10);
 export const cash = (value: number, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, currencyDisplay: currency === 'SGD' ? 'narrowSymbol' : 'code' }).format(value).replace(/^\$/, 'S$');
 /** Like cash, but keeps the extra decimals of unit prices such as S$1.075. */
 export const exactCash = (value: number | string, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, currencyDisplay: currency === 'SGD' ? 'narrowSymbol' : 'code', maximumFractionDigits: 8 }).format(Number(value)).replace(/^\$/, 'S$');
