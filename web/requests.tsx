@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Inbox, Plus } from 'lucide-react';
-import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type WorkRecord, type Workspace } from './api';
+import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Pricing, type WorkRecord, type Workspace } from './api';
 import { count, input, materials, notes, requestFields, select } from './fields';
 import { FileManager, modelFormats } from './files';
+import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quotes';
 import { RecordTable } from './collections';
 import { CopyLink, Empty, ExternalLink, Feedback, FileInput, Form, Modal, Pill } from './ui';
 
@@ -70,21 +71,22 @@ export function NewRequest({ close, saved }: { close: () => void; saved: (row: W
 }
 
 const transitions: Record<string,string[]> = {
-  Submitted:['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
-  'Under review':['Awaiting clarification','Quoted','Approved','Rejected'],
-  'Awaiting clarification':['Under review','Quoted','Approved','Rejected'],
-  Quoted:['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  Submitted:['Under review','Awaiting clarification','Approved','Rejected'],
+  'Under review':['Awaiting clarification','Approved','Rejected'],
+  'Awaiting clarification':['Under review','Approved','Rejected'],
+  Quoted:['Under review','Awaiting clarification','Rejected'],
   Approved:['Cancelled'],Completed:['Collected'],
 };
+const reviewing = ['Submitted','Under review','Awaiting clarification','Quoted'];
 
-type RequestRecord = WorkRecord & { messages: Message[] };
+type RequestRecord = WorkRecord & { messages: Message[]; pricing: Pricing | null };
 
 export function RequestView({ row, actor, data, close, refresh, printOpened }: {
   row: WorkRecord; actor: Actor; data?: Workspace; close: () => void; refresh: () => Promise<void>; printOpened: (id: string) => void;
 }) {
   const [current,setCurrent] = useState<RequestRecord>();
   const [error,setError] = useState('');
-  const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel' | 'link'>();
+  const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel' | 'link' | 'quote' | 'accept'>();
   const [busy,setBusy] = useState(false);
   const [tracking,setTracking] = useState('');
   const owner = actor.role === 'owner';
@@ -108,33 +110,49 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         setAction(undefined);
         await refresh();
       }
-    } catch (error) {
-      if (action) throw error;
-      setError(errorText(error));
     } finally { setBusy(false); }
+  }
+
+  // Buttons outside a form show their own errors, and reload so a changed price replaces the old one.
+  async function press(step: string, values?: unknown) {
+    try { await change(step,values); }
+    catch (failure) {
+      setError(errorText(failure));
+      await api<RequestRecord>(base).then(setCurrent).catch(() => undefined);
+    }
   }
 
   const record = current ?? row;
   const status = str(record,'status');
-  const choices = transitions[status] ?? [];
+  const pricing = current?.pricing ?? null;
+  const unaccepted = Boolean(pricing && !pricing.acceptedBy);
+  const choices = (transitions[status] ?? []).filter(choice => choice !== 'Approved' || !unaccepted);
   return <Modal onClose={close} title={label(record)} wide><div className="detail-body">
     <Feedback error={error} />
     {!current && !error && <p className="loading" role="status">Loading request…</p>}
     <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}{record.guest && <small className="guest-tag">Guest</small>}</span>}</div>
     <RequestFacts record={record} />
     {current && <>
+      {pricing && <QuotePanel pricing={pricing} viewer={owner ? 'owner' : 'friend'} busy={busy}
+        accept={!owner && status === 'Quoted' ? () => void press('accept',{ version:pricing.version }) : undefined} />}
+      {owner && pricing && linkedPrint && <QuoteOutcome pricing={pricing} print={linkedPrint} />}
       <div className="inline-actions detail-actions">
+        {owner && !linkedPrint && [...reviewing,'Approved'].includes(status) && <button className="button" onClick={() => setAction('quote')}>{pricing ? 'Change quote' : 'Prepare quote'}</button>}
+        {owner && unaccepted && reviewing.includes(status) && <button className="button" onClick={() => setAction('accept')}>Record acceptance</button>}
         {owner && choices.length > 0 && <button className="button" onClick={() => setAction('review')}>Update review</button>}
         {owner && status === 'Approved' && <button className="button primary" onClick={() => setAction('convert')}>Add to print queue</button>}
         {owner && record.guest && <button className="button" onClick={() => { setTracking('');setAction('link'); }}>New tracking link</button>}
         {owner && linkedPrint && <button className="button" onClick={() => printOpened(linkedPrint.id)}>Open print job</button>}
-        {!owner && status === 'Draft' && <button className="button primary" disabled={busy} onClick={() => void change('submit')}>Submit draft</button>}
+        {!owner && status === 'Draft' && <button className="button primary" disabled={busy} onClick={() => void press('submit')}>Submit draft</button>}
         {!owner && ['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <button className="button" onClick={() => setAction('cancel')}>Cancel request</button>}
         {!['Draft','Collected','Cancelled','Rejected'].includes(status) && <button className="button" onClick={() => setAction('message')}>Add message</button>}
       </div>
       {action === 'review' && <section className="panel inset"><h3>Update review</h3><Form fields={[
-        select('status','New status',choices,choices[0]), input('quote','Quote (SGD)',{ kind:'number',min:0,step:'0.01',initial:typeof record.quote === 'number' ? record.quote : undefined }), notes('message','Message'),
+        select('status','New status',choices,choices[0]), notes('message','Message'),
       ]} close={() => setAction(undefined)} save={values => change('review',values)} submit="Save review" /></section>}
+      {action === 'quote' && <QuoteEditor path={base} pricing={pricing} settings={data?.settings} close={() => setAction(undefined)} send={terms => change('quote',terms)} />}
+      {action === 'accept' && pricing && <section className="panel inset"><h3>Record acceptance</h3><Form fields={acceptanceFields} close={() => setAction(undefined)}
+        save={values => change('accept',{ ...values,version:pricing.version })} submit="Record acceptance" /></section>}
       {action === 'convert' && <section className="panel inset"><h3>Add a print job</h3><Form fields={[
         select('material','Print material',materials,str(record,'material')), count('copies','Copies',num(record,'copies'),{ min:1,max:1000 }),
         input('colour','Colour',{ initial:str(record,'colour') }), input('nozzle','Nozzle (mm)'), input('layer','Layer height (mm)'), notes('notes','Job notes'),

@@ -130,7 +130,7 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
               ? <button className="icon-button" aria-label={'Restore ' + row.name} disabled={busy} onClick={() => void change(row,true)}><RotateCcw size={17} /></button>
               : <button className="icon-button" aria-label={'Trash ' + row.name} disabled={busy} onClick={() => setTrash(row)}><Trash2 size={17} /></button>)}
           </div>
-        </li>)}</ul> : <Empty>{showTrash ? 'Trash is empty.' : 'No matching attachments.'}</Empty>}
+        </li>)}</ul> : <Empty>{showTrash ? 'Trash is empty.' : query ? 'No matching attachments.' : 'No attachments yet.'}</Empty>}
     </section>
     {preview && (raster.test(preview.name) ?
       <Modal title={preview.name} onClose={() => setPreview(undefined)}><div className="image-preview"><img src={apiUrl('files/' + preview.id + '?preview=1')} alt={preview.name} /></div></Modal> :

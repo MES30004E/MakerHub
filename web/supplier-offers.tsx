@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { api, errorText, num, patch, post, type WorkRecord, type Workspace, type Values } from './api';
+import { api, counted, errorText, exactCash, num, patch, post, type WorkRecord, type Workspace, type Values } from './api';
 import { count, input, notes } from './fields';
 import { Empty, Feedback, Form } from './ui';
 
@@ -73,12 +73,12 @@ export function SupplierOffers({ item,workspace,bom,refresh,openPurchase }: {
     </div>
     <Feedback error={error} />
     {error && <button className="button" onClick={() => setRefreshOffers(value => value + 1)}>Reload supplier offers</button>}
-    {!bom && demand.projects > 0 && <p>{demand.projects} {demand.projects === 1 ? 'project uses' : 'projects use'} this stock part · {demand.shortage} more units after available stock and planned purchases.</p>}
+    {!bom && demand.projects > 0 && <p>{demand.projects} {demand.projects === 1 ? 'project uses' : 'projects use'} this stock part · {demand.shortage} more {demand.shortage === 1 ? 'unit' : 'units'} after available stock and planned purchases.</p>}
     {offers?.length === 0 && <Empty>Save a supplier variant and pack price to compare order costs.</Empty>}
     {offers?.map(offer => <div className="context-requirement" key={offer.id}>
       <h4>{offer.supplier} · {offer.variant}</h4>
-      <p>{offer.currency} {offer.packPrice} per pack · {offer.packSize} per pack · {offer.minimumPacks} pack minimum</p>
-      {offer.tiers.length > 0 && <p>Price breaks · {offer.tiers.map(tier => tier.minimumPacks + '+ packs at ' + tier.packPrice).join(' · ')}</p>}
+      <p>{exactCash(offer.packPrice,offer.currency)} {offer.packSize === 1 ? 'each' : 'per pack of ' + offer.packSize} · minimum order {counted(offer.minimumPacks,'pack')}</p>
+      {offer.tiers.length > 0 && <p>Price breaks · {offer.tiers.map(tier => tier.minimumPacks + '+ packs at ' + exactCash(tier.packPrice,offer.currency)).join(' · ')}</p>}
       <div className="inline-actions">
         <button className="text-action" onClick={() => { setEdit(undefined);setComparing(false);setActive({ offer }); }}>Calculate purchase</button>
         <button className="text-action" onClick={() => { setActive(undefined);setComparing(false);setEdit(offer); }}>Edit offer</button>
@@ -112,14 +112,14 @@ function OfferComparison({ itemId,offers,suggested,bomId,close,choose }: {
   return <section className="context-requirement" aria-label="Offer comparison">
     <h4>Compare offers</h4>
     {compared ? <div className="editor">
-      <p className="muted-text">Estimated totals for {compared.quantity} units, lowest first. Shipping and other charges are not included.</p>
+      <p className="muted-text">Estimated totals for {counted(compared.quantity,'unit')}, lowest first. Shipping and other charges are not included.</p>
       {compared.rows.map(({ offer,quote,error,lowest }) => <article className="context-requirement" key={offer.id} aria-label={offer.supplier + ' · ' + offer.variant}>
         <h4>{offer.supplier} · {offer.variant}{lowest && ' · Lowest estimate'}</h4>
         {quote ? <dl className="context-facts">
-          <div><dt>Estimated SGD</dt><dd>{quote.estimatedSgd ?? 'Exchange rate needed'}</dd></div>
-          <div><dt>SGD per stock unit</dt><dd>{quote.unitSgd ?? '—'}</dd></div>
-          <div><dt>Order size</dt><dd>{quote.packs} {quote.packs === 1 ? 'pack' : 'packs'} · {quote.orderedUnits} units</dd></div>
-          <div><dt>Listing subtotal</dt><dd>{quote.currency} {quote.originalTotal}</dd></div>
+          <div><dt>Estimated total</dt><dd>{quote.estimatedSgd === null ? 'Exchange rate needed' : exactCash(quote.estimatedSgd)}</dd></div>
+          <div><dt>Cost per unit</dt><dd>{quote.unitSgd === null ? '—' : exactCash(quote.unitSgd)}</dd></div>
+          <div><dt>Order size</dt><dd>{counted(quote.packs,'pack')} · {counted(quote.orderedUnits,'unit')}</dd></div>
+          <div><dt>Listing subtotal</dt><dd>{exactCash(quote.originalTotal,quote.currency)}</dd></div>
         </dl> : <p>{error}</p>}
         {quote && <div className="inline-actions"><button className="text-action" onClick={() => choose({ offer,quantity:compared.quantity,sgdRate:compared.rates[offer.currency] })}>Use this offer</button></div>}
       </article>)}
@@ -147,11 +147,11 @@ function OfferCalculator({ offer,suggested,sgdRate,bomId,close,saved }: {
     <h4>Purchase estimate · {offer.variant}</h4>
     {calculated ? <div className="editor">
       <dl className="context-facts">
-        <div><dt>Order size</dt><dd>{calculated.quote.packs} packs · {calculated.quote.orderedUnits} stock units</dd></div>
-        <div><dt>Price per pack</dt><dd>{offer.currency} {calculated.quote.packPrice}</dd></div>
-        <div><dt>Listing subtotal</dt><dd>{calculated.quote.currency} {calculated.quote.originalTotal}</dd></div>
-        <div><dt>Estimated SGD</dt><dd>{calculated.quote.estimatedSgd ?? 'Exchange rate needed'}</dd></div>
-        <div><dt>Estimated SGD per stock unit</dt><dd>{calculated.quote.unitSgd ?? '—'}</dd></div>
+        <div><dt>Order size</dt><dd>{counted(calculated.quote.packs,'pack')} · {counted(calculated.quote.orderedUnits,'unit')}</dd></div>
+        <div><dt>Price per pack</dt><dd>{exactCash(calculated.quote.packPrice,offer.currency)}</dd></div>
+        <div><dt>Listing subtotal</dt><dd>{exactCash(calculated.quote.originalTotal,calculated.quote.currency)}</dd></div>
+        <div><dt>Estimated total</dt><dd>{calculated.quote.estimatedSgd === null ? 'Exchange rate needed' : exactCash(calculated.quote.estimatedSgd)}</dd></div>
+        <div><dt>Cost per unit</dt><dd>{calculated.quote.unitSgd === null ? '—' : exactCash(calculated.quote.unitSgd)}</dd></div>
       </dl>
       <p className="muted-text">Shipping and other charges can be recorded on the purchase.</p>
       <Feedback error={error} />

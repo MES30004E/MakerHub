@@ -1,10 +1,30 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { demoPassword } from '../scripts/demo-data.mjs';
+import { demoOrigin, expect, test } from './fixtures/browser';
 
-async function signIn(page: Page, username: string) {
+async function signInWithForm(page: Page, username: string) {
   await page.goto('/');
   await page.getByLabel('Username').fill(username);
-  await page.getByLabel('Password').fill('makerhub-local-demo-2026');
+  await page.getByLabel('Password').fill(demoPassword);
   await page.getByRole('button',{ name:'Sign in' }).click();
+}
+
+/** Signs in through the API. The overview, validation and account-change journeys cover the form itself. */
+async function signIn(page: Page, username: string) {
+  const origin = demoOrigin();
+  const response = await page.request.post(origin + '/api/session',{ data:{ username,password:demoPassword },headers:{ Origin:origin } });
+  expect(response.ok()).toBe(true);
+  await page.goto('/');
+}
+
+async function sendFixedQuote(dialog: Locator, open: string, price: string) {
+  await dialog.getByRole('button',{ name:open }).click();
+  await dialog.getByLabel('Starting price').selectOption('Fixed price');
+  await dialog.getByRole('spinbutton',{ name:'Price (SGD)',exact:true }).fill(price);
+  await dialog.getByRole('button',{ name:'Check price' }).click();
+  await dialog.getByRole('button',{ name:'Send quote' }).click();
+  await expect(dialog.getByRole('button',{ name:'Change quote' })).toBeVisible();
+  await expect(dialog.getByRole('button',{ name:'Send quote' })).toHaveCount(0);
 }
 
 async function navigate(page: Page, title: string) {
@@ -14,10 +34,173 @@ async function navigate(page: Page, title: string) {
   await page.getByRole('navigation',{ name:'Workshop' }).getByRole('link',{ name:title,exact:true }).click();
 }
 
-test('workshop overview, stored filters, search and both themes render without overflow', async ({ page },testInfo) => {
+// The longest journeys come first so that other tests can run beside them.
+test('a guest requests a print from a shared link and follows it without an account', async ({ page,browser },testInfo) => {
   const errors: string[] = [];
   page.on('pageerror',error => errors.push(error.message));
   await signIn(page,'owner');
+  await navigate(page,'Settings');
+  await expect(page.getByLabel('App name')).toHaveValue('MakerHub');
+  await page.getByRole('button',{ name:'Create request link' }).click();
+  const link = await page.getByLabel('Request link').inputValue();
+  await expect(page.getByText('(guest)')).toHaveCount(0);
+  await page.getByLabel('Request link').scrollIntoViewIfNeeded();
+  await page.screenshot({ path:testInfo.outputPath('guest-link.png') });
+  const context = await browser.newContext({ ...testInfo.project.use });
+  const name = 'Desk hook ' + testInfo.project.name;
+  try {
+    const guest = await context.newPage();
+    guest.on('pageerror',error => errors.push(error.message));
+    await guest.goto(link);
+    await expect(guest.getByRole('heading',{ name:'Request a print' })).toBeVisible();
+    await guest.getByLabel('Your name').fill('Sam');
+    await guest.getByLabel('Request name').fill(name);
+    await guest.getByLabel('Budget (SGD)').fill('15');
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByRole('alert')).toContainText('Add a model URL or choose a model file.');
+    await guest.screenshot({ path:testInfo.outputPath('guest-form.png'),fullPage:true });
+    await guest.getByLabel('Attach a model').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('not a model') });
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByRole('alert')).toContainText('Your request is saved but not sent.');
+    await expect(guest.getByRole('button',{ name:'Send request' })).toBeDisabled();
+    await guest.getByLabel('Add a model file').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('solid hook\nendsolid hook\n') });
+    await guest.getByRole('button',{ name:'Upload' }).click();
+    await expect(guest.getByText('hook.stl added.')).toBeVisible();
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByText('Request sent.')).toBeVisible();
+    const tracking = await guest.getByLabel('Tracking link').inputValue();
+
+    await page.reload();
+    await navigate(page,'Print requests');
+    await expect(page.getByRole('row',{ name:new RegExp(name) })).toContainText('Guest');
+    await page.getByRole('button',{ name,exact:true }).click();
+    const dialog = page.getByRole('dialog',{ name });
+    await expect(dialog.getByText('S$15.00')).toBeVisible();
+    await dialog.getByRole('button',{ name:'Prepare quote' }).click();
+    await dialog.getByLabel('Filament per copy (g)').fill('120');
+    await dialog.getByLabel('Filament price (SGD/kg)').fill('20');
+    await dialog.getByLabel('Consumables per job (SGD)').fill('0.6');
+    await dialog.getByLabel('Labour or design').selectOption('Hourly');
+    await dialog.getByLabel('Hours').fill('1');
+    await dialog.getByLabel('Hourly rate (SGD)').fill('10');
+    await dialog.getByRole('combobox',{ name:'Discount' }).selectOption('Amount');
+    await dialog.getByLabel('Discount (SGD)').fill('1');
+    await dialog.getByLabel('Note to requester').fill('Ready next week.');
+    await page.screenshot({ path:testInfo.outputPath('quote-editor.png') });
+    await dialog.getByRole('button',{ name:'Check price' }).click();
+    await expect(dialog.getByText('S$12.00')).toBeVisible();
+    await expect(dialog.getByText('Your estimated production cost: S$3.00.')).toBeVisible();
+    await dialog.getByRole('button',{ name:'Edit',exact:true }).click();
+    await expect(dialog.getByLabel('Hours')).toHaveValue('1');
+    await dialog.getByRole('button',{ name:'Check price' }).click();
+    await page.screenshot({ path:testInfo.outputPath('quote-check.png') });
+    await dialog.getByRole('button',{ name:'Send quote' }).click();
+    await expect(dialog.getByRole('region',{ name:'Quote' })).toContainText('Not accepted yet');
+    await page.screenshot({ path:testInfo.outputPath('guest-owner.png') });
+
+    await guest.goto('about:blank');
+    await guest.goto(tracking);
+    await expect(guest.getByText('The workshop has sent a price.',{ exact:false })).toBeVisible();
+    await expect(guest.getByRole('region',{ name:'Quote' })).toContainText('S$12.00');
+    await expect(guest.getByRole('button',{ name:'Accept quote' })).toBeVisible();
+    await guest.getByRole('textbox',{ name:'Message' }).fill('Go ahead, thanks.');
+    await guest.getByRole('button',{ name:'Send message' }).click();
+    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
+    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveValue('');
+    await guest.screenshot({ path:testInfo.outputPath('guest-tracking.png'),fullPage:true });
+    for (const width of [320,390,768,1440]) {
+      await guest.setViewportSize({ width,height:850 });
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+
+    await dialog.getByRole('button',{ name:'New tracking link' }).click();
+    await dialog.getByRole('button',{ name:'Create link' }).click();
+    const fresh = await dialog.getByLabel('Tracking link').inputValue();
+    await guest.getByRole('button',{ name:'Refresh' }).click();
+    await expect(guest.getByRole('alert')).toContainText('This tracking link is not valid.');
+    await guest.goto(fresh);
+    await expect(guest.getByRole('heading',{ name })).toBeVisible();
+    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
+    await guest.getByRole('button',{ name:'Cancel request' }).click();
+    await guest.getByRole('button',{ name:'Confirm cancellation' }).click();
+    await expect(guest.getByText('Request cancelled.')).toBeVisible();
+    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveCount(0);
+  } finally { await context.close(); }
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Turn off' }).click();
+  await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a guest accepts a quote and the owner queues it',async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  const name = 'Quoted stand ' + testInfo.project.name;
+  await navigate(page,'Settings');
+  await page.getByLabel('Labour (SGD/hour)').fill('12.5');
+  await page.getByRole('button',{ name:'Save settings' }).click();
+  await expect(page.getByText('Workspace settings saved.')).toBeVisible();
+  await page.getByRole('button',{ name:'Create request link' }).click();
+  const link = await page.getByLabel('Request link').inputValue();
+  const context = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await context.newPage();
+    await guest.goto(link);
+    await guest.getByLabel('Your name').fill('Alex');
+    await guest.getByLabel('Request name').fill(name);
+    await guest.getByLabel('Model URL').fill('https://example.test/stand');
+    await guest.getByRole('button',{ name:'Send request' }).click();
+    await expect(guest.getByText('Request sent.')).toBeVisible();
+    await page.reload();
+    await navigate(page,'Print requests');
+    await page.getByRole('button',{ name,exact:true }).click();
+    const dialog = page.getByRole('dialog',{ name });
+    await dialog.getByRole('button',{ name:'Prepare quote' }).click();
+    await dialog.getByLabel('Starting price').selectOption('Fixed price');
+    await dialog.getByRole('spinbutton',{ name:'Price (SGD)',exact:true }).fill('8');
+    await dialog.getByLabel('Labour or design').selectOption('Hourly');
+    await expect(dialog.getByLabel('Hourly rate (SGD)')).toHaveValue('12.5');
+    await dialog.getByLabel('Hours').fill('2');
+    await dialog.getByRole('button',{ name:'Check price' }).click();
+    await expect(dialog.getByText('Your estimated production cost: unknown.')).toBeVisible();
+    await dialog.getByRole('button',{ name:'Send quote' }).click();
+    await expect(dialog.getByRole('button',{ name:'Record acceptance' })).toBeVisible();
+    await expect(dialog.getByRole('button',{ name:'Add to print queue' })).toHaveCount(0);
+    await guest.getByRole('button',{ name:'Refresh' }).click();
+    await expect(guest.getByRole('region',{ name:'Quote' })).toContainText('S$33.00');
+    await guest.screenshot({ path:testInfo.outputPath('quote-guest.png'),fullPage:true });
+    await sendFixedQuote(dialog,'Change quote','9');
+    await guest.getByRole('button',{ name:'Accept quote' }).click();
+    await expect(guest.getByRole('alert')).toContainText('The price has changed.');
+    await expect(guest.getByRole('region',{ name:'Quote' })).toContainText('S$34.00');
+    await guest.getByRole('button',{ name:'Accept quote' }).click();
+    await expect(guest.getByText('Quote accepted.')).toBeVisible();
+    await expect(guest.getByRole('button',{ name:'Accept quote' })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button',{ name,exact:true }).click();
+    await expect(dialog.getByText('Accepted by requester',{ exact:false })).toBeVisible();
+    await dialog.getByRole('button',{ name:'Add to print queue' }).click();
+    await dialog.getByRole('button',{ name:'Create queued job' }).click();
+    await expect(page.getByRole('dialog').getByText('Cost breakdown')).toBeVisible();
+    await page.getByRole('button',{ name:'Close',exact:true }).click();
+    await navigate(page,'Print requests');
+    await page.getByRole('button',{ name,exact:true }).click();
+    await expect(dialog.getByText('Price charged')).toBeVisible();
+    await expect(dialog.getByText('Not recorded')).toBeVisible();
+    await expect(dialog.getByRole('button',{ name:'Change quote' })).toHaveCount(0);
+    await page.screenshot({ path:testInfo.outputPath('quote-outcome.png') });
+    await page.getByRole('button',{ name:'Close',exact:true }).click();
+  } finally { await context.close(); }
+  await navigate(page,'Settings');
+  await page.screenshot({ path:testInfo.outputPath('quote-settings.png'),fullPage:true });
+  await page.getByRole('button',{ name:'Turn off' }).click();
+  await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
+});
+
+test('workshop overview, stored filters, search and both themes render without overflow', async ({ page },testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror',error => errors.push(error.message));
+  await signInWithForm(page,'owner');
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
   await expect(page.getByText('Local demo · synthetic records',{ exact:true })).toBeVisible();
   await expect(page.getByRole('region',{ name:'Active projects' }).getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
@@ -52,6 +235,10 @@ test('owner creates a project, opens its task tab and saves a task', async ({ pa
   await page.getByRole('textbox',{ name:'Project name' }).fill(name);
   await page.getByRole('button',{ name:'Create project' }).click();
   await expect(page.getByRole('dialog').getByRole('heading',{ name })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button',{ name:'Files',exact:true }).click();
+  await expect(page.getByText('No attachments yet.')).toBeVisible();
+  await page.getByLabel('Search attachments').fill('jig');
+  await expect(page.getByText('No matching attachments.')).toBeVisible();
   await page.getByRole('dialog').getByRole('button',{ name:'Tasks',exact:true }).click();
   await page.getByRole('button',{ name:'Add task' }).click();
   const taskName = 'Fit the guide ' + testInfo.project.name;
@@ -85,6 +272,22 @@ test('requester upload and owner approval stay in separate sessions', async ({ p
     await owner.getByRole('button',{ name:'Update review' }).click();
     await owner.getByLabel('New status').selectOption('Approved');
     await owner.getByRole('button',{ name:'Save review' }).click();
+    await expect(owner.getByRole('button',{ name:'Add to print queue' })).toBeVisible();
+    await sendFixedQuote(owner.getByRole('dialog'),'Prepare quote','5');
+    await expect(owner.getByRole('button',{ name:'Add to print queue' })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button',{ name,exact:true }).click();
+    const quote = page.getByRole('region',{ name:'Quote',exact:true });
+    await expect(quote).toContainText('S$5.00');
+    await page.getByRole('button',{ name:'Add message' }).click();
+    await sendFixedQuote(owner.getByRole('dialog'),'Change quote','6');
+    await page.getByRole('button',{ name:'Accept quote' }).click();
+    await expect(page.getByRole('alert')).toContainText('The price has changed.');
+    await expect(quote).toContainText('S$6.00');
+    await page.getByRole('button',{ name:'Accept quote' }).click();
+    await expect(quote).toContainText('You accepted this');
+    await owner.reload();
+    await owner.getByRole('button',{ name,exact:true }).click();
     await owner.getByRole('button',{ name:'Add to print queue' }).click();
     await expect(owner.getByLabel('Copies')).toHaveValue('3');
     await owner.getByRole('button',{ name:'Create queued job' }).click();
@@ -95,7 +298,7 @@ test('requester upload and owner approval stay in separate sessions', async ({ p
 });
 
 test('validation failure keeps the form and recovers on retry', async ({ page }) => {
-  await signIn(page,'friend');
+  await signInWithForm(page,'friend');
   await page.getByRole('button',{ name:'New request' }).click();
   await page.getByRole('textbox',{ name:'Request name' }).fill('Draft to retry');
   await page.getByRole('button',{ name:'Submit request' }).click();
@@ -163,13 +366,13 @@ test('BOM reservation and purchase receipt update the owner stock view', async (
 });
 
 test('changing accounts in another tab removes the owner workspace from the first tab', async ({ page,context }) => {
-  await signIn(page,'owner');
+  await signInWithForm(page,'owner');
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
   const other = await context.newPage();
   await other.goto('/');
   await other.getByRole('button',{ name:'Sign out' }).click();
   await expect(page.getByRole('heading',{ name:'Sign in' })).toBeVisible();
-  await signIn(other,'visitor');
+  await signInWithForm(other,'visitor');
   await expect(page.getByRole('heading',{ name:'My print requests' })).toBeVisible();
   await expect(page.getByRole('heading',{ name:'Workshop overview' })).toHaveCount(0);
   await expect(page.getByRole('navigation',{ name:'Workshop' })).toHaveCount(0);
@@ -313,15 +516,27 @@ test('an unfilled requirement gains a stock part, compares suppliers and plans o
   const rows = comparison.getByRole('article');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Import shop · 12 mm · Lowest estimate');
-  await expect(rows.first()).toContainText('1.85');
+  await expect(rows.first()).toContainText('S$1.85');
+  await expect(rows.first()).toContainText('S$0.37');
+  await expect(rows.first()).toContainText('1 pack · 5 units');
   await expect(rows.nth(1)).not.toContainText('Lowest estimate');
   expect(await comparison.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   await comparison.screenshot({ path:info.outputPath('offer-comparison.png') });
+  await expect(dialog.getByText('CNY 10.00 per pack of 5 · minimum order 1 pack')).toBeVisible();
+  await comparison.getByRole('button',{ name:'Change quantity or rates' }).click();
+  await comparison.getByLabel('Units needed').fill('1');
+  await comparison.getByRole('button',{ name:'Compare costs' }).click();
+  await expect(comparison.getByText('Estimated totals for 1 unit, lowest first.',{ exact:false })).toBeVisible();
+  await expect(rows.filter({ hasText:'Local shop' })).toContainText('1 pack · 1 unit');
+  await comparison.getByRole('button',{ name:'Change quantity or rates' }).click();
+  await comparison.getByLabel('Units needed').fill('3');
+  await comparison.getByLabel('SGD per CNY').fill('0.185');
+  await comparison.getByRole('button',{ name:'Compare costs' }).click();
   await rows.first().getByRole('button',{ name:'Use this offer' }).click();
   await expect(dialog.getByLabel('SGD per CNY')).toHaveValue('0.185');
   await dialog.getByRole('button',{ name:'Calculate pack cost' }).click();
   await dialog.getByRole('button',{ name:'Add to shopping list' }).click();
-  await expect(page.getByText('1 pack of 5 · SGD 0.37 per stock unit before shipping')).toBeVisible();
+  await expect(page.getByText('1 pack of 5 · S$0.37 per stock unit before shipping')).toBeVisible();
   const [line] = (await (await page.request.get(origin + '/api/bom')).json()).filter((row: { projectId:string }) => row.projectId === project.id);
   expect(line).toMatchObject({ itemId:part.id,required:4,selected:5 });
 });
@@ -337,7 +552,7 @@ test('owner splits one purchase between two projects and receives it once', asyn
   }
   const first = await create('projects',{ name:'Split lamp fixture' });
   const second = await create('projects',{ name:'Split clock fixture' });
-  const part = await create('inventory',{ name:'Split fixture magnet' });
+  const part = await create('inventory',{ name:'Split fixture magnet',initial:2 });
   const line = await create('bom',{ projectId:first.id,itemId:part.id,required:4 });
   await create('bom',{ projectId:second.id,itemId:part.id,required:3 });
   await create('purchases',{ name:'Split magnet order',itemId:part.id,projectId:first.id,bomId:line.id,quantity:10,status:'Ordered',estimatedSgd:5 });
@@ -347,6 +562,10 @@ test('owner splits one purchase between two projects and receives it once', asyn
   const dialog = page.getByRole('dialog',{ name:'Split magnet order' });
   const split = dialog.getByRole('region',{ name:'Project split' });
   await split.getByRole('button',{ name:'Split between projects' }).click();
+  await expect(dialog.getByText('S$5.00',{ exact:true })).toBeVisible();
+  await expect(split.getByText('4 pcs still needed')).toBeVisible();
+  await expect(split.getByText('3 pcs still needed')).toBeVisible();
+  await expect(split.getByText('2 pcs of unreserved stock can cover part of this.',{ exact:false })).toBeVisible();
   await split.getByLabel(second.name).fill('3');
   await expect(split.getByText('3 pcs more than this order contains. Reduce a share.')).toBeVisible();
   await split.getByRole('button',{ name:'Save split' }).click();
@@ -384,9 +603,9 @@ test('a pack quote becomes a purchase only after confirmation and preserves stoc
   await page.getByRole('button',{ name:'Save supplier offer',exact:true }).click();
   await page.getByRole('button',{ name:'Calculate purchase',exact:true }).click();
   await page.getByRole('button',{ name:'Calculate pack cost',exact:true }).click();
-  await expect(page.getByText('1.075',{ exact:true })).toBeVisible();
+  await expect(page.getByText('S$1.075',{ exact:true })).toBeVisible();
   await page.getByRole('button',{ name:'Add to shopping list',exact:true }).click();
-  await expect(page.getByText('1 pack of 2 · SGD 1.075 per stock unit before shipping')).toBeVisible();
+  await expect(page.getByText('1 pack of 2 · S$1.075 per stock unit before shipping')).toBeVisible();
 });
 
 test('owner reviews private purchasing evidence and approves a shopping item',async ({ page },testInfo) => {
@@ -658,84 +877,4 @@ test('owner imports a synthetic XLSX worksheet through the existing preview and 
   await expect(page.getByRole('button',{ name:'Blue bracket',exact:true })).toHaveCount(0);
 });
 
-test('a guest requests a print from a shared link and follows it without an account', async ({ page,browser },testInfo) => {
-  const errors: string[] = [];
-  page.on('pageerror',error => errors.push(error.message));
-  await signIn(page,'owner');
-  await navigate(page,'Settings');
-  await page.getByRole('button',{ name:'Create request link' }).click();
-  const link = await page.getByLabel('Request link').inputValue();
-  await expect(page.getByText('(guest)')).toHaveCount(0);
-  await page.getByLabel('Request link').scrollIntoViewIfNeeded();
-  await page.screenshot({ path:testInfo.outputPath('guest-link.png') });
-  const context = await browser.newContext({ ...testInfo.project.use });
-  const name = 'Desk hook ' + testInfo.project.name;
-  try {
-    const guest = await context.newPage();
-    guest.on('pageerror',error => errors.push(error.message));
-    await guest.goto(link);
-    await expect(guest.getByRole('heading',{ name:'Request a print' })).toBeVisible();
-    await guest.getByLabel('Your name').fill('Sam');
-    await guest.getByLabel('Request name').fill(name);
-    await guest.getByLabel('Budget (SGD)').fill('15');
-    await guest.getByRole('button',{ name:'Send request' }).click();
-    await expect(guest.getByRole('alert')).toContainText('Add a model URL or choose a model file.');
-    await guest.screenshot({ path:testInfo.outputPath('guest-form.png'),fullPage:true });
-    await guest.getByLabel('Attach a model').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('not a model') });
-    await guest.getByRole('button',{ name:'Send request' }).click();
-    await expect(guest.getByRole('alert')).toContainText('Your request is saved but not sent.');
-    await expect(guest.getByRole('button',{ name:'Send request' })).toBeDisabled();
-    await guest.getByLabel('Add a model file').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('solid hook\nendsolid hook\n') });
-    await guest.getByRole('button',{ name:'Upload' }).click();
-    await expect(guest.getByText('hook.stl added.')).toBeVisible();
-    await guest.getByRole('button',{ name:'Send request' }).click();
-    await expect(guest.getByText('Request sent.')).toBeVisible();
-    const tracking = await guest.getByLabel('Tracking link').inputValue();
-
-    await page.reload();
-    await navigate(page,'Print requests');
-    await expect(page.getByRole('row',{ name:new RegExp(name) })).toContainText('Guest');
-    await page.getByRole('button',{ name,exact:true }).click();
-    const dialog = page.getByRole('dialog',{ name });
-    await expect(dialog.getByText('S$15.00')).toBeVisible();
-    await dialog.getByRole('button',{ name:'Update review' }).click();
-    await dialog.getByLabel('New status').selectOption('Quoted');
-    await dialog.getByLabel('Quote (SGD)').fill('12');
-    await dialog.getByLabel('Message').fill('Ready next week.');
-    await dialog.getByRole('button',{ name:'Save review' }).click();
-    await expect(dialog.getByText('Ready next week.')).toBeVisible();
-    await page.screenshot({ path:testInfo.outputPath('guest-owner.png') });
-
-    await guest.goto('about:blank');
-    await guest.goto(tracking);
-    await expect(guest.getByText('The workshop has sent a price.',{ exact:false })).toBeVisible();
-    await expect(guest.getByText('S$12.00')).toBeVisible();
-    await guest.getByRole('textbox',{ name:'Message' }).fill('Go ahead, thanks.');
-    await guest.getByRole('button',{ name:'Send message' }).click();
-    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
-    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveValue('');
-    await guest.screenshot({ path:testInfo.outputPath('guest-tracking.png'),fullPage:true });
-    for (const width of [320,390,768,1440]) {
-      await guest.setViewportSize({ width,height:850 });
-      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    }
-
-    await dialog.getByRole('button',{ name:'New tracking link' }).click();
-    await dialog.getByRole('button',{ name:'Create link' }).click();
-    const fresh = await dialog.getByLabel('Tracking link').inputValue();
-    await guest.getByRole('button',{ name:'Refresh' }).click();
-    await expect(guest.getByRole('alert')).toContainText('This tracking link is not valid.');
-    await guest.goto(fresh);
-    await expect(guest.getByRole('heading',{ name })).toBeVisible();
-    await expect(guest.getByText('Go ahead, thanks.')).toBeVisible();
-    await guest.getByRole('button',{ name:'Cancel request' }).click();
-    await guest.getByRole('button',{ name:'Confirm cancellation' }).click();
-    await expect(guest.getByText('Request cancelled.')).toBeVisible();
-    await expect(guest.getByRole('textbox',{ name:'Message' })).toHaveCount(0);
-  } finally { await context.close(); }
-  await page.getByRole('button',{ name:'Close',exact:true }).click();
-  await navigate(page,'Settings');
-  await page.getByRole('button',{ name:'Turn off' }).click();
-  await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
-  expect(errors).toEqual([]);
-});
+// Uses the owner's existing session: the suite is close to the sign-in limit.

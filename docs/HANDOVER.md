@@ -6,7 +6,8 @@ Updated by Claude Code. Start here; the sections below this one are earlier chec
 
 ### Checkout
 
-- Branch `feat/requirement-part-suppliers`, created from `main` at `887c041`. The work below is committed there. `main` is unchanged.
+- Version 0.2.0 is released locally, with the owner's approval, as tag `v0.2.0` on `main`. Nothing is published. The agent completed [the QA checklist](QA.md) in Chrome at both sizes and fixed what it found.
+- `main` was fast-forwarded to the release, so `feat/requirement-part-suppliers` holds the same commits and is no longer needed. Start 0.3.0 on a new branch from `main`.
 - The repository has no remote, so its history exists only where this folder is stored or backed up.
 - `node_modules` was missing four locked packages and was restored from the lockfile. `package-lock.json` did not change.
 
@@ -40,16 +41,39 @@ This finishes the next step named in the assembly planning checkpoint.
 - API: `guest/form`, `guest/requests`, `guest/request`, `guest/files`, `guest/message`, `guest/submit` and `guest/cancel` take an `X-Guest-Key` header. The owner uses `workspaces/:id/guest-link` and `requests/:id/guest-link`. Limits are in [the security notes](SECURITY.md).
 - Migration `014_guest_requests.sql` adds two tables and an internal guest account, and raises the SQLite schema to 14.
 
+### Completed: quotes
+
+- **Prepare quote** on a request starts from production cost, a fixed price or free, with optional labour (hourly or flat) and a discount (amount or percentage). A discount cannot take the price below zero. **Check price** previews it without saving.
+- Production cost uses the print-job calculation. Without a filament weight and price it is unknown, and a production-cost quote is refused. Other blank costs count as zero.
+- Sending sets the request to **Quoted**. The friend or guest uses **Accept quote**, which moves it to **Approved**. The owner can use **Record acceptance** with a note. A quote with nothing to pay is approved straight away. The owner still adds the job to the queue.
+- Each quote is a numbered version and earlier ones are kept. Acceptance names a version, so a changed price needs accepting again. An unaccepted quote blocks approval through **Update review**. A request without a quote can still be approved there.
+- The price is fixed once a print job exists. The job starts with the quote's cost figures, and the request shows estimated cost, actual cost and price together.
+- **Settings** stores the usual labour rate, electricity rate and printer power.
+- API: `requests/:id/quote`, `requests/:id/quote-preview` (owner), `requests/:id/accept` and `guest/accept`. `requests/:id/review` no longer takes a price or the **Quoted** status. Settings updates keep any field left out.
+- Migration `015_request_quotes.sql` raises the SQLite schema to 15. It turns each earlier quote into a fixed price, not marked as accepted because that was never recorded.
+
+### Completed: QA fixes and faster checks
+
+- The split editor now shows each project's own need and states unreserved stock once. It used to take the same spare stock off every project.
+- Supplier offers, estimates and purchase details show prices with a currency and at least two decimals, keeping extra decimals such as S$1.075. The remaining fixes are listed in [the QA checklist](QA.md).
+- The dialog scroll bar is narrower because the owner's screenshot showed it touching the content. The widened scroll bar could not be reproduced in automated Chrome, so this needs a look on the owner's Mac.
+- `npm run verify` runs lint, types, server tests, the build and browser tests together. Every browser test process starts its own demo on ports 4200 and up, with its own database. Most journeys sign in through the API, and three still use the form. The app's sign-in limit is unchanged.
+- Failure screenshots and traces are written to `makerhub-browser-results` in the system's temporary folder, because the external drive slowed them down.
+- More than five browser processes was slower on this Mac. [Imbue measured the same limit](https://github.com/imbue-ai/offload) on similar hardware. Its Offload tool goes further by copying the project to rented cloud machines, so it was not used.
+
 ### Verification
 
-Run locally on this work before it was committed, with synthetic data:
+Run locally on the release, with synthetic data:
 
 | Check | Result |
 | --- | --- |
 | Lint, TypeScript and production build | Passed |
-| Node tests | 54 passed, 11 of them new |
-| Desktop and mobile Chrome checks | 44 passed, six of them new |
+| Node tests | 72 passed, 18 of them for quotes |
+| Desktop and mobile Chrome checks | 46 passed. The requester and guest journeys now cover quotes |
+| QA checklist walked in Chrome at 1440 and 390 pixels wide | 19 of 19 steps at each size |
 | Changed screens at both sizes | Inspected; a truncated mobile part picker was widened, and the internal guest account was removed from the member list |
+
+The quote tests cover exact cents, unknown costs, hidden costs, old and repeated acceptance, free prints, retries, price locking, requester denial and existing quotes. Three earlier tests now send and accept a quote, because a review can no longer set a price.
 
 The guest tests cover repeated submission, isolation between guests and from signed-in accounts, replaced and disabled links, drafts, file and rate limits, separate workspaces, restart and backup restore.
 
@@ -69,9 +93,9 @@ The requirement tests cover simultaneous confirmation, a stale quantity, an alre
 
 ### Next
 
-1. Review this branch, then merge it into `main` with the owner's go-ahead.
-2. Design flexible quotes with optional labour, including a button for friends to accept a quote. It is next in [the roadmap](ROADMAP.md) and not started.
-3. The owner dropped the planned printer dashboard in favour of streaming Bambu Studio from the GS65. That deployment still needs separate approval.
+1. The owner reported no results for the short check at the top of [the QA checklist](QA.md). Fix anything they find in 0.2.1 or 0.3.0, depending on its level.
+2. Before opening a real workspace with this version, back it up. The schema goes up to 15 and earlier versions cannot open it afterwards.
+3. Confirm the 0.3.0 features in [the roadmap](ROADMAP.md) with the owner before building. Payments and completion photos are proposed.
 
 ## MakerHub 0.1.0 checkpoint
 

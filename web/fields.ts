@@ -1,7 +1,7 @@
 import { type Collection, type Values, type Workspace, type WorkRecord, label, str } from './api';
 
 export type Option = string | { value: string; label: string };
-export type Field = { key: string; label: string; kind?: 'textarea' | 'number' | 'date' | 'url' | 'toggle' | 'select'; options?: Option[]; initial?: string | number | boolean | null; required?: boolean; wide?: boolean; advanced?: boolean; min?: number; max?: number; step?: string; help?: string; nullable?: boolean };
+export type Field = { key: string; label: string; kind?: 'textarea' | 'number' | 'date' | 'url' | 'toggle' | 'select'; options?: Option[]; initial?: string | number | boolean | null; required?: boolean; wide?: boolean; advanced?: boolean; min?: number; max?: number; step?: string; help?: string; nullable?: boolean; visible?: (values: Values) => boolean };
 
 export const categories = ['Electronics','3D printing','Mechanical engineering','CAD and Blender','Software development','Home laboratory','Room improvements','Audio projects','Wearable technology','Other'];
 export const projectStates = ['Idea','Researching','Planning','Ready','In progress','Testing','Completed','On hold','Archived'];

@@ -203,7 +203,7 @@ td {font-size:12px;}
 .history-list strong {text-transform:capitalize;font-size:12px;}
 .history-list small,.history-list time {color:var(--muted);overflow-wrap:anywhere;font-size:12px;}
 .history-list time {flex:none;}
-.modal {width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 26px);margin:auto;padding:0;border:1px solid var(--line-strong);border-radius:15px;background:var(--surface);color:var(--ink);box-shadow:0 15px 80px #0005;overflow:auto;}
+.modal {width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 26px);margin:auto;padding:0;border:1px solid var(--line-strong);border-radius:15px;background:var(--surface);color:var(--ink);box-shadow:0 15px 80px #0005;overflow:auto;scrollbar-width:thin;}
 .modal.wide {width:min(760px,calc(100vw - 24px));}
 .modal::backdrop {background:#131810a8;}
 .modal-head {position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:1px solid var(--line);padding:10px 14px 10px 17px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
@@ -378,7 +378,8 @@ input[type=checkbox] {accent-color:var(--primary);}
 .context-facts dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .context-requirement { border-top: 1px solid var(--line); padding-top: 12px; }
 .context-requirement p { margin: 0 0 6px; }
-.context-requirement .inline-actions { justify-content: flex-start; margin-top: 8px; }
+.context-requirement h4 { margin: 0 0 6px; }
+.context-requirement .inline-actions { justify-content: flex-start; margin-top: 8px; gap: 8px 16px; }
 .assembly-plan { overflow-wrap: anywhere; }
 .assembly-plan h3, .assembly-plan h4, .assembly-plan p { margin: 0; }
 .assembly-projects summary { cursor: pointer; }
@@ -388,6 +389,8 @@ input[type=checkbox] {accent-color:var(--primary);}
 .assembly-balances dt { color: var(--muted); font-size: .82rem; }
 .assembly-balances dd { margin: 3px 0 0; }
 .supplier-offers h4 { margin: 0 0 6px; }
+.project-context .supplier-offers > .inline-actions { justify-content: flex-start; }
+.supplier-offers > .inline-actions h3, .purchase-split > .inline-actions h3 { margin-right: auto; }
 
 .purchase-review-grid { display:grid; grid-template-columns:minmax(260px, .85fr) minmax(360px, 1.15fr); gap:16px; align-items:start; }
 .purchase-review-grid h2, .purchase-retention h2 { margin:0 0 10px; }
@@ -449,3 +452,13 @@ input[type=checkbox] {accent-color:var(--primary);}
 .guest-status {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .guest-page .editor {padding-inline:0;}
 .guest-page .guest-form .editor {padding:16px;}
+.quote-lines {margin:0;display:grid;gap:6px;}
+.quote-lines>div {display:flex;justify-content:space-between;gap:12px;}
+.quote-lines dd {margin:0;font-variant-numeric:tabular-nums;}
+.quote-lines .quote-total {border-top:1px solid var(--line);padding-top:8px;font-weight:700;}
+.quote-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;}
+.quote-head small {color:var(--muted);}
+.quote-panel>p {white-space:pre-wrap;overflow-wrap:anywhere;}
+.quote-panel>.button {justify-self:start;}
+.quote-panel summary {cursor:pointer;}
+.quote-rates {display:grid;gap:10px;}

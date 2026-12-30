@@ -35,9 +35,13 @@ Link a project to its parent in **Edit context** and enter how many copies the p
 
 ## Take print requests from guests
 
-In **Settings**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status and quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
+In **Settings**, use **Create request link** and share the link. A friend can send a model link or file with their name, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
 
 MakerHub listens on this computer only by default, so these links do not work from other devices until a deployment is approved.
+
+## Quote a print request
+
+Open a request and use **Prepare quote**. Start from the production cost, a fixed price or free, then add labour or a discount if you want. **Check price** shows the result before anything is sent. The friend accepts the quote before the print can be queued, or you can use **Record acceptance** if they agreed elsewhere. Changing the price asks them to accept again. Save your usual labour rate, electricity rate and printer power in **Settings**.
 
 ## Explore the isolated demo
 
@@ -54,15 +58,13 @@ The optional private idea catalogue is a local CSV if delivered with your worksp
 
 ```sh
 npm run dev
-npm run lint
-npm run typecheck
-npm test
-npm run build
 npx playwright install chromium
-npm run test:browser
+npm run verify
 ```
 
-Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser`. The browser suite uses isolated demos on ports 4195 and 4196, a synthetic vision fixture on port 4197 and a synthetic Auth fixture on port 4198.
+Development runs Vite at [http://127.0.0.1:4179](http://127.0.0.1:4179) and its local API proxy on port 4180. Create a workspace owner first. For installed Chrome, skip the Playwright install and use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify`.
+
+`npm run verify` runs every check at the same time. To run one alone, use `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` or `npm run test:browser`. Browser tests use isolated demos on ports 4200 to 4204, a synthetic vision fixture on port 4197 and a synthetic Auth fixture on port 4198.
 
 ## Review Pinduoduo screenshots and recordings
 

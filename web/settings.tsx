@@ -99,9 +99,12 @@ const options = [
   ['requests','Requests'],['purchases','Purchases'],['spend','Budget and spend'],['activity','Activity'],
 ];
 
+const rateFields = [['labourRate','Labour (SGD/hour)',10_000,'0.01'],['electricityRate','Electricity (SGD/kWh)',100_000,'any'],['printerWatts','Printer power (W)',5000,'any']] as const;
+
 export function SettingsPage({ settings, saved, demo }: { settings: Settings; saved: () => Promise<void>; demo: boolean }) {
   const [brand,setBrand] = useState(settings.brand);
   const [sections,setSections] = useState(settings.dashboard);
+  const [rates,setRates] = useState({ labourRate:settings.labourRate ?? null,electricityRate:settings.electricityRate ?? null,printerWatts:settings.printerWatts ?? null });
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
@@ -110,13 +113,15 @@ export function SettingsPage({ settings, saved, demo }: { settings: Settings; sa
     <div className="settings-grid">
       <form className="panel inset" onSubmit={async event => {
         event.preventDefault();setBusy(true);setError('');setNotice('');
-        try { await patch('settings',{ brand,dashboard:sections });await saved();setNotice('Workspace settings saved.'); }
+        try { await patch('settings',{ brand,dashboard:sections,...rates });await saved();setNotice('Workspace settings saved.'); }
         catch (err) { setError(errorText(err)); }
         finally { setBusy(false); }
       }}>
         <h2>Workspace</h2><Feedback error={error}>{notice}</Feedback>
-        <label className="field">Workspace name<input value={brand} onChange={event => setBrand(event.target.value)} required maxLength={160} /></label>
+        <label className="field">App name<input value={brand} onChange={event => setBrand(event.target.value)} required maxLength={160} /></label>
         <fieldset><legend>Dashboard sections</legend>{options.map(([key,name]) => <label key={key} className="check-field"><input type="checkbox" checked={sections.includes(key)} onChange={event => setSections(old => event.target.checked ? [...old,key] : old.filter(section => section !== key))} />{name}</label>)}</fieldset>
+        <fieldset className="quote-rates"><legend>Usual quote rates</legend>{rateFields.map(([key,name,max,step]) => <label key={key} className="field">{name}<input type="number" min={0} max={max} step={step} value={rates[key] ?? ''}
+          onChange={event => setRates(old => ({ ...old,[key]:event.target.value === '' ? null : event.target.valueAsNumber }))} /></label>)}</fieldset>
         <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
       </form>
       <section className="panel inset"><h2>Exports and storage</h2><p>Download CSV records or export scheduled tasks for future Notionary integration.</p>

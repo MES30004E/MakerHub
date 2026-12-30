@@ -88,7 +88,8 @@ export const schemas = {
     itemId: uuid, bomId: optionalId, kind: z.enum(['reserve','release','consume','return','adjust']),
     quantity: z.int().min(-1_000_000).max(1_000_000), note,
   }),
-  settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD') }),
+  settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD'),
+    labourRate: money.nullable().default(null), electricityRate: money.nullable().default(null), printerWatts: z.number().min(0).max(5000).nullable().default(null) }),
 };
 export const purchaseSharesInput = z.strictObject({
   updatedAt:z.iso.datetime(),
@@ -100,9 +101,8 @@ export const printFilamentInput = z.strictObject({ grams:count,updatedAt:z.iso.d
 export const referenceId = (value) => validate(uuid, value);
 export const textMessage = z.string().trim().min(1, 'Enter a message.').max(4000);
 export const reviewSchema = z.object({
-  status: z.enum(['Under review','Awaiting clarification','Quoted','Approved','Rejected','Collected','Cancelled']),
+  status: z.enum(['Under review','Awaiting clarification','Approved','Rejected','Collected','Cancelled']),
   message: z.string().trim().max(4000).default(''),
-  quote: money.optional(),
 });
 export const convertSchema = schemas.prints.partial().pick({
   name: true, projectId: true, material: true, colour: true, copies: true, spoolId: true,

@@ -17,9 +17,11 @@ export function PurchaseSplit({ purchase,data,refresh }: { purchase:WorkRecord; 
   // What this purchase already gives a line, so its need is not counted twice.
   const held = (id:string) => purchase.bomId === id ? quantity : shares.find(share => share.bomId === id)?.quantity ?? 0;
   const fields = lines.map(line => {
-    const need = Math.max(0,num(line,'shortage') - num(line,'ordered') - num(line,'selected') + held(line.id));
-    return count(line.id,projectName(line.projectId),held(line.id),{ max:quantity,help:need + ' ' + unit + ' needed' });
+    const need = Math.max(0,num(line,'remaining') - num(line,'reserved') - num(line,'ordered') - num(line,'selected') + held(line.id));
+    return count(line.id,projectName(line.projectId),held(line.id),{ max:quantity,help:need + ' ' + unit + ' still needed' });
   });
+  // Projects compete for this stock, so it is stated once instead of being taken off each need.
+  const free = num(item,'available');
   const money = (value:number|null) => value === null ? '—' : cash(value);
   const rows = [...shares.map(share => ({ key:share.bomId,name:projectName(share.projectId),...share })).sort((a,b) => a.name.localeCompare(b.name,'en-GB')),
     ...(purchase.spare ? [{ key:'spare',name:'General stock',...purchase.spare }] : [])];
@@ -29,7 +31,7 @@ export function PurchaseSplit({ purchase,data,refresh }: { purchase:WorkRecord; 
       {open && !editing && lines.length > 0 && <button className="button" onClick={() => setEditing(true)}>{shares.length ? 'Edit split' : 'Split between projects'}</button>}
     </div>
     {editing && open ? <>
-      <p className="muted-text">Enter each project’s share of this order. Anything left over goes to general stock. This does not reserve stock.</p>
+      <p className="muted-text">Enter each project’s share of this order. Anything left over goes to general stock. This does not reserve stock.{free > 0 && ' ' + free + ' ' + unit + ' of unreserved stock can cover part of this.'}</p>
       <Form fields={fields} close={() => setEditing(false)} submit="Save split"
         save={async values => {
           await post('purchases/' + purchase.id + '/shares',{ updatedAt:purchase.updatedAt,

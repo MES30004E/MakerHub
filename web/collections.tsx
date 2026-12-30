@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { apiUrl, api, cash, dateLabel, errorText, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
+import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectMark } from './overview';
 import { Empty, ExternalLink, Feedback, Pill } from './ui';
@@ -137,8 +137,10 @@ export function FieldSummary({ kind, row, data }: { kind: Collection; row: WorkR
   return <dl className="record-facts">{summaries.map(field => {
     const value = row[field.key];
     const option = field.options?.find(option => typeof option !== 'string' && option.value === value);
-    const output = option && typeof option !== 'string' ? option.label : (field.kind === 'toggle' ? value ? 'Yes' : 'No' : String(value));
-    return <div key={field.key} className={field.wide ? 'full' : ''}><dt>{field.label}</dt><dd>{field.kind === 'url' ? <ExternalLink url={String(value)}>Open link</ExternalLink> : field.kind === 'date' ? dateLabel(output) : output}</dd></div>;
+    const output = option && typeof option !== 'string' ? option.label : field.kind === 'toggle' ? (value ? 'Yes' : 'No')
+      : typeof value === 'number' && field.label.endsWith('(SGD)') ? exactCash(value)
+      : typeof value === 'number' && field.key === 'originalCost' ? exactCash(value,str(row,'currency') || 'SGD') : String(value);
+    return <div key={field.key} className={field.wide ? 'full' : ''}><dt>{field.label.replace(/ \(SGD\)$/,'')}</dt><dd>{field.kind === 'url' ? <ExternalLink url={String(value)}>Open link</ExternalLink> : field.kind === 'date' ? dateLabel(output) : output}</dd></div>;
   })}</dl>;
 }
 

@@ -20,7 +20,13 @@ export function apiUrl(path: string) {
 export function workshopUrl(id: string) {
   return id === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace:id });
 }
-export type Settings = { brand: string; dashboard: string[]; currency: 'SGD' };
+export type Settings = { brand: string; dashboard: string[]; currency: 'SGD'; labourRate?: number | null; electricityRate?: number | null; printerWatts?: number | null };
+export type PricedQuote = { lines: { label: string; amount: number }[]; total: number; estimatedCost?: number | null };
+type Acceptance = 'friend' | 'owner' | 'free' | null;
+export type Pricing = PricedQuote & {
+  version: number; note: string; createdAt: string; acceptedAt: string | null; acceptedBy: Acceptance;
+  terms?: Values; acceptanceNote?: string; history?: { version: number; total: number; createdAt: string; acceptedBy: Acceptance }[];
+};
 export type Model = {
   id:string; name:string; description:string; tags:string[]; collections:string[]; sourceUrl:string; licence:string;
   parentId:string|null; thumbnailId:string|null; updatedAt:string;
@@ -77,5 +83,8 @@ export const num = (row: WorkRecord | Values, key: string) => typeof row[key] ==
 export const label = (row: WorkRecord | Values) => str(row, 'name') || str(row, 'title');
 export const dateLabel = (value: string) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value.length === 10 ? value + 'T00:00:00' : value)) : '—';
 export const cash = (value: number, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, currencyDisplay: currency === 'SGD' ? 'narrowSymbol' : 'code' }).format(value).replace(/^\$/, 'S$');
+/** Like cash, but keeps the extra decimals of unit prices such as S$1.075. */
+export const exactCash = (value: number | string, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, currencyDisplay: currency === 'SGD' ? 'narrowSymbol' : 'code', maximumFractionDigits: 8 }).format(Number(value)).replace(/^\$/, 'S$');
+export const counted = (value: number, one: string) => value + ' ' + one + (value === 1 ? '' : 's');
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
 export const uploadPath = (target: string, id: string, file: File) => 'files?' + new URLSearchParams({ target, id, name: file.name });

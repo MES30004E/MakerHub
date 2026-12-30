@@ -111,10 +111,10 @@ test('requester isolation, clarification and concurrent conversion with private 
   assert.equal((await app.write(friend, 'requests/' + req.id + '/review', { status: 'Approved' })).status, 403);
   assert.equal((await app.write(owner, 'requests/' + req.id + '/review', { status: 'Awaiting clarification', message: 'Outdoor use?' })).status, 200);
   assert.equal((await app.write(friend, 'requests/' + req.id + '/message', { message: 'Yes' })).status, 201);
-  assert.equal((await app.write(owner, 'requests/' + req.id + '/review', { status: 'Quoted', quote: 12 })).status, 200);
+  assert.equal((await app.write(owner, 'requests/' + req.id + '/quote', { previousVersion: 0, base: 'fixed', price: 12 })).status, 200);
   const results = await Promise.all([1, 2].map(() => app.write(owner, 'requests/' + req.id + '/convert', { material: 'PETG' })));
   assert.deepEqual(results.map(result => result.status), [409, 409]);
-  assert.equal((await app.write(owner, 'requests/' + req.id + '/review', { status: 'Approved' })).status, 200);
+  assert.equal((await app.write(friend, 'requests/' + req.id + '/accept', { version: 1 })).status, 200);
   const approvals = await Promise.all([1, 2].map(() => app.write(owner, 'requests/' + req.id + '/convert', { material: 'PETG' })));
   assert.deepEqual(approvals.map(result => result.status).sort(), [200, 201]);
   assert.equal(approvals[0].value.id, approvals[1].value.id);

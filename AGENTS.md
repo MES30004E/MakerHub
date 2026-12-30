@@ -18,9 +18,13 @@ Shared rules for every coding agent (Codex, Claude Code and others). `CLAUDE.md`
 - Purchases, stock changes and reservations need an explicit owner action.
 - Use synthetic test data in isolated storage. Real hardware, cloud resources and publication require approval.
 
+## Versions
+
+Work in versions, as described in [the roadmap](docs/ROADMAP.md). Build only the features chosen for the current version, then rewrite [the QA checklist](docs/QA.md) for it with steps and expected results. Work through it yourself in a real browser at desktop and phone sizes, using a demo on a spare port, and look at every screen. Fix what you find, then leave the owner a short check. Fix what the owner finds before releasing. Put new ideas in the roadmap instead of the current version.
+
 ## Verification
 
-Run `npm run check`, `npm test` and `npm run test:browser` before a checkpoint. With installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run test:browser -- --workers=2` to run desktop and mobile side by side. Inspect changed screens at both sizes.
+Run `npm run verify` before a checkpoint. It runs lint, types, server tests, the build and browser tests at the same time. With installed Chrome, use `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify`. Browser tests each get a demo of their own, so add long journeys near the top of `tests/browser.spec.ts` and keep them separate. Inspect changed screens at both sizes.
 
 ## Handover
 

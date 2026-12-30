@@ -5,7 +5,7 @@ import {
   HardDrive, House, Inbox, Layers3, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
 } from 'lucide-react';
-import { api, ApiError, cash, collections, errorText, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
+import { api, ApiError, cash, collections, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
 import { FileManager } from './files';
@@ -404,7 +404,7 @@ function RecordDetail({ kind,row,data,close,refresh,edit,create,open,stock }: {
       {kind === 'inventory' && <FilamentStock spool={row} refresh={refresh} />}
       {kind === 'prints' && <PrintFilament print={row} spool={data.inventory.find(item => item.id === row.spoolId)} refresh={refresh} />}
       {kind === 'prints' && typeof row.costs === 'object' && row.costs && <CostBreakdown values={{}} measured={row.costs} />}
-      {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · SGD {str(row,'quotedUnitSgd')} per stock unit before shipping</p>}
+      {kind === 'purchases' && row.supplierOfferId && <p>{num(row,'packs')} {num(row,'packs') === 1 ? 'pack' : 'packs'} of {num(row,'packSize')} · {exactCash(str(row,'quotedUnitSgd'))} per stock unit before shipping</p>}
       {kind === 'purchases' && <>
         <PurchaseSplit purchase={row} data={data} refresh={refresh} />
         {row.purchaseReviewId && <a className="button" href={'#purchase-assistant?review=' + str(row,'purchaseReviewId')} onClick={close}>Open screenshot review</a>}

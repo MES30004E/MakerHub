@@ -1,46 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createApp, createAccount } from '../server/app.mjs';
+import { createApp } from '../server/app.mjs';
 import { backupWorkspace, restoreWorkspace } from '../server/backup.mjs';
-
-const password = 'synthetic-test-password-2026';
-const secret = () => randomBytes(32).toString('hex');
-const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
-
-async function setup(t) {
-  const root = mkdtempSync(join(tmpdir(),'makerhub-guest-'));
-  t.after(() => rmSync(root,{ recursive:true,force:true }));
-  let app = createApp({ root,origin:'http://127.0.0.1:0' });
-  for (const [username,role] of [['owner','owner'],['friend','friend'],['guest','friend']]) createAccount(app.db,username,role,password);
-  await app.listen(0);
-  const origin = app.origin;
-  t.after(() => app.close());
-  async function api(path,{ cookie,key,data,raw,method = data || raw ? 'POST' : 'GET',headers = {} } = {}) {
-    const response = await fetch(origin + '/api/' + path,{
-      method,headers:{ Connection:'close',...(cookie && { Cookie:cookie }),...(key && { 'X-Guest-Key':key }),
-        ...(method !== 'GET' && { Origin:origin,'Content-Type':raw ? 'application/octet-stream' : 'application/json' }),...headers },
-      body:raw ?? (data && JSON.stringify(data)),
-    });
-    return { status:response.status,value:await response.json(),response };
-  }
-  async function signIn(username) {
-    const result = await api('session',{ data:{ username,password } });
-    assert.equal(result.status,200);
-    return result.response.headers.getSetCookie()[0].split(';')[0];
-  }
-  const owner = await signIn('owner');
-  async function link(workshop = 'personal') {
-    const result = await api('workspaces/' + workshop + '/guest-link',{ cookie:owner,data:{ enabled:true } });
-    assert.equal(result.status,200,JSON.stringify(result.value));
-    return keyFrom(result.value.link);
-  }
-  return { root,api,signIn,owner,link,get db() { return app.db; },
-    async restart() { await app.close();app = createApp({ root,origin });await app.listen(Number(new URL(origin).port)); } };
-}
+import { keyFrom, secret, setup } from './fixtures/workshop.mjs';
 
 const form = extra => ({
   guestName:'Sam',contact:'sam@example.test',name:'Desk hook',modelUrl:'https://example.test/hook',copies:2,material:'PETG',
@@ -68,11 +33,12 @@ test('a guest submits, follows and answers a request without an account', async 
   const seen = (await app.api('guest/request',{ key:track })).value;
   assert.equal(seen.messages[0].message,'Which side?');
   assert.equal((await app.api('guest/message',{ key:track,data:{ message:'Left' } })).status,201);
-  assert.equal((await review({ status:'Quoted',quote:12 })).status,200);
+  const quote = await app.api('requests/' + input.clientRequestId + '/quote',{ cookie:app.owner,data:{ previousVersion:0,base:'fixed',price:12 } });
+  assert.equal(quote.status,200);
   await app.restart();
   const quoted = (await app.api('guest/request',{ key:track })).value;
   assert.deepEqual([quoted.quote,quoted.status,quoted.messages.length],[12,'Quoted',2]);
-  assert.equal((await review({ status:'Approved' })).status,200);
+  assert.equal((await app.api('guest/accept',{ key:track,data:{ version:1 } })).value.status,'Approved');
   const print = await app.api('requests/' + input.clientRequestId + '/convert',{ cookie:app.owner,data:{ material:'PETG' } });
   assert.equal(print.status,201);
   assert.equal((await app.api('guest/cancel',{ key:track,data:{} })).status,409);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { atomic } from './db.mjs';
 import { modelById } from './models.mjs';
+import { acceptQuote, latestQuote, previewQuote, quotedPrint, quoteView, sendQuote } from './quotes.mjs';
 import { HttpError, schemas, validate, costPrint, reviewSchema, convertSchema, textMessage, uuid, weighInput, printFilamentInput, purchaseSharesInput } from './domain.mjs';
 import { divideCost } from './money.mjs';
 
@@ -452,7 +453,7 @@ export function requests(db, actor) {
 export function requestDetail(db, actor, id) {
   const row = visibleRequest(db, actor, id);
   const messages = db.prepare('SELECT id,role,body AS message,created_at AS createdAt FROM messages WHERE request_id=? ORDER BY created_at,rowid').all(id);
-  return { ...requestView(row, actor), messages };
+  return { ...requestView(row, actor), messages, pricing: quoteView(db, id, actor.role) };
 }
 
 export function addRequest(db, actor, input) {
@@ -473,10 +474,10 @@ export function addRequest(db, actor, input) {
 }
 
 const reviewTransitions = {
-  Submitted: ['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
-  'Under review': ['Awaiting clarification','Quoted','Approved','Rejected'],
-  'Awaiting clarification': ['Under review','Quoted','Approved','Rejected'],
-  Quoted: ['Under review','Awaiting clarification','Quoted','Approved','Rejected'],
+  Submitted: ['Under review','Awaiting clarification','Approved','Rejected'],
+  'Under review': ['Awaiting clarification','Approved','Rejected'],
+  'Awaiting clarification': ['Under review','Approved','Rejected'],
+  Quoted: ['Under review','Awaiting clarification','Approved','Rejected'],
   Approved: ['Cancelled'],
   Completed: ['Collected'],
 };
@@ -503,14 +504,24 @@ export function requestAction(db, actor, id, action, input) {
     db.prepare("UPDATE requests SET status='Cancelled',updated_at=? WHERE id=?").run(now(), id);
     return { status: 200, value: requestDetail(db, actor, id) };
   }
+  if (action === 'accept') {
+    acceptQuote(db, row, actor.role, input, now());
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
   if (actor.role !== 'owner') throw new HttpError(403, 'Owner access is required.');
+  if (action === 'quote-preview') return { status: 200, value: previewQuote(db, row, input) };
+  if (action === 'quote') {
+    sendQuote(db, row, input, now());
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
   if (action === 'review') {
     const update = validate(reviewSchema, input);
     if (!reviewTransitions[row.status]?.includes(update.status)) throw new HttpError(409, 'This status change is unavailable.');
-    if (update.status === 'Quoted' && update.quote === undefined) throw new HttpError(400, 'Enter a quote in SGD.');
+    const quote = latestQuote(db, id);
+    if (update.status === 'Approved' && quote && !quote.accepted_at) throw new HttpError(409, 'This quote has not been accepted. Record their acceptance or send a new quote.');
     if (update.status === 'Awaiting clarification' && !update.message) throw new HttpError(400, 'Enter the clarification question.');
     if (update.message) appendMessage(db, id, actor.role, update.message);
-    db.prepare('UPDATE requests SET status=?,quote=?,updated_at=? WHERE id=?').run(update.status, update.quote ?? row.quote, now(), id);
+    db.prepare('UPDATE requests SET status=?,updated_at=? WHERE id=?').run(update.status, now(), id);
     return { status: 200, value: requestDetail(db, actor, id) };
   }
   if (action === 'convert') {
@@ -520,7 +531,7 @@ export function requestAction(db, actor, id, action, input) {
     const { name, material, colour, copies, modelUrl } = JSON.parse(row.data);
     const parsed = validate(convertSchema, input);
     const choices = Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.hasOwn(input, key)));
-    const defaults = { name, material, colour, copies, modelUrl, status: 'Queued' };
+    const defaults = { name, material, colour, copies, modelUrl, status: 'Queued', ...quotedPrint(db, id) };
     const print = saveRecord(db, 'prints', { ...defaults, ...choices }, randomUUID(), false, id);
     return { status: 201, value: print };
   }
@@ -542,7 +553,7 @@ export function getSettings(db) {
 }
 
 export function setSettings(db, input) {
-  const settings = validate(schemas.settings, input);
+  const settings = validate(schemas.settings, { ...getSettings(db), ...input });
   settings.dashboard = [...new Set(settings.dashboard)];
   db.prepare("INSERT INTO settings VALUES ('workspace',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(json(settings));
   return settings;

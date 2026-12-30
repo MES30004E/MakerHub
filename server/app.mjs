@@ -149,7 +149,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return json(res,status,{ id:value.id,name:value.name,size:value.size });
       } finally { guestUploads -= 1; }
     }
-    if (['message','submit','cancel'].includes(step) && method === 'POST') {
+    if (['message','submit','cancel','accept'].includes(step) && method === 'POST') {
       if (step === 'message') throttle('guest-message:' + address,10);
       const input = await parseJson(req,65536);
       open();
