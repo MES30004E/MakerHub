@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,8 +39,14 @@ function server(t) {
     curl: `case " $* " in
       *" --config - "*)
         IFS= read -r supplied
-        saved=$(cat "$FIXTURE/private/freecad.password")
-        encoded=$(printf 'makerhub:%s' "$saved" | base64 | tr -d '\\n')
+        mounted=$(cat "$FIXTURE/stream-secret")
+        if grep -q 'SELKIES_BASIC_AUTH_PASSWORD_FILE=/run/secrets/stream-password' "$FIXTURE/docker.log"; then
+          saved=$(cat "$mounted")
+          encoded=$(printf 'makerhub:%s' "$saved" | base64 | tr -d '\\n')
+        else
+          # The pinned s6 overlay supplies the complete FILE__ value, including the last newline.
+          encoded=$({ printf 'makerhub:'; cat "$mounted"; } | base64 | tr -d '\\n')
+        fi
         if [ "$supplied" = "header = \\"Authorization: Basic $encoded\\"" ]; then
           printf '%s' "\${AUTH_STATUS:-200}"
         else
@@ -57,7 +63,17 @@ function server(t) {
           esac ;;
         version) echo "\${ENGINE_VERSION:-28.0.0}" ;;
         info) echo "\${DOCKER_PLATFORM:-linux/x86_64}" ;;
-        run) touch "$FIXTURE/managed"; echo demo-id ;;
+        run)
+          for arg; do
+            case "$arg" in
+              type=bind,src=*,dst=/run/secrets/stream-password,readonly)
+                mounted=\${arg#type=bind,src=}
+                printf '%s\n' "\${mounted%,dst=*}" > "$FIXTURE/stream-secret"
+                ;;
+            esac
+          done
+          touch "$FIXTURE/managed"
+          echo demo-id ;;
         port) echo "\${PUBLISHED_BINDING:-127.0.0.1:4242}" ;;
         container) test -e "$FIXTURE/managed" ;;
         stop) rm -f "$FIXTURE/managed" ;;
@@ -82,8 +98,9 @@ test('desktop opens on loopback, uses a password file, shares only the exchange 
   assert.match(result.output, /FreeCAD stopped/);
   const launches = log();
   assert.match(launches, /--publish 127\.0\.0\.1:4242:3001\/tcp/);
-  assert.match(launches, /--env FILE__PASSWORD=\/run\/secrets\/stream-password/);
-  assert.match(launches, /dst=\/run\/secrets\/stream-password,readonly/);
+  assert.match(launches, /--env SELKIES_BASIC_AUTH_PASSWORD_FILE=\/run\/secrets\/stream-password/);
+  assert.match(launches, /src=\S+\/private\/freecad\.session\.\w+,dst=\/run\/secrets\/stream-password,readonly/);
+  assert.doesNotMatch(launches, /--env FILE__PASSWORD=/);
   assert.match(launches, /--env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false/);
   assert.match(launches, /SELKIES_FILE_MANAGER_PATH=\/config\/shared/);
   assert.match(launches, /src=\S+\/files\/exchange,dst=\/config\/shared/);
@@ -95,6 +112,7 @@ test('desktop opens on loopback, uses a password file, shares only the exchange 
   assert.equal(statSync(secret).mode & 0o777, 0o600);
   assert.equal(readFileSync(secret, 'utf8'), password + '\n');
   assert.equal(existsSync(join(root, 'managed')), false);
+  assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
   assert.equal(run('open', { input: '\n' }).status, 0);
   assert.equal(readFileSync(secret, 'utf8'), password + '\n');
 });
@@ -119,6 +137,7 @@ test('startup stops the desktop if the port is public or the password challenge 
     assert.match(result.output, /private port|requiring a password/);
     assert.doesNotMatch(result.output, /is ready/);
     assert.equal(existsSync(join(root, 'managed')), false);
+    assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
   }
   assert.equal(log().match(/^stop --time 8 demo-id$/gm)?.length, 2);
 });
@@ -127,9 +146,10 @@ test('startup confirms the saved credentials work and shuts down when Selkies re
   const { root, run, log } = server(t);
   const result = run('open', { input: firstRun, AUTH_STATUS: '401' });
   assert.equal(result.status, 1, result.output);
-  assert.match(result.output, /saved browser password did not open FreeCAD \(HTTP 401\)/);
+  assert.match(result.output, /FreeCAD did not accept the saved browser credentials \(HTTP 401\)/);
   assert.doesNotMatch(result.output, /is ready/);
   assert.equal(existsSync(join(root, 'managed')), false);
+  assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
   assert.match(log(), /^stop --time 8 demo-id$/m);
 });
 

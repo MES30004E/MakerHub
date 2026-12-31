@@ -98,7 +98,11 @@ install -d -m 0770 "$exchange"
 chown 1000:1000 "$exchange"
 binding="127.0.0.1:$port"
 session_id=
+session_secret=
 cleanup() {
+  if [ -n "$session_secret" ]; then
+    rm -f -- "$session_secret" || printf 'Could not remove the %s session password file.\n' "$title" >&2
+  fi
   if [ -n "$session_id" ] && docker container inspect "$session_id" >/dev/null 2>&1; then
     if docker stop --time 8 "$session_id" >/dev/null; then
       printf '%s stopped.\n' "$title"
@@ -113,6 +117,12 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Selkies reads this file as UID 1000 and trims the line ending itself.
+# The saved credential remains root-owned. Its session copy is under the root-only directory.
+session_secret=$(mktemp "/etc/makerhub-apps/$app.session.XXXXXXXX")
+install -m 0400 "$secret" "$session_secret"
+chown 1000:1000 "$session_secret"
+
 printf 'Starting %s. The first start may download the desktop image.\n' "$title"
 session_id=$(docker run --detach --rm --name "$name" --label "$label" \
   --network bridge --publish "$binding:3001/tcp" --shm-size 1g \
@@ -122,8 +132,8 @@ session_id=$(docker run --detach --rm --name "$name" --label "$label" \
   --env SELKIES_UI_SIDEBAR_SHOW_FILES=true --env SELKIES_FILE_TRANSFERS=upload,download \
   --env SELKIES_FILE_MANAGER_PATH=/config/shared --env "SELKIES_ALLOWED_ORIGINS=https://$binding" \
   --env CUSTOM_USER=makerhub --env SELKIES_BASIC_AUTH_USER=makerhub --env SELKIES_ENABLE_BASIC_AUTH=true \
-  --env FILE__PASSWORD=/run/secrets/stream-password \
-  --mount "type=bind,src=$secret,dst=/run/secrets/stream-password,readonly" \
+  --env SELKIES_BASIC_AUTH_PASSWORD_FILE=/run/secrets/stream-password \
+  --mount "type=bind,src=$session_secret,dst=/run/secrets/stream-password,readonly" \
   --mount "type=volume,src=$name-config,dst=/config" \
   --mount "type=bind,src=$exchange,dst=/config/shared" \
   "$image")
@@ -150,7 +160,7 @@ unset password
 response=$(printf 'header = "Authorization: Basic %s"\n' "$authorization" |
   curl "${probe[@]}" --config - "$url") || response=000
 unset authorization
-[ "$response" = 200 ] || fail "The saved browser password did not open $title (HTTP $response). Run password to set it again."
+[ "$response" = 200 ] || fail "$title did not accept the saved browser credentials (HTTP $response)."
 exec 9>&-
 
 printf '%s is ready at %s\n' "$title" "$url"

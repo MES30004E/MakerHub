@@ -73,7 +73,7 @@ Run the launcher from the MakerHub checkout on the Mac. It uses the known GS65 S
 
 To replace a rejected or forgotten desktop password, save your work and stop the desktop. Run `bash deploy/gs65-apps.sh freecad password`, then start it with `open` and use the new password in Chrome. For Bambu Studio, substitute `bambustudio`.
 
-These sessions start on demand and use SSH loopback forwarding. Each desktop runs in its own container with sharing disabled and a separate password. Before reporting that the desktop is ready, the launcher checks that the loopback endpoint rejects anonymous requests and accepts the saved credentials. The MakerHub website uses its current public address. Direct NAS access, GPU acceleration and P2S connectivity still need their own checks.
+These sessions start on demand and use SSH loopback forwarding. Each desktop runs in its own container with sharing disabled and a separate password. Selkies reads the credential from a read-only copy accessible to the desktop process for that session. Before reporting that the desktop is ready, the launcher checks that the loopback endpoint rejects anonymous requests and accepts the saved credentials. The MakerHub website uses its current public address. Direct NAS access, GPU acceleration and P2S connectivity still need their own checks. [Selkies password file setting](https://docs.linuxserver.io/selkies/user-guide/configuration/#server-and-diagnostics)
 
 ## Upgrade and rollback
 
