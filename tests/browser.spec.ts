@@ -312,8 +312,8 @@ test('signs in with a passkey, changes the password and gets back in with a reco
   const recovery = page.getByRole('region',{ name:'Recovery codes' });
   await expect(recovery).toContainText('You have no recovery codes');
   await recovery.getByRole('button',{ name:'Make recovery codes' }).click();
+  await expect(recovery.getByRole('listitem')).toHaveCount(8);
   const codes = await recovery.getByRole('listitem').allTextContents();
-  expect(codes).toHaveLength(8);
   const saving = page.waitForEvent('download');
   await recovery.getByRole('button',{ name:'Save as a file' }).click();
   expect((await saving).suggestedFilename()).toBe('makerhub-recovery-codes.txt');
@@ -558,10 +558,14 @@ test('the owner opens design tools and links Onshape documents to a project',asy
   await card('Bambu Studio').getByLabel('Address').fill('https://me:secret@studio.example.test');
   await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
   await expect(card('Bambu Studio').getByRole('alert')).toContainText('valid');
-  await card('Bambu Studio').getByLabel('Address').fill('https://studio.example.test/');
+  await card('Bambu Studio').getByLabel('Address').fill('https://127.0.0.1:4241/');
   await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
-  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://studio.example.test/');
+  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://127.0.0.1:4241/');
   await expect(card('FreeCAD').getByRole('link')).toHaveCount(0);
+  await card('FreeCAD').getByRole('button',{ name:'Add address' }).click();
+  await card('FreeCAD').getByLabel('Address').fill('https://127.0.0.1:4242/');
+  await card('FreeCAD').getByRole('button',{ name:'Save address' }).click();
+  await expect(card('FreeCAD').getByRole('link',{ name:'Open FreeCAD' })).toHaveAttribute('href','https://127.0.0.1:4242/');
 
   await navigate(page,'Projects');
   await page.getByRole('button',{ name:/^Sensor enclosure/ }).click();
@@ -579,6 +583,7 @@ test('the owner opens design tools and links Onshape documents to a project',asy
   await expect(documents.getByRole('link',{ name:'Enclosure lid' })).toHaveAttribute('href',address);
   await page.getByRole('button',{ name:'Close',exact:true }).click();
   await navigate(page,'Applications');
+  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://127.0.0.1:4241/');
   await expect(card('Onshape').getByRole('link',{ name:/Enclosure lid/ })).toHaveAttribute('href',address);
   await card('Onshape').getByRole('button',{ name:'Sensor enclosure' }).click();
   await dialog.getByRole('button',{ name:'Plan',exact:true }).click();

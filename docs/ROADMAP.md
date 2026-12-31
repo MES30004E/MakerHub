@@ -30,7 +30,7 @@ The order puts work first if it finishes something already started, is needed by
 | 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
 | 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
-| 0.5.0 | Open the design and slicing tools from MakerHub | Applications page and Onshape links are on the GS65. Slicer import is verified locally. Streaming and shared folders need approval. |
+| 0.5.0 | Open the design and slicing tools from MakerHub | Applications and Onshape are on the GS65. Slicer import and the private desktop launcher are tested locally. The first GS65 desktop sessions and NAS access are pending. |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
@@ -65,18 +65,18 @@ MakerHub is online on the GS65. A restore rehearsal and an off-server backup cop
 2. Import the original private workbook. **Needs the owner's file.**
 3. Move real workshop data. **Needs approval.**
 4. A second copy of the backups away from the GS65, on the Synology NAS once it can be reached. The daily backup is part of the scripts, but it stays on the same disk. **Needs approval.**
-5. Show server storage and backup age on the dashboard, using real readings only. Built and verified locally. The GS65 check follows installation.
-6. Fix the default Projects view so archived projects stay out of the way. Make project actions available by right-click and from a visible options button that works by touch and keyboard. Built and verified locally.
-7. **Refurbish the friends' request page.** The owner finds it plain. Make the form and the tracking page more visual and easier to fill in. Built and verified locally: the request is drawn in its own colours as the friend fills it in, optional questions are folded away, and messages read like a chat.
+5. Show server storage and backup age on the dashboard, using real readings only. Installed on the GS65. The owner's check of the values is pending.
+6. Fix the default Projects view so archived projects stay out of the way. Make project actions available by right-click and from a visible options button that works by touch and keyboard. Installed on the GS65.
+7. **Refurbish the friends' request page.** Make the form and the tracking page more visual and easier to fill in. Installed on the GS65. The request is drawn in its own colours as the friend fills it in, optional questions are folded away, and messages read like a chat.
 
 To settle before real data goes in: where the second copy of the backups is kept.
 
 ### 0.5.0: Workshop applications
 
-1. **Applications page.** Open Bambu Studio, FreeCAD, Onshape and Blender from MakerHub. Built and verified locally. Onshape opens its own site. Bambu Studio and FreeCAD open at an address the owner saves, so they wait for item 3. Blender stays on the Mac and only has a reminder, because this website cannot start it.
-2. **Onshape links.** Attach Onshape document links to a project. Built and verified locally, up to 20 for each project. Showing Onshape inside MakerHub is not possible: on 1 January 2027 its site refused to be framed by other sites (`X-Frame-Options: SAMEORIGIN`).
-3. **Streaming.** Run Bambu Studio and FreeCAD on the GS65 with the [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/) and [FreeCAD](https://docs.linuxserver.io/images/docker-freecad/) containers. Keep both owner-only on the private network: the FreeCAD image has no authentication by default, and the Bambu Studio page warns that its container has privileged access to the host. P2S networking and GS65 graphics performance are untested. Start each application only when needed, to save memory and power. **Needs approval and 0.4.0.**
-4. **Shared folder.** A restricted folder between MakerHub and those applications, and NAS storage. **Needs approval and 0.4.0.**
+1. **Applications page.** Installed on the GS65. Onshape opens its own site. Bambu Studio and FreeCAD open at the private addresses the owner saves. The Blender card points to the app on the Mac and MakerHub's model library.
+2. **Onshape links.** Attach up to 20 Onshape document links to a project. Installed on the GS65. Onshape opens in a separate tab because it refuses to be framed.
+3. **Streaming.** The [private launcher](DEPLOYMENT.md#private-bambu-studio-and-freecad-sessions) starts a desktop on demand and provides access through an SSH tunnel and a separate browser password. It uses pinned [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/) and [FreeCAD](https://docs.linuxserver.io/images/docker-freecad/) containers. The launch and shutdown scripts pass local tests with stand-ins. The first GS65 sessions, graphics performance and P2S connectivity still need testing.
+4. **Shared folder.** The two desktops have a restricted exchange folder. The owner moves files between it and MakerHub using the browser upload and download controls. Verify the file transfer on the GS65. A direct connection to NAS storage is pending.
 5. **Slicer results.** Preview time and filament weight from a Bambu Studio sliced 3MF in the print-job and quote forms. Choose one plate or all sliced plates and enter the number of copies they produce. Confirm the per-copy figures before applying them. A queued job starts with the quote's estimates and source. Built locally with synthetic exports.
 
 ### 0.6.0: Friends online

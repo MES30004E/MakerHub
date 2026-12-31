@@ -2,13 +2,21 @@
 
 ## Current state — 1 January 2027
 
-This checkpoint adds slicer import to 0.5.0 on `feat/payment-handover`, building on `10a38c3`. The GS65 still serves the refurbished request page, Applications page, project options and server readings installed on 1 January 2027. The owner has authorised commits and pushes for verified checkpoints. Follow [AGENTS.md](../AGENTS.md) and the [roadmap](ROADMAP.md) on resuming.
+The 0.5.0 workshop desktop checkpoint is on `feat/payment-handover`, building on slicer import commit `8f55263`. Follow [AGENTS.md](../AGENTS.md) and the [roadmap](ROADMAP.md) on resuming. The latest release tag is `v0.2.0`.
 
-### Local checkpoint
+- **Private desktop launcher.** `deploy/gs65-apps.sh` uses the private GS65 SSH configuration to upload and run `deploy/app-server.sh` on demand. Each application uses a pinned LinuxServer image, a separate root-managed browser password and a tunnel to a loopback HTTPS port. The server checks Docker Engine and architecture before starting, then confirms the loopback publish and password challenge. Stop the desktop by ending the foreground session, or run `status` and `stop` from the launcher. [Setup and addresses](DEPLOYMENT.md#private-bambu-studio-and-freecad-sessions)
+- **Shared file exchange.** Both desktops can open and save files in `/config/shared`. Selkies's browser file controls use that folder, so files can be moved between MakerHub and the desktops manually. Direct NAS access, P2S connectivity and GS65 graphics performance are pending.
+- **Verification.** `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify` passed lint, types, the build, 170 server tests and 80 browser tests. Deployment stand-ins exercise startup, password handling, loopback isolation and shutdown. The Applications cards with both loopback addresses were inspected in Chrome at 1440 and 390 pixels in light and dark. The recovery-code browser test now waits for its list before reading it after the initial run exposed a timing failure.
+- **GS65.** Public health and homepage returned 200, private projects returned 401 without a session, and the live bundle still had passkeys, Google sign-in, project options, storage readings, the refurbished guest form and Applications. The slicer import is in Git and is still absent from that bundle. Interactive SSH credentials are required to start the desktops on the GS65. There is no local Docker runtime, so the pinned images and transfer between real desktops still need the [GS65 trial](QA.md#private-workshop-desktops-050).
+- **Next.** Start FreeCAD from the Mac, confirm the browser password prompt and transfer a synthetic file to Bambu Studio. Use a real sliced export to check the quote and print estimate import when MakerHub is updated. The 0.4.0 restore rehearsal, off-server backup and private workbook import remain open.
+
+## Previous checkpoint — slicer estimates and the installed GS65 build
+
+### Slicer import
 
 - **Slicer import.** Owners can open **Import sliced 3MF** when editing a print job or preparing a quote. The browser reads the slicer metadata, shows one plate or all sliced plates, and divides available time and filament weight by the copy count the owner confirms. **Use slicer estimates** fills the relevant form fields and marks the measurement source **Slicer**. Queuing an accepted quote carries its estimates and source into the job. Missing values leave the form's own inputs in place. The import uses the existing cost calculation, with no migration. [Bambu Studio's export format](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Format/bbs_3mf.cpp)
 - `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify` passed lint, types, the build, 165 server tests and 80 browser tests. The print and quote previews were inspected at 1440 and 390 pixels in light and dark with synthetic exports. Tests cover missing values, selection of one or all plates, per-copy calculation and the figures carried into the queue.
-- The owner still needs to check an export from their installed Bambu Studio using [the short slicer check](QA.md#short-owner-check-for-slicer-estimates). Live installation, application streaming and shared folders need approval.
+- The owner still needs to check an export from their installed Bambu Studio using [the short slicer check](QA.md#short-owner-check-for-slicer-estimates).
 
 ### Installed applications and request checkpoint
 
