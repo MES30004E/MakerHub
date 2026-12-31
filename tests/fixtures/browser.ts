@@ -28,10 +28,12 @@ async function withDemo(port: number,host: string,use: (origin: string) => Promi
 }
 
 /** Gives each test its own demo and database, so journeys can run at the same time and in any order. */
-export const test = base.extend<{ demo: string; namedDemo: string; googleDemo: string }>({
+export const test = base.extend<{ demo: string; namedDemo: string; googleDemo: string; desktopDemo: string }>({
   demo:async ({},use,info) => withDemo(4200 + info.parallelIndex,'127.0.0.1',use),
   // Browsers refuse passkeys at a numeric address, so those journeys ask for a demo at localhost.
   namedDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use),
   googleDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use,'tests/fixtures/google/demo.mjs'),
+  // Applications have an address in front of MakerHub's own, which needs a name of its own on this computer.
+  desktopDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'makerhub.localhost',use,'tests/fixtures/desktop/demo.mjs'),
   baseURL:async ({ demo },use) => { await use(demo); },
 });

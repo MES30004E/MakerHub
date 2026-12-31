@@ -1,221 +1,131 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { connect } from 'node:net';
+import { request } from 'node:http';
+import { test } from 'node:test';
+import { fakeHost } from './fixtures/desktop/desktop.mjs';
+import { setup } from './fixtures/workshop.mjs';
 
-const password = 'Synthetic-workshop-"password\\with:$symbols';
-const firstRun = password + '\n' + password + '\n\n';
-
-function fixture(t, programs) {
-  const root = mkdtempSync(join(tmpdir(), 'makerhub-apps-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = join(root, 'bin');
-  mkdirSync(bin);
-  for (const [name, body] of Object.entries(programs)) {
-    writeFileSync(join(bin, name), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });
-  }
-  const run = (script, args, { input = '', ...extraEnv } = {}) => {
-    const result = spawnSync('bash', [script, ...args], {
-      cwd: root,
-      input,
-      encoding: 'utf8',
-      timeout: 5000,
-      env: { ...process.env, PATH: bin + ':' + process.env.PATH, FIXTURE: root, ...extraEnv },
+async function streaming(t) {
+  const host = await fakeHost();
+  t.after(() => host.close());
+  const app = await setup(t,{ host:'makerhub.localhost',apps:{ directory:host.directory,ports:host.ports } });
+  const port = Number(new URL(app.origin).port);
+  const at = name => name + '.makerhub.localhost:' + port;
+  // The desktop's address is another name for this server, so requests are sent by hand with that name.
+  const visit = (path,{ name = 'freecad',cookie,method = 'GET',body,headers = {} } = {}) => new Promise((resolve,reject) => {
+    const req = request({ host:'127.0.0.1',port,path,method,agent:false,headers:{ Host:at(name),...(cookie && { Cookie:cookie }),...headers } },res => {
+      let text = '';
+      res.on('data',chunk => { text += chunk; }).on('end',() => resolve({ status:res.statusCode,headers:res.headers,text }));
     });
-    if (result.error) throw result.error;
-    return { status: result.status, output: result.stdout + result.stderr };
-  };
-  return { root, run };
-}
-
-function server(t) {
-  const { root, run } = fixture(t, {
-    id: 'echo 0',
-    chown: 'exit 0',
-    sleep: 'exit 0',
-    flock: 'test -z "${LOCK_BUSY:-}"',
-    curl: `case " $* " in
-      *" --config - "*)
-        IFS= read -r supplied
-        mounted=$(cat "$FIXTURE/stream-secret")
-        if grep -q 'SELKIES_BASIC_AUTH_PASSWORD_FILE=/run/secrets/stream-password' "$FIXTURE/docker.log"; then
-          saved=$(cat "$mounted")
-          encoded=$(printf 'makerhub:%s' "$saved" | base64 | tr -d '\\n')
-        else
-          # The pinned s6 overlay supplies the complete FILE__ value, including the last newline.
-          encoded=$({ printf 'makerhub:'; cat "$mounted"; } | base64 | tr -d '\\n')
-        fi
-        if [ "$supplied" = "header = \\"Authorization: Basic $encoded\\"" ]; then
-          printf '%s' "\${AUTH_STATUS:-200}"
-        else
-          printf 401
-        fi ;;
-      *) printf '%s' "\${HTTP_STATUS:-401}" ;;
-    esac`,
-    docker: `printf '%s\n' "$*" >> "$FIXTURE/docker.log"
-      case $1 in
-        ps)
-          case "$*" in
-            *"name=^/makerhub-freecad$"*"label=org.makerhub.workshop-app=freecad"*)
-              if [ -e "$FIXTURE/managed" ]; then echo demo-id; fi ;;
-          esac ;;
-        version) echo "\${ENGINE_VERSION:-28.0.0}" ;;
-        info) echo "\${DOCKER_PLATFORM:-linux/x86_64}" ;;
-        run)
-          for arg; do
-            case "$arg" in
-              type=bind,src=*,dst=/run/secrets/stream-password,readonly)
-                mounted=\${arg#type=bind,src=}
-                printf '%s\n' "\${mounted%,dst=*}" > "$FIXTURE/stream-secret"
-                ;;
-            esac
-          done
-          touch "$FIXTURE/managed"
-          echo demo-id ;;
-        port) echo "\${PUBLISHED_BINDING:-127.0.0.1:4242}" ;;
-        container) test -e "$FIXTURE/managed" ;;
-        stop) rm -f "$FIXTURE/managed" ;;
-      esac`,
+    req.on('error',reject).end(body);
   });
-  const script = join(root, 'app-server.sh');
-  writeFileSync(script, readFileSync('deploy/app-server.sh', 'utf8').replaceAll(
-    '/etc/makerhub-apps', join(root, 'private'),
-  ).replaceAll('/opt/makerhub-apps', join(root, 'files')));
-  return {
-    root,
-    run: (action, options, app = 'freecad') => run(script, [app, action, 'Asia/Singapore'], options),
-    log: () => readFileSync(join(root, 'docker.log'), 'utf8'),
-  };
-}
-
-test('desktop opens on loopback, uses a password file, shares only the exchange folder and stops at session end', t => {
-  const { root, run, log } = server(t);
-  const result = run('open', { input: firstRun });
-  assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /FreeCAD is ready at https:\/\/127\.0\.0\.1:4242\//);
-  assert.match(result.output, /FreeCAD stopped/);
-  const launches = log();
-  assert.match(launches, /--publish 127\.0\.0\.1:4242:3001\/tcp/);
-  assert.match(launches, /--env SELKIES_BASIC_AUTH_PASSWORD_FILE=\/run\/secrets\/stream-password/);
-  assert.match(launches, /src=\S+\/private\/freecad\.session\.\w+,dst=\/run\/secrets\/stream-password,readonly/);
-  assert.doesNotMatch(launches, /--env FILE__PASSWORD=/);
-  assert.match(launches, /--env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false/);
-  assert.match(launches, /--env SELKIES_DESKTOP=false\|locked --env SELKIES_WM_MAXIMIZE=true\|locked/);
-  assert.match(launches, /SELKIES_FILE_MANAGER_PATH=\/config\/shared/);
-  assert.match(launches, /src=\S+\/files\/exchange,dst=\/config\/shared/);
-  assert.match(launches, /ghcr\.io\/linuxserver\/freecad@sha256:[0-9a-f]{64}/);
-  assert.equal((launches + result.output).includes(password), false);
-  assert.equal(result.output.includes(Buffer.from('makerhub:' + password).toString('base64')), false);
-  assert.doesNotMatch(launches, /--privileged|docker\.sock|--network host/);
-  const secret = join(root, 'private', 'freecad.password');
-  assert.equal(statSync(secret).mode & 0o777, 0o600);
-  assert.equal(readFileSync(secret, 'utf8'), password + '\n');
-  assert.equal(existsSync(join(root, 'managed')), false);
-  assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
-  assert.equal(run('open', { input: '\n' }).status, 0);
-  assert.equal(readFileSync(secret, 'utf8'), password + '\n');
-});
-
-test('Bambu Studio keeps its standard window controls', t => {
-  const { run, log } = server(t);
-  const result = run('open', { input: firstRun, PUBLISHED_BINDING: '127.0.0.1:4241' }, 'bambustudio');
-  assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /Bambu Studio is ready/);
-  assert.doesNotMatch(log(), /SELKIES_DESKTOP=|SELKIES_WM_MAXIMIZE=/);
-});
-
-test('startup refuses old Docker and unsupported Bambu Studio platforms before writing a password', t => {
-  const { root, run, log } = server(t);
-  const old = run('open', { ENGINE_VERSION: '27.5.1' });
-  assert.equal(old.status, 1);
-  assert.match(old.output, /Docker Engine 28/);
-  const arch = run('open', { DOCKER_PLATFORM: 'linux/aarch64' }, 'bambustudio');
-  assert.equal(arch.status, 1);
-  assert.match(arch.output, /Bambu Studio is unavailable/);
-  assert.doesNotMatch(log(), /^run /m);
-  assert.equal(existsSync(join(root, 'private', 'freecad.password')), false);
-});
-
-test('startup stops the desktop if the port is public or the password challenge is missing', t => {
-  const { root, run, log } = server(t);
-  for (const options of [{ PUBLISHED_BINDING: '0.0.0.0:4242' }, { HTTP_STATUS: '200' }]) {
-    const result = run('open', { input: firstRun, ...options });
-    assert.equal(result.status, 1, result.output);
-    assert.match(result.output, /private port|requiring a password/);
-    assert.doesNotMatch(result.output, /is ready/);
-    assert.equal(existsSync(join(root, 'managed')), false);
-    assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
+  const socket = ({ name = 'freecad',cookie,origin = 'http://' + at('freecad') }) => new Promise((resolve,reject) => {
+    const wire = connect(port,'127.0.0.1',() => wire.write('GET /stream HTTP/1.1\r\nHost: ' + at(name) + '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: ' + origin + '\r\n' + (cookie ? 'Cookie: ' + cookie + '\r\n' : '') + '\r\n'));
+    let text = '';
+    const closed = new Promise(done => wire.once('close',done));
+    wire.on('data',chunk => { text += chunk;if (text.includes('Streaming') || !text.startsWith('HTTP/1.1 101')) resolve({ text,wire,closed }); }).on('error',reject);
+  });
+  const act = (step,cookie = app.owner,name = 'freecad') => app.api('applications/' + name + '/' + step,{ cookie,data:{} });
+  async function enter(cookie = app.owner) {
+    const { status,value } = await act('open',cookie);
+    assert.equal(status,200,JSON.stringify(value));
+    const url = new URL(value.url);
+    assert.equal(url.host,at('freecad'));
+    const result = await visit(url.pathname + url.search);
+    assert.equal(result.status,303);
+    return { path:url.pathname + url.search,header:result.headers['set-cookie'][0],cookie:result.headers['set-cookie'][0].split(';')[0] };
   }
-  assert.equal(log().match(/^stop --time 8 demo-id$/gm)?.length, 2);
+  return { host,app,visit,socket,act,enter,at };
+}
+
+test('starting and stopping only leaves a request for the server to act on',async t => {
+  const { host,app,act } = await streaming(t);
+  const states = async () => Object.fromEntries((await app.api('applications',{ cookie:app.owner })).value.map(row => [row.id,row.state]));
+  assert.deepEqual(await states(),{ freecad:'stopped',bambustudio:'stopped' });
+  assert.equal((await act('start')).value.state,'starting');
+  assert.deepEqual([host.wanted('freecad'),host.wanted('bambustudio')],[true,false]);
+  host.say('freecad','ready');
+  assert.equal((await states()).freecad,'ready');
+  host.say('freecad','failed The download did not finish.');
+  assert.deepEqual((await app.api('applications',{ cookie:app.owner })).value[0],{ id:'freecad',name:'FreeCAD',state:'failed',problem:'The download did not finish.' });
+  await new Promise(done => setTimeout(done,20));
+  assert.equal((await act('start')).value.state,'starting','asking again tries again');
+  await new Promise(done => setTimeout(done,20));
+  host.say('freecad','ready');
+  assert.equal((await act('stop')).value.state,'stopping');
+  assert.equal(host.wanted('freecad'),false);
+  host.say('freecad','stopped');
+  assert.equal((await act('open')).status,409);
+  assert.equal((await act('start',app.owner,'..%2Fetc')).status,404);
+  assert.equal((await act('start',app.owner,'blender')).status,404);
 });
 
-test('startup confirms the saved credentials work and shuts down when Selkies rejects them', t => {
-  const { root, run, log } = server(t);
-  const result = run('open', { input: firstRun, AUTH_STATUS: '401' });
-  assert.equal(result.status, 1, result.output);
-  assert.match(result.output, /FreeCAD did not accept the saved browser credentials \(HTTP 401\)/);
-  assert.doesNotMatch(result.output, /is ready/);
-  assert.equal(existsSync(join(root, 'managed')), false);
-  assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
-  assert.match(log(), /^stop --time 8 demo-id$/m);
+test('only the signed-in owner can reach the desktop',async t => {
+  const { host,app,visit,socket,act,enter,at } = await streaming(t);
+  await act('start');
+  host.say('freecad','ready');
+  const friend = await app.signIn('friend');
+  for (const step of ['start','stop','open']) assert.equal((await act(step,friend)).status,403,step);
+  assert.equal((await app.api('applications',{ cookie:friend })).status,403);
+  assert.equal((await app.api('applications')).status,401);
+
+  assert.equal((await visit('/')).status,401);
+  assert.equal((await visit('/',{ cookie:app.owner })).status,401,'the MakerHub cookie does not open it');
+  assert.equal((await visit('/',{ headers:{ Authorization:'Basic ' + btoa('makerhub:synthetic-desktop-password') } })).status,401);
+  assert.match((await socket({})).text,/^HTTP\/1\.1 401/);
+  assert.equal(host.desktop.seen.length,0,'nothing reached the desktop');
+
+  const { path,header,cookie } = await enter();
+  assert.match(header,/HttpOnly; SameSite=Strict/);
+  assert.equal((await visit(path)).status,401,'the link works once');
+  assert.equal((await visit(path.replace(/.$/,'x'))).status,401);
+  const page = await visit('/',{ cookie:cookie + '; theme=dark' });
+  assert.equal(page.status,200);
+  assert.match(page.text,/FreeCAD/);
+  assert.equal(page.headers['x-frame-options'],undefined);
+  assert.match(page.headers['content-security-policy'],new RegExp("frame-ancestors 'self' http://" + at('x').slice(2)));
+  const [{ headers }] = host.desktop.seen;
+  assert.equal(headers.cookie,'theme=dark','the pass is not handed to the desktop');
+  assert.equal(headers.host,at('freecad'));
+  assert.equal((await visit('/',{ cookie,name:'bambu' })).status,401,'a pass opens one desktop');
+  assert.equal((await visit('/',{ cookie,name:'other' })).status,421);
+
+  const upload = await visit('/api/upload',{ cookie,method:'POST',body:'x'.repeat(200_000),headers:{ Origin:'http://' + at('freecad') } });
+  assert.deepEqual([upload.status,upload.text],[200,'200000']);
+  assert.equal((await visit('/api/upload',{ cookie,method:'POST',body:'x',headers:{ Origin:'https://example.test' } })).status,403);
+  assert.equal((await visit('/api/upload',{ cookie,method:'POST',body:'x' })).status,403);
 });
 
-test('password replaces only a stopped desktop password and requires matching entries', t => {
-  const { root, run, log } = server(t);
-  const secret = join(root, 'private', 'freecad.password');
-  const locked = run('password', { LOCK_BUSY: '1', input: firstRun });
-  assert.equal(locked.status, 1);
-  assert.match(locked.output, /current FreeCAD launcher/);
-  assert.equal(run('password', { input: firstRun }).status, 0);
-  const newPassword = 'Different-synthetic-password';
-  const mismatch = run('password', { input: newPassword + '\n' + password + '\n' });
-  assert.match(mismatch.output, /did not match/);
-  assert.equal(readFileSync(secret, 'utf8'), password + '\n');
-  const input = newPassword + '\n' + newPassword + '\n';
-  writeFileSync(join(root, 'managed'), '');
-  assert.match(run('password', { input }).output, /already running/);
-  assert.equal(readFileSync(secret, 'utf8'), password + '\n');
-  run('stop');
-  const rotated = run('password', { input });
-  assert.equal(rotated.status, 0, rotated.output);
-  assert.equal(readFileSync(secret, 'utf8'), newPassword + '\n');
-  assert.equal(statSync(secret).mode & 0o777, 0o600);
-  assert.doesNotMatch(log(), /^run /m);
-  assert.equal(run('open', { input: '\n' }).status, 0);
+test('the stream opens for the owner and ends when they sign out',async t => {
+  const { host,app,socket,visit,act,enter } = await streaming(t);
+  await act('start');
+  host.say('freecad','ready');
+  const { cookie } = await enter();
+  assert.match((await socket({ cookie,origin:'https://example.test' })).text,/^HTTP\/1\.1 403/);
+  assert.match((await socket({ cookie,name:'other' })).text,/^HTTP\/1\.1 421/);
+  const live = await socket({ cookie });
+  assert.match(live.text,/^HTTP\/1\.1 101[\s\S]*Streaming/);
+  assert.equal((await app.api('session',{ cookie:app.owner,method:'DELETE' })).status,200);
+  assert.equal((await visit('/',{ cookie })).status,401);
+  await live.closed;
+  for (let tries = 0;host.desktop.sockets.size && tries < 50;tries++) await new Promise(done => setTimeout(done,20));
+  assert.equal(host.desktop.sockets.size,0);
 });
 
-test('status and stop address only the named MakerHub desktop and do not launch one', t => {
-  const { root, run, log } = server(t);
-  writeFileSync(join(root, 'managed'), '');
-  assert.match(run('status').output, /FreeCAD is running/);
-  assert.match(run('stop', {}, 'bambustudio').output, /Bambu Studio is stopped/);
-  assert.equal(existsSync(join(root, 'managed')), true);
-  assert.match(run('open').output, /already running/);
-  assert.match(run('stop').output, /FreeCAD is stopped/);
-  assert.match(run('status').output, /FreeCAD is stopped/);
-  assert.doesNotMatch(log(), /^run /m);
-  assert.equal(log().match(/^stop --time 8 demo-id$/gm)?.length, 1);
+test('a desktop that has gone away gives a clear answer',async t => {
+  const { host,visit,socket,act,enter } = await streaming(t);
+  await act('start');
+  host.say('freecad','ready');
+  const { cookie } = await enter();
+  await host.desktop.close();
+  assert.equal((await visit('/',{ cookie })).status,502);
+  assert.match((await socket({ cookie })).text,/^HTTP\/1\.1 502/);
 });
 
-test('Mac launcher forwards only the chosen browser port and only for open', t => {
-  const { root, run } = fixture(t, {
-    ssh: `printf '%s\n' "$*" >> "$FIXTURE/ssh.log"
-      case "$*" in
-        *"mktemp -d"*) cat > "$FIXTURE/upload"; echo /tmp/makerhub-app.12345678/app.sh ;;
-      esac`,
-  });
-  cpSync('deploy', join(root, 'deploy'), { recursive: true });
-  mkdirSync(join(root, '.local'));
-  writeFileSync(join(root, '.local', 'gs65.env'), 'MAKERHUB_SERVER=owner@test\nMAKERHUB_TIMEZONE=Asia/Singapore\n');
-  assert.equal(run('deploy/gs65-apps.sh', ['bambustudio', 'open']).status, 0);
-  assert.equal(run('deploy/gs65-apps.sh', ['freecad', 'status']).status, 0);
-  assert.equal(run('deploy/gs65-apps.sh', ['freecad', 'password']).status, 0);
-  const ssh = readFileSync(join(root, 'ssh.log'), 'utf8');
-  assert.match(ssh, /-L 127\.0\.0\.1:4241:127\.0\.0\.1:4241.*'bambustudio' 'open'/);
-  assert.match(ssh, /'freecad' 'status'/);
-  assert.match(ssh, /'freecad' 'password'/);
-  assert.equal(ssh.match(/ -L /g)?.length, 1);
-  assert.equal(readFileSync(join(root, 'upload'), 'utf8'), readFileSync('deploy/app-server.sh', 'utf8'));
+test('without the server job the applications say so and no extra address answers',async t => {
+  const app = await setup(t,{ host:'makerhub.localhost' });
+  assert.deepEqual((await app.api('applications',{ cookie:app.owner })).value.map(row => row.state),['unavailable','unavailable']);
+  assert.equal((await app.api('applications/freecad/start',{ cookie:app.owner,data:{} })).status,409);
+  const home = await fetch(app.origin + '/');
+  assert.doesNotMatch(home.headers.get('content-security-policy') ?? '',/frame-src/);
 });

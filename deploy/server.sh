@@ -8,6 +8,7 @@ stamp=${3:-}
 zone=${4:-}
 base=/opt/makerhub
 store=$base/store
+apps=$base/apps
 private=/etc/makerhub
 upload=$HOME/makerhub-upload
 port=4178
@@ -86,6 +87,7 @@ run_app() {
   if sudo test -s "$private/google.conf"; then
     runtime+=(-e MAKERHUB_GOOGLE_CONFIG=/run/makerhub/google.conf -v "$private/google.conf:/run/makerhub/google.conf:ro")
   fi
+  if sudo test -d $apps/state; then runtime+=(-e MAKERHUB_APPS_DIR=/apps -v "$apps/wanted:/apps/wanted" -v "$apps/state:/apps/state:ro"); fi
   dock rm -f makerhub >/dev/null 2>&1
   dock run -d --name makerhub --init --restart unless-stopped --network host --read-only --tmpfs /tmp --user $owner:$owner \
     --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128 --log-opt max-size=5m --log-opt max-file=2 \
@@ -123,6 +125,79 @@ Y
   sudo systemctl daemon-reload && sudo systemctl enable --now --quiet makerhub-backup.timer
 }
 
+# The job that starts and stops FreeCAD and Bambu Studio. MakerHub asks for one by leaving a file, so it never controls Docker itself.
+applications() {
+  [ -f "$upload/apps.sh" ] || return 1
+  if ! sudo test -d $apps/state && { running makerhub-freecad || running makerhub-bambustudio; }; then
+    echo "Save your work and stop the FreeCAD or Bambu Studio session that is open in Terminal, then run install again."
+    return 1
+  fi
+  sudo mkdir -p $apps/wanted $apps/state /opt/makerhub-apps/exchange || return 1
+  sudo chmod 700 /opt/makerhub-apps && sudo chown 1000:1000 /opt/makerhub-apps/exchange && sudo chmod 770 /opt/makerhub-apps/exchange || return 1
+  sudo chmod 700 $apps && sudo chown $owner:$owner $apps/wanted && sudo chmod 700 $apps/wanted || return 1
+  sudo chown 0:$owner $apps/state && sudo chmod 750 $apps/state || return 1
+  sed -e "s/^site=SITE\$/site=$site/" -e "s|^zone=ZONE\$|zone=$zone|" "$upload/apps.sh" | put /usr/local/sbin/makerhub-apps 755 || return 1
+  put /etc/systemd/system/makerhub-apps.service 644 <<'Y'
+[Unit]
+Description=Start and stop the desktop applications MakerHub asks for
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/makerhub-apps
+LogLevelMax=notice
+Y
+  put /etc/systemd/system/makerhub-apps.path 644 <<Y
+[Unit]
+Description=Notice when MakerHub asks for a desktop application
+
+[Path]
+PathChanged=$apps/wanted
+
+[Install]
+WantedBy=multi-user.target
+Y
+  # A request made while the job is finishing could be missed, so it also looks every minute.
+  put /etc/systemd/system/makerhub-apps.timer 644 <<'Y'
+[Unit]
+Description=Check the desktop applications MakerHub asks for
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
+Y
+  sudo systemctl daemon-reload && sudo systemctl enable --now --quiet makerhub-apps.path makerhub-apps.timer && sudo systemctl start --no-block makerhub-apps.service
+}
+streams_answer() { local label; for label in freecad bambu; do [ "$(code --resolve "$label.$site:443:[::1]" "https://$label.$site/")" = 401 ] || return 1; done; }
+
+# Gives each application its own address on a site that is already online. A problem puts the earlier settings back.
+publish_applications() {
+  local file before image others_before tries=0
+  file=$(sites_folder)/makerhub.caddy
+  if [ "$(sudo cat "$file")" = "$(site_settings)" ]; then streams_answer && return 0; fi
+  before=$(sudo cat "$file")
+  others_before=$(others)
+  image=$(dock inspect -f '{{.Config.Image}}' $caddy)
+  site_settings | put "$file" 644
+  if valid_settings "$image" "$(sites_folder)"; then
+    dock restart $caddy >/dev/null
+    echo "== Getting certificates for the applications (up to 2 minutes)"
+    while [ $tries -lt 60 ]; do
+      if streams_answer && answers web && [ "$(others)" = "$others_before" ]; then return 0; fi
+      sleep 2; tries=$((tries + 1))
+    done
+    dock logs --tail 15 $caddy 2>&1 | grep -i error | cut -c1-300
+  fi
+  printf '%s\n' "$before" | put "$file" 644
+  dock restart $caddy >/dev/null
+  wait_for 30 web || echo "WARNING: check https://$site; it did not answer after the earlier settings were put back."
+  return 1
+}
+
 install_app() {
   inspect
   [ -f "$upload/source.tar.gz" ] || stop "the upload is missing"
@@ -153,11 +228,15 @@ install_app() {
     admin "$image" account owner owner || fail "the account was not created"
   fi
 
+  local ready=yes
+  applications || ready=no
   if run_app "$image" && wait_for 30 local; then
     echo "$image" | put $base/image 644
     dock images makerhub --format '{{.Repository}}:{{.Tag}}' | grep -vxF -e "$image" -e "${before:-$image}" | while read -r old; do dock rmi "$old" >/dev/null 2>&1; done
     backup_job || echo "WARNING: the daily backup was not set up. Run install again."
     echo "== MakerHub $stamp is running."
+    if [ $ready = yes ] && is_open; then publish_applications || ready=no; fi
+    if [ $ready = yes ]; then echo "== FreeCAD and Bambu Studio can be opened from Applications."; else echo "WARNING: MakerHub works, but its applications were not set up. The reason is above."; fi
     if is_open; then echo "== It is online at https://$site"; else echo "== The internet cannot see it yet. Next: open"; fi
     return
   fi
@@ -240,7 +319,25 @@ Y
   return 1
 }
 
-site_settings() { cat <<Y
+# Application addresses keep no visit log, because a link that opens one works like a key.
+site_settings() {
+  local label
+  main_settings
+  if sudo test -d $apps/state; then for label in freecad bambu; do cat <<Y
+https://$label.$site {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	header X-Robots-Tag "noindex, nofollow"
+	header -Server
+	reverse_proxy 127.0.0.1:$port
+}
+Y
+  done; fi
+}
+main_settings() { cat <<Y
 https://$site {
 	tls {
 		issuer acme {
@@ -277,6 +374,11 @@ import_line() {
 each_settings_file() { for file in $caddyfile $caddyfile.page; do if sudo test -s $file; then import_line $file "$1" || return 1; fi; done; }
 others() { sudo grep -oE '^https://[^ {]+' $caddyfile | while read -r address; do echo "$address $(code --resolve "${address#https://}:443:[::1]" "$address/")"; done; }
 
+valid_settings() {
+  dock run --rm --network none --tmpfs /config --tmpfs /data -v "$2:/data/sites:ro" -v $caddyfile:/base:ro "$1" \
+    sh -c "{ cat /base; echo; grep -qxF '$import' /base || echo '$import'; } > /config/Caddyfile && caddy validate --adapter caddyfile --config /config/Caddyfile" >/dev/null 2>&1
+}
+
 withdraw() {
   each_settings_file drop
   sudo rm -f "$(sites_folder)/makerhub.caddy"
@@ -295,8 +397,7 @@ open_site() {
   folder=$(sites_folder)
   sudo mkdir -p "$folder"
   site_settings | put "$folder/makerhub.caddy" 644
-  if ! dock run --rm --network none --tmpfs /config --tmpfs /data -v "$folder:/data/sites:ro" -v $caddyfile:/base:ro "$image" \
-      sh -c "{ cat /base; echo; grep -qxF '$import' /base || echo '$import'; } > /config/Caddyfile && caddy validate --adapter caddyfile --config /config/Caddyfile" >/dev/null 2>&1; then
+  if ! valid_settings "$image" "$folder"; then
     sudo rm -f "$folder/makerhub.caddy"
     fail "the web server rejected the new settings, so they were not used"
   fi
@@ -358,19 +459,22 @@ status() {
   elif answers web; then echo "online with a trusted certificate: https://$site"
   else echo "NOT WORKING; run close"; fi
   echo "points at: $(sudo cat /var/lib/makerhub/address 2>/dev/null || echo 'not set')"
+  if sudo test -d $apps/state; then echo "== Applications"; for app in freecad bambustudio; do echo "$app: $(sudo cat $apps/state/$app 2>/dev/null || echo stopped)"; done; fi
   echo "== Newest backups"; sudo ls -1 $store/backups 2>/dev/null | sort | tail -3
   echo "== Problems reported"; dock logs --tail 200 makerhub 2>&1 | grep -v 'listening at' | tail -5 | cut -c1-200
 }
 
 remove() {
   close_site
-  dock rm -f makerhub >/dev/null 2>&1
-  sudo systemctl disable --now --quiet makerhub-duckdns.timer makerhub-backup.timer 2>/dev/null
+  dock rm -f makerhub makerhub-freecad makerhub-bambustudio >/dev/null 2>&1
+  sudo systemctl disable --now --quiet makerhub-duckdns.timer makerhub-backup.timer makerhub-apps.path makerhub-apps.timer 2>/dev/null
+  sudo rm -rf $apps
+  sudo rm -f /etc/systemd/system/makerhub-apps.service /etc/systemd/system/makerhub-apps.path /etc/systemd/system/makerhub-apps.timer /usr/local/sbin/makerhub-apps
   sudo rm -f /etc/systemd/system/makerhub-duckdns.service /etc/systemd/system/makerhub-duckdns.timer /etc/systemd/system/makerhub-backup.service \
     /etc/systemd/system/makerhub-backup.timer /usr/local/sbin/makerhub-duckdns /usr/local/sbin/makerhub-backup $private/duckdns-token "$private/google.conf" /var/lib/makerhub/address
   sudo rmdir $private /var/lib/makerhub 2>/dev/null
   sudo systemctl daemon-reload
-  echo "== Removed. Your records and backups were kept in $store"
+  echo "== Removed. Your records and backups were kept in $store. FreeCAD and Bambu Studio files were kept in /opt/makerhub-apps and their Docker volumes"
 }
 
 case $site in *[!a-z0-9.-]*|'') echo "STOPPED: the web address is missing"; exit 1 ;; *.duckdns.org) ;; *) echo "STOPPED: use a duckdns.org address"; exit 1 ;; esac

@@ -140,6 +140,13 @@ export function addFile(db, root, actor, target, targetId, inputName, bytes) {
   });
 }
 
+/** Removes the contents of deleted files, unless another file has the same contents. */
+export function dropBlobs(db,root,hashes) {
+  for (const hash of hashes) {
+    if (validHash(hash) && !db.prepare('SELECT 1 FROM files WHERE hash=?').get(hash)) rmSync(join(root,'blobs',hash),{ force:true });
+  }
+}
+
 export function download(db, root, actor, id, preview) {
   const file = fileRecord(db, actor, id);
   if (file.deletedAt || !validHash(file.hash)) throw new HttpError(404, 'Attachment not found.');

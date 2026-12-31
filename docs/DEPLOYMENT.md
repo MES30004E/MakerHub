@@ -57,27 +57,17 @@ If existing authorised SSH over the tailnet is already available, the owner can 
 
 If you switch to a new Google client ID, sign in with your MakerHub password or passkey, disconnect the old Google connection and connect again. The GS65 must be reachable at the registered address to complete each Google sign-in.
 
-### Private Bambu Studio and FreeCAD sessions
+### FreeCAD and Bambu Studio inside MakerHub
 
-Run the launcher from the MakerHub checkout on the Mac. It uses the known GS65 SSH host in `.local/gs65.env`. Keep the terminal open while you use the desktop. The launcher requires Docker Engine 28 or later because older releases can expose loopback-published ports to peers on the same network. Bambu Studio's pinned image is available for x86-64 Linux. FreeCAD's pinned image also supports ARM64. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/#publishing-ports)
+`bash deploy/gs65.sh install` sets these up, and there is nothing else to run. Open **Applications** in MakerHub as the owner and choose **Open FreeCAD**. The first start downloads the image, which can take several minutes. There is no tunnel, second password or certificate warning.
 
-| Application | Start from the Mac | Address to save in MakerHub → Applications |
-| --- | --- | --- |
-| FreeCAD | `bash deploy/gs65-apps.sh freecad open` | `https://127.0.0.1:4242/` |
-| Bambu Studio | `bash deploy/gs65-apps.sh bambustudio open` | `https://127.0.0.1:4241/` |
+- **Addresses.** Each application has a name in front of MakerHub's own, `freecad.` and `bambu.`. DuckDNS sends every name under yours to the same place, so no new DuckDNS name is needed. MakerHub shows the application in a frame. MakerHub's own sign-in guards it.
+- **Always open.** The window always fills the stream. It has no buttons, menus or shortcuts to close or shrink it, and it comes back if the application quits. Leaving the page, signing out or restarting the server does not stop it. Only **Stop** does. [Selkies window settings](https://docs.linuxserver.io/selkies/user-guide/configuration/), [hardening settings](https://docs.linuxserver.io/selkies/user-guide/security/)
+- **Files.** Use **Files** in the application's sidebar to upload or download. Save designs in `/config/shared`, which both applications can open. It is `/opt/makerhub-apps/exchange` on the server. It and the applications' settings persist, and MakerHub's backups do not include them.
+- **How it starts.** MakerHub cannot control Docker. It leaves a file in `/opt/makerhub/apps/wanted`, and `makerhub-apps`, a job on the server, starts or stops the matching application and writes the result in `/opt/makerhub/apps/state`. Read its problems with `sudo journalctl -u makerhub-apps`.
+- **First update from the Terminal version.** Save your work and press Return in that Terminal window first. The installer stops this step if a session is still open, and MakerHub itself still updates. Earlier files and settings carry over.
 
-1. Enter the GS65 SSH and sudo passwords if prompted. On the first run of each desktop, enter and confirm a separate browser password at the hidden prompts. The server keeps it in a root-only file outside the MakerHub workspace.
-2. Wait for the ready message and open the address it prints in Chrome on the Mac running the tunnel. The desktop image uses a self-signed certificate. Chrome may show a certificate warning at that exact loopback address. Sign in as `makerhub` using the desktop's browser password. [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/), [LinuxServer FreeCAD](https://docs.linuxserver.io/images/docker-freecad/)
-3. Use **Files** in the desktop's browser sidebar to upload or download designs. In either desktop, open and save them under `/config/shared`. For files in MakerHub, download from MakerHub first, or upload the result in MakerHub when it is ready. The exchange folder on the GS65 is shared by the two desktops and is separate from MakerHub records and attachments. It and the desktop settings persist across sessions. MakerHub workspace backups do not include them.
-4. Save your work and press Enter in the terminal to stop the desktop. If the tunnel was interrupted, use `bash deploy/gs65-apps.sh freecad status` or `bash deploy/gs65-apps.sh freecad stop`. Substitute `bambustudio` for Bambu Studio.
-
-FreeCAD starts in app-only mode with its main window locked maximised. The stream hides its minimise and restore buttons. FreeCAD's dialogs open at their normal sizes, and the **Files** sidebar is available. To apply the setting to a session that is already running, save your work, press Enter in its launcher terminal, and run `bash deploy/gs65-apps.sh freecad open` again. [Selkies window manager](https://docs.linuxserver.io/selkies/components/selkies-desktop/)
-
-If an older FreeCAD session or a minimised Bambu Studio window leaves a blank stream, click the blank area, then press **Option+Tab** on the Mac. With a mouse, middle-click the blank area and select the application from the window list. [Selkies window controls](https://docs.linuxserver.io/selkies/user-guide/web-client/#inside-a-single-app-container)
-
-To replace a rejected or forgotten desktop password, save your work and stop the desktop. Run `bash deploy/gs65-apps.sh freecad password`, then start it with `open` and use the new password in Chrome. For Bambu Studio, substitute `bambustudio`.
-
-These sessions start on demand and use SSH loopback forwarding. Each desktop runs in its own container with sharing disabled and a separate password. Selkies reads the credential from a read-only copy accessible to the desktop process for that session. Before reporting that the desktop is ready, the launcher checks that the loopback endpoint rejects anonymous requests and accepts the saved credentials. The MakerHub website uses its current public address. Direct NAS access, GPU acceleration and P2S connectivity still need their own checks. [Selkies password file setting](https://docs.linuxserver.io/selkies/user-guide/configuration/#server-and-diagnostics)
+An IPv6 connection is needed, as for the rest of the site. GPU acceleration, direct NAS access and the connection to the P2S still need their own checks.
 
 ## Upgrade and rollback
 

@@ -6,11 +6,12 @@ import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { accountSecurity } from './account-security.mjs';
+import { appStreams } from './app-stream.mjs';
 import { serverStatus } from './server-status.mjs';
 import { ownerGoogle, ownerGoogleConfig } from './owner-google.mjs';
-import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
-import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
-import { guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
+import { cookieSettings, currentActor, signIn, signOut, createSession, tokenHash } from './auth.mjs';
+import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
+import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
 import { clientKey, requestLimit, signInLock } from './limits.mjs';
@@ -28,7 +29,8 @@ import { addEvidence, addRecording, approveReview, cancelReview, contextPackage,
 import { previewImport, commitImport, undoImport, exportCsv } from './csv.mjs';
 export { createAccount } from './auth.mjs';
 
-const loopback = new Set(['localhost','127.0.0.1','[::1]']);
+// Names that end in .localhost always mean this computer.
+const loopback = { has:name => ['localhost','127.0.0.1','[::1]'].includes(name) || name.endsWith('.localhost') };
 const jsonValue = z.record(z.string(), z.unknown());
 const staticFiles = fileURLToPath(new URL('../dist/', import.meta.url));
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -67,7 +69,7 @@ async function parseJson(req, limit) {
   return validate(jsonValue, value);
 }
 
-function serveStatic(req, res, path, directory) {
+function serveStatic(req, res, path, directory, frames = []) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method unavailable.');
   if (path !== '/' && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new HttpError(404, 'Page not found.');
   const name = path === '/' ? 'index.html' : path.slice(1);
@@ -76,13 +78,13 @@ function serveStatic(req, res, path, directory) {
   let data;
   try { data = readFileSync(join(directory, name)); }
   catch { throw new HttpError(path === '/' ? 503 : 404, path === '/' ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'" + (frames.length ? '; frame-src ' + frames.join(' ') : ''));
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length,
     'Cache-Control': path === '/' ? 'no-store' : 'public, max-age=31536000, immutable' });
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), photos = photoSearch(), trustProxy = false, backupDirectory = null }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -104,6 +106,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   const signInAttempts = signInLock();
   const security = accountSecurity(registry,() => publicUrl);
   const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
+  const streams = appStreams(registry,() => publicUrl,apps);
   let uploads = 0;
   let guestUploads = 0;
 
@@ -158,6 +161,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   }
 
   async function handle(req, res) {
+    const desktop = streams.match(req);
+    if (desktop) return streams.handle(req,res,desktop);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -168,7 +173,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       throw new HttpError(421, 'Use the configured MakerHub address.');
     }
     const url = new URL(req.url, publicUrl);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname, directory);
+    if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname, directory, streams.origins());
     const parts = url.pathname.slice(5).split('/');
     if (parts.length > 3 || parts.some(part => !/^[a-zA-Z0-9_-]+$/.test(part))) throw new HttpError(404, 'Endpoint not found.');
     const [kind, key, action] = parts;
@@ -288,12 +293,24 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       }
       if (method === 'DELETE') {
         signOut(registry, req, res, cookie);
+        streams.recheck();
         return json(res,200,sessionView(null));
       }
     }
     if (!account) throw new HttpError(401, 'Sign in to continue.');
     function assertSession() {
       if (currentActor(registry, req, cookie)?.id !== account.id) throw new HttpError(401, 'Sign in to continue.');
+    }
+    // The desktops belong to this computer and not to a workspace, so only the owner's account can use them.
+    if (kind === 'applications') {
+      if (account.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+      if (method === 'GET' && !key) return json(res,200,streams.overview());
+      if (method === 'POST' && key && action) {
+        await parseJson(req,1024);
+        assertSession();
+        return json(res,200,streams.act(key,action,tokenHash(req,cookie)));
+      }
+      throw new HttpError(404,'Endpoint not found.');
     }
     if (kind === 'security') {
       if (account.requester) throw new HttpError(403,'Requester accounts manage sign-in with their own provider.');
@@ -535,6 +552,12 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (kind === 'inventory' && method === 'POST' && action === 'weigh') return json(res,200,atomic(db,() => weighSpool(db,referenceId(key),input)));
       if (kind === 'prints' && method === 'POST' && action === 'filament') return json(res,200,atomic(db,() => usePrintFilament(db,referenceId(key),input)));
       if (method === 'PATCH' && key && !action) return json(res, 200, updateRecord(db, kind, referenceId(key), input));
+      if (kind === 'projects' && method === 'DELETE' && key && !action) {
+        const id = referenceId(key),updatedAt = url.searchParams.get('updatedAt');
+        if (!updatedAt) throw new HttpError(400,'Say which version of the project to delete.');
+        dropBlobs(db,storageRoot,atomic(db,() => deleteProject(db,id,updatedAt)));
+        return json(res,200,{ id });
+      }
       if (kind === 'tasks' && method === 'GET' && key === 'export' && !action) {
         const tasks = listRecords(db, 'tasks').map(({ id, projectId, title, status, priority, deadline, scheduled, minutes, updatedAt }) =>
           ({ id, projectId, title, completed: status === 'Done', priority, deadline: deadline || null, scheduled: scheduled || null, durationMinutes: minutes, updatedAt, source: 'makerhub' }));
@@ -572,7 +595,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       return json(res, 500, { error: 'MakerHub could not complete the operation.' });
     });
   });
-  server.maxConnections = 60;
+  server.on('upgrade',(req,socket,head) => streams.upgrade(req,socket,head));
+  server.maxConnections = 100;
   // The web server in front reuses connections for two minutes. Closing them sooner would drop requests.
   if (trustProxy) server.keepAliveTimeout = 125_000;
   return {
@@ -594,6 +618,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       });
     },
     async close() {
+      streams.close();
       if (server.listening) await new Promise(done => server.close(done));
       await worker.close();
       stores.close();

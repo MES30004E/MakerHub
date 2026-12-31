@@ -1,23 +1,25 @@
 # MakerHub QA checklist
 
-## Private workshop desktops (0.5.0)
+## Applications inside MakerHub and deleting projects (0.5.0)
 
-Use synthetic design files for the [first GS65 trial](DEPLOYMENT.md#private-bambu-studio-and-freecad-sessions).
+The browser journeys use a stand-in for FreeCAD. The real one runs only on the GS65, after an update there.
 
 | Step | Expected result |
 | --- | --- |
-| Run `bash deploy/gs65-apps.sh freecad open`, set the desktop password if asked, and open its ready address in Chrome. | The browser asks for the desktop credentials. After sign-in as `makerhub`, FreeCAD responds to mouse and keyboard. |
-| Start FreeCAD with the updated launcher. Inspect the title bar, double-click it, and open **File → Open**. | The main window stays maximised and has no minimise or restore button. The file picker opens normally and the stream's **Files** sidebar is available. |
-| Save the ready address under **Applications → FreeCAD** in MakerHub. | **Open FreeCAD** opens the forwarded address in a new tab on the Mac running the tunnel. |
-| Upload a synthetic STEP file through the **Files** sidebar, open it from `/config/shared` and export a mesh there. | The desktop can read and write the exchange folder. The sidebar can download the mesh to the Mac. |
-| Save your work, then press Enter in the launcher terminal. | The FreeCAD tab loses its connection and the launcher's `status` command reports that it is stopped. |
-| Run `bash deploy/gs65-apps.sh freecad password`, enter and confirm a new password, and run `open` again. | The launcher reports ready after checking the new credentials. In a fresh private browser window, the old password is rejected and the new one opens FreeCAD. |
-| Run `bash deploy/gs65-apps.sh bambustudio open` and save its own address in MakerHub. Open the mesh in Bambu Studio through `/config/shared`. | Bambu Studio uses its own loopback address and password. The mesh is available after FreeCAD has stopped. A local slice can be exported and downloaded without a printer connection. |
-| Stop Bambu Studio and try the saved link again. | The link becomes available only when its SSH session is running. The public MakerHub site still loads. |
+| As the owner, open **Applications** and choose **Open FreeCAD**. | MakerHub says it is starting. FreeCAD then fills the window under a bar with **MakerHub**, **Full screen** and **Stop**. No password or certificate warning appears. |
+| In FreeCAD, look at the title bar, double-click it, and try **File → Exit**. | There are no buttons to close or shrink the window. FreeCAD comes back after it exits. |
+| Open **File → Open** and the **Files** sidebar. | The file picker opens at its normal size and can be cancelled. Files can be uploaded to and downloaded from `/config/shared`. |
+| Go back to MakerHub, then open FreeCAD again. | The same work is still there. |
+| Copy the FreeCAD address into a private window. | It asks you to sign in to MakerHub. |
+| Sign out in one tab while FreeCAD is open in another. | The stream ends within a few seconds. |
+| Choose **Stop** and confirm. | The warning says unsaved work will be lost. FreeCAD shows as **Not running**. |
+| Open Bambu Studio and open a file FreeCAD saved in `/config/shared`. | It opens at its own address, with the same bar. |
+| In **Projects**, open a project's options and choose **Delete project**. | The warning lists what goes and what stays. **Keep project** is already selected. |
+| Confirm. | The project, its tasks and its parts list are gone. Its purchases, print jobs and stock history are still there, and reserved stock is available again. |
 
-### Short owner check for workshop desktops
+### Short owner check for applications
 
-Start FreeCAD and open it from MakerHub. Export a small model to `/config/shared`, stop FreeCAD, then confirm Bambu Studio can open the model.
+Open FreeCAD from **Applications** on the GS65 and draw something small. Save it in `/config/shared`, stop FreeCAD, then open the file in Bambu Studio.
 
 ## Slicer estimates for print jobs and quotes (0.5.0)
 
@@ -48,7 +50,6 @@ Use the demo below. Repeat the steps at desktop and phone widths, in light and d
 | Send the form without **Your name** or a model. | You are taken to what is missing. Nothing you typed is lost. |
 | Fill it in, open **Add a deadline, budget or notes**, then send it. | The tracking page shows the same picture, your progress and the link to keep. |
 | Send a message, then answer it as the owner. | Your own messages are on the right and the workshop's are on the left. The owner sees the reverse. |
-| As the owner, open **Applications**. Add an address to Bambu Studio. | **Open Bambu Studio** appears and opens that address in a new tab. |
 | Open a project's **Plan** tab and choose **Link a document** under **Onshape documents**. Try another site's address, then an Onshape one. | The first is refused with a reason. The second is listed here and on the **Applications** page. |
 
 ## Project options and server readings (0.4.0)

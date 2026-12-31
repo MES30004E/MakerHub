@@ -547,26 +547,90 @@ test('the request page draws the print a friend describes and follows it',async 
   } finally { await context.close(); }
 });
 
-test('the owner opens design tools and links Onshape documents to a project',async ({ page }) => {
+test('the owner deletes an archived project after seeing what goes with it',async ({ page }) => {
+  await signIn(page,'owner');
+  const origin = demoOrigin(),headers = { Origin:origin };
+  const send = async (path: string,data: object) => (await page.request.post(origin + '/api/' + path,{ data,headers })).json();
+  const project = await send('projects',{ name:'Old test',status:'Archived' });
+  await send('tasks',{ title:'Try it',projectId:project.id });
+  await send('prints',{ name:'Old print',projectId:project.id });
+  await page.reload();
+  await navigate(page,'Projects');
+  await page.getByLabel('Filter records').selectOption('Archived');
+  const card = page.getByRole('button',{ name:/^Old test/ });
+  const dialog = page.getByRole('dialog',{ name:'Delete Old test?' });
+  const choose = async () => {
+    await page.getByRole('button',{ name:'Options for Old test' }).click();
+    await page.getByRole('menuitem',{ name:'Delete project' }).click();
+  };
+  await choose();
+  await expect(dialog).toContainText('with its 1 task and attached files. You cannot undo it.');
+  await expect(dialog).toContainText('1 print job will stay, without a project.');
+  await expect(dialog.getByRole('button',{ name:'Keep project' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await choose();
+  await dialog.getByRole('button',{ name:'Delete project' }).click();
+  await expect(page.getByText('Old test was deleted.')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await navigate(page,'Print queue');
+  await expect(page.getByRole('button',{ name:'Old print',exact:true })).toBeVisible();
+});
+
+test('the owner opens FreeCAD inside MakerHub and only they can stop it',async ({ page,desktopDemo }) => {
+  const capture = async (name: string) => { if (process.env.MAKERHUB_APPS_QA) await page.screenshot({ path:test.info().outputPath(name + '.png') }); };
+  if (process.env.MAKERHUB_APPS_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  const problems: string[] = [];
+  page.on('pageerror',error => problems.push(error.message));
+  page.on('console',message => { if (message.type() === 'error') problems.push(message.text()); });
+  await page.goto(desktopDemo);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await navigate(page,'Applications');
+  const card = page.getByRole('region',{ name:'FreeCAD',exact:true });
+  await expect(card).toContainText('Not running');
+  await capture('apps-stopped');
+  problems.length = 0;
+  await card.getByRole('button',{ name:'Open FreeCAD' }).click();
+  await expect(page.getByText('Starting FreeCAD.',{ exact:false })).toBeVisible();
+  await capture('apps-starting');
+  const stream = page.frameLocator('iframe[title=FreeCAD]');
+  await expect(stream.getByText('Streaming')).toBeVisible();
+  await capture('apps-open');
+  const box = await page.locator('iframe').boundingBox(),size = page.viewportSize()!;
+  expect(box!.width).toBe(size.width);
+  expect(box!.y + box!.height).toBe(size.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+
+  // Reloading and leaving both keep it running.
+  await page.reload();
+  await expect(stream.getByText('Streaming')).toBeVisible();
+  await page.getByRole('button',{ name:'MakerHub',exact:true }).click();
+  await expect(card).toContainText('Running');
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await card.getByRole('button',{ name:'Open FreeCAD' }).click();
+  await expect(stream.getByText('Streaming')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('iframe')).toHaveCount(0);
+
+  await card.getByRole('button',{ name:'Stop' }).click();
+  const dialog = page.getByRole('dialog',{ name:'Stop FreeCAD?' });
+  await expect(dialog.getByRole('button',{ name:'Keep it running' })).toBeFocused();
+  await capture('apps-stop');
+  await dialog.getByRole('button',{ name:'Stop FreeCAD' }).click();
+  await expect(card).toContainText('Not running');
+  expect(problems).toEqual([]);
+});
+
+test('the owner links Onshape documents to a project',async ({ page }) => {
   await signIn(page,'owner');
   await navigate(page,'Applications');
   const card = (name: string) => page.getByRole('region',{ name,exact:true });
   await expect(card('Onshape').getByRole('link',{ name:'Open Onshape' })).toHaveAttribute('href','https://cad.onshape.com/documents');
   await expect(card('Blender')).toContainText('on your Mac');
-  await expect(card('Bambu Studio').getByRole('link')).toHaveCount(0);
-  await card('Bambu Studio').getByRole('button',{ name:'Add address' }).click();
-  await card('Bambu Studio').getByLabel('Address').fill('https://me:secret@studio.example.test');
-  await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
-  await expect(card('Bambu Studio').getByRole('alert')).toContainText('valid');
-  await card('Bambu Studio').getByLabel('Address').fill('https://127.0.0.1:4241/');
-  await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
-  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://127.0.0.1:4241/');
-  await expect(card('FreeCAD').getByRole('link')).toHaveCount(0);
-  await card('FreeCAD').getByRole('button',{ name:'Add address' }).click();
-  await card('FreeCAD').getByLabel('Address').fill('https://127.0.0.1:4242/');
-  await card('FreeCAD').getByRole('button',{ name:'Save address' }).click();
-  await expect(card('FreeCAD').getByRole('link',{ name:'Open FreeCAD' })).toHaveAttribute('href','https://127.0.0.1:4242/');
-
+  await expect(card('FreeCAD')).toContainText('Update MakerHub there to set it up.');
   await navigate(page,'Projects');
   await page.getByRole('button',{ name:/^Sensor enclosure/ }).click();
   const dialog = page.getByRole('dialog');
@@ -583,7 +647,6 @@ test('the owner opens design tools and links Onshape documents to a project',asy
   await expect(documents.getByRole('link',{ name:'Enclosure lid' })).toHaveAttribute('href',address);
   await page.getByRole('button',{ name:'Close',exact:true }).click();
   await navigate(page,'Applications');
-  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://127.0.0.1:4241/');
   await expect(card('Onshape').getByRole('link',{ name:/Enclosure lid/ })).toHaveAttribute('href',address);
   await card('Onshape').getByRole('button',{ name:'Sensor enclosure' }).click();
   await dialog.getByRole('button',{ name:'Plan',exact:true }).click();

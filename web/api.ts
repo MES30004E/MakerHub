@@ -23,7 +23,8 @@ export function apiUrl(path: string) {
 export function workshopUrl(id: string) {
   return id === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace:id });
 }
-export type Settings = { brand: string; dashboard: string[]; currency: 'SGD'; labourRate?: number | null; electricityRate?: number | null; printerWatts?: number | null; applications?: { bambuStudio: string; freecad: string } };
+export type Settings = { brand: string; dashboard: string[]; currency: 'SGD'; labourRate?: number | null; electricityRate?: number | null; printerWatts?: number | null };
+export type DesktopApp = { id: string; name: string; state: 'unavailable' | 'stopped' | 'starting' | 'ready' | 'stopping' | 'failed'; problem?: string };
 export type PricedQuote = { lines: { label: string; amount: number }[]; total: number; estimatedCost?: number | null };
 type Acceptance = 'friend' | 'owner' | 'free' | null;
 export type Pricing = PricedQuote & {

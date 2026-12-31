@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import { Archive, ArrowUpRight, Ellipsis, Pencil } from 'lucide-react';
-import { label, type WorkRecord } from './api';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Archive, ArrowUpRight, Ellipsis, Pencil, Trash2 } from 'lucide-react';
+import { api, errorText, label, num, str, type WorkRecord, type Workspace } from './api';
+import { Feedback, Modal } from './ui';
 
 export type ProjectMenuTarget = { row: WorkRecord; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 
@@ -13,8 +14,8 @@ export function ProjectOptionsButton({ row, expanded, open }: {
   </button>;
 }
 
-export function ProjectActions({ target, close, open, edit, archive }: {
-  target: ProjectMenuTarget; close: () => void; open: () => void; edit: () => void; archive: () => void;
+export function ProjectActions({ target, close, open, edit, archive, remove }: {
+  target: ProjectMenuTarget; close: () => void; open: () => void; edit: () => void; archive: () => void; remove: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -55,5 +56,35 @@ export function ProjectActions({ target, close, open, edit, archive }: {
     <button role="menuitem" type="button" tabIndex={-1} onClick={() => choose(open)}><ArrowUpRight size={16} />Open project</button>
     <button role="menuitem" type="button" tabIndex={-1} onClick={() => choose(edit)}><Pencil size={16} />Edit project</button>
     {target.row.status !== 'Archived' && <button role="menuitem" type="button" tabIndex={-1} onClick={() => choose(archive)}><Archive size={16} />Archive project</button>}
+    <button role="menuitem" type="button" tabIndex={-1} className="is-danger" onClick={() => choose(remove)}><Trash2 size={16} />Delete project</button>
   </div>;
+}
+
+const amount = (count: number,one: string,many = one + 's') => count ? count + ' ' + (count === 1 ? one : many) : '';
+const list = (parts: string[]) => new Intl.ListFormat('en-GB').format(parts.filter(Boolean));
+
+/** Says what goes and what stays before a project is deleted for good. */
+export function DeleteProject({ row, data, close, deleted }: { row: WorkRecord; data: Workspace; close: () => void; deleted: () => Promise<void> }) {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const keep = useRef<HTMLButtonElement>(null);
+  // The window opens on its close button, so move to the safe choice.
+  useEffect(() => keep.current?.focus(),[]);
+  const mine = (kind: 'tasks' | 'bom' | 'purchases' | 'prints') => data[kind].filter(item => item.projectId === row.id || (kind === 'purchases' && item.shares?.some(share => share.projectId === row.id)));
+  const lines = mine('bom');
+  const goes = list([amount(mine('tasks').length,'task'),amount(lines.length,'parts list line'),'attached files']);
+  const stays = list([amount(mine('purchases').length,'purchase'),amount(mine('prints').length,'print job')]);
+  return <Modal title={'Delete ' + label(row) + '?'} onClose={close}><div className="detail-body">
+    <Feedback error={error} />
+    <p>This deletes the project with its {goes}. You cannot undo it.</p>
+    {lines.some(line => num(line,'reserved') > 0) && <p>Stock reserved for it goes back to being available.</p>}
+    {stays && <p>{stays.charAt(0).toUpperCase() + stays.slice(1)} will stay, without a project.</p>}
+    {str(row,'status') !== 'Archived' && <p className="muted-text">To put it away and keep everything, archive it instead.</p>}
+    <div className="form-actions"><button ref={keep} className="button" disabled={busy} onClick={close}>Keep project</button>
+      <button className="button danger" disabled={busy} onClick={() => {
+        setBusy(true);setError('');
+        api('projects/' + row.id + '?' + new URLSearchParams({ updatedAt:str(row,'updatedAt') }),{ method:'DELETE' }).then(deleted)
+          .catch(failure => { setError(errorText(failure));setBusy(false); });
+      }}>{busy ? 'Deleting…' : 'Delete project'}</button></div>
+  </div></Modal>;
 }

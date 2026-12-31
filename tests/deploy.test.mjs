@@ -38,6 +38,7 @@ esac`,
     curl:`for url; do :; done
 case "$url" in
   https://other-test*) if [ -n "\${BREAK_OTHER:-}" ] && grep -q import $T/opt/loz-map/Caddyfile; then printf 502; else printf 200; fi; exit ;;
+  https://freecad.*|https://bambu.*) if [ -z "\${FAIL_STREAM:-}" ]; then printf 401; else printf 000; fi; exit ;;
   https://*) [ -z "\${FAIL_WEB:-}" ] || { printf 000; exit 7; } ;;
   *) [ "$(cat $T/running/makerhub 2>/dev/null)" != "\${FAIL_VERSION:-none}" ] || { printf 000; exit 7; } ;;
 esac
@@ -59,6 +60,7 @@ function server(t) {
   writeFileSync(at('etc/loz-map/duckdns-token'),token + '\n');
   writeFileSync(at('running/loz-caddy'),'');
   writeFileSync(at('source/Dockerfile'),'FROM scratch\n');
+  writeFileSync(at('home/makerhub-upload/apps.sh'),readFileSync('deploy/apps.sh','utf8'));
   spawnSync('tar',['-C',at('source'),'-czf',at('home/makerhub-upload/source.tar.gz'),'Dockerfile']);
   const run = (command,env = {},stamp = '1',input) => {
     const result = spawnSync('bash',[at('server.sh'),command,site,stamp,'Asia/Singapore'],{ encoding:'utf8',input,env:{ PATH:bin + ':' + process.env.PATH,HOME:at('home'),TMPDIR:tmpdir(),T:root,...env } });
@@ -173,6 +175,44 @@ test('an update backs up first, and a failed one puts the earlier version and re
   assert.deepEqual(readdirSync(at('opt/makerhub/store')).sort(),['backups','data','data-failed-3']);
   assert.equal(run('install',{ FAIL_BUILD:'1' },'4').ok,false);
   assert.equal(read('running/makerhub'),'makerhub:2\n','a failed build does not stop the running version');
+});
+
+test('installing gives the applications their own addresses once MakerHub is online',t => {
+  const { at,run,read } = server(t);
+  const caddy = () => read('volume/sites/makerhub.caddy');
+  assert.match(run('install').output,/can be opened from Applications/);
+  assert.equal(existsSync(at('volume/sites/makerhub.caddy')),false,'nothing goes online by itself');
+  assert.match(read('docker.log'),/-e MAKERHUB_APPS_DIR=\/apps -v \S+\/apps\/wanted:\/apps\/wanted -v \S+\/apps\/state:\/apps\/state:ro/);
+  assert.match(read('usr/local/sbin/makerhub-apps'),/^site=workshop-test\.duckdns\.org$[^]*^zone=Asia\/Singapore$/m);
+  assert.match(read('etc/systemd/system/makerhub-apps.path'),/PathChanged=\S+\/opt\/makerhub\/apps\/wanted/);
+  assert.ok(run('open').ok);
+  for (const label of ['freecad','bambu']) assert.match(caddy(),new RegExp('https://' + label + '\\.workshop-test\\.duckdns\\.org \\{'));
+  assert.equal(caddy().split('output stdout').length,2,'application addresses keep no visit log');
+  assert.doesNotMatch(read('docker.log'),/docker\.sock/);
+
+  // A site that was opened by an earlier version gains the addresses, or goes back to how it was.
+  const [earlier] = caddy().split('https://freecad.');
+  writeFileSync(at('volume/sites/makerhub.caddy'),earlier);
+  const failed = run('install',{ FAIL_STREAM:'1' },'2');
+  assert.ok(failed.ok,failed.output);
+  assert.match(failed.output,/MakerHub works, but its applications were not set up/);
+  assert.equal(caddy().trimEnd(),earlier.trimEnd());
+  assert.match(run('install',{},'3').output,/can be opened from Applications/);
+  assert.match(caddy(),/https:\/\/freecad\./);
+
+  assert.ok(run('remove').ok);
+  assert.equal(existsSync(at('usr/local/sbin/makerhub-apps')),false);
+  assert.ok(existsSync(at('opt/makerhub-apps/exchange')),'design files are kept');
+});
+
+test('an open Terminal session is not cut off by the update',t => {
+  const { at,run } = server(t);
+  writeFileSync(at('running/makerhub-freecad'),'');
+  const result = run('install');
+  assert.ok(result.ok,result.output);
+  assert.match(result.output,/Save your work and stop the FreeCAD/);
+  assert.equal(existsSync(at('usr/local/sbin/makerhub-apps')),false);
+  assert.ok(existsSync(at('running/makerhub-freecad')));
 });
 
 test('removing keeps the records and backups',t => {

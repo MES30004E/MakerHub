@@ -308,6 +308,40 @@ function recordStock(db, { itemId, bomId = null, purchaseId = null, kind, quanti
   return { id, itemId, bomId, purchaseId, kind, quantity, note, createdAt };
 }
 
+/**
+ * Deletes a project with its tasks, parts list and files. Stock, purchases, prints and history stay, without the project.
+ * Returns the hashes its files used, so their contents can go once this is saved.
+ */
+export function deleteProject(db,id,updatedAt) {
+  const project = rowFor(db,'projects',id);
+  if (project.updated_at !== updatedAt) throw new HttpError(409,'This record has changed. Open it again before deleting.');
+  const { name } = JSON.parse(project.data);
+  const lines = db.prepare('SELECT id,item_id,reserved FROM bom WHERE project_id=?').all(id);
+  for (const { item_id:itemId,reserved } of lines.filter(line => line.reserved)) {
+    recordStock(db,{ itemId,kind:'release',quantity:reserved,note:('Project deleted: ' + name).slice(0,200) });
+  }
+  const detach = (kind,where,...fields) => {
+    const paths = fields.map(field => ",'$." + field + "',NULL").join('');
+    const rows = db.prepare('SELECT id,updated_at FROM ' + kind + ' WHERE ' + where).all(id);
+    const change = db.prepare('UPDATE ' + kind + ' SET data=json_set(data' + paths + '),updated_at=? WHERE id=?');
+    for (const row of rows) change.run(nextVersion(row.updated_at),row.id);
+  };
+  detach('purchases','project_id=?','projectId','bomId');
+  detach('prints','project_id=?','projectId');
+  for (const field of ['relatedId','subassemblyOf']) detach('projects',"json_extract(data,'$." + field + "')=?",field);
+  db.prepare('UPDATE purchases SET project_id=NULL,bom_id=NULL WHERE project_id=?').run(id);
+  db.prepare('UPDATE prints SET project_id=NULL WHERE project_id=?').run(id);
+  const own = "(SELECT id FROM bom WHERE project_id=?)";
+  db.prepare('UPDATE stock SET bom_id=NULL WHERE bom_id IN ' + own).run(id);
+  db.prepare('DELETE FROM purchase_shares WHERE bom_id IN ' + own).run(id);
+  const files = "(target='projects' AND target_id=?) OR (target='bom' AND target_id IN " + own + ')';
+  const hashes = db.prepare('SELECT DISTINCT hash FROM files WHERE ' + files).all(id,id).map(row => row.hash);
+  db.prepare('DELETE FROM files WHERE ' + files).run(id,id);
+  for (const kind of ['bom','tasks']) db.prepare('DELETE FROM ' + kind + ' WHERE project_id=?').run(id);
+  db.prepare('DELETE FROM projects WHERE id=?').run(id);
+  return hashes;
+}
+
 export function stockHistory(db) {
   return db.prepare('SELECT id,item_id AS itemId,bom_id AS bomId,purchase_id AS purchaseId,print_id AS printId,kind,quantity,note,created_at AS createdAt FROM stock ORDER BY created_at DESC,id').all();
 }

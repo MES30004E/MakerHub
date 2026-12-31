@@ -1,17 +1,16 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowUpRight, Link2, X } from 'lucide-react';
-import { errorText, label, patch, type OnshapeLink, type Settings, type WorkRecord, type Workspace } from './api';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowUpRight, Link2, Maximize, X } from 'lucide-react';
+import { api, errorText, label, patch, post, type DesktopApp, type OnshapeLink, type WorkRecord, type Workspace } from './api';
 import { drawings, type DrawingName } from './drawings';
 import { input } from './fields';
 import { BuildPicture } from './pictures';
-import { Empty, ExternalLink, Feedback, Form } from './ui';
+import { Empty, ExternalLink, Feedback, Form, Modal, Pill } from './ui';
 
-type Address = keyof NonNullable<Settings['applications']>;
-const none = { bambuStudio:'',freecad:'' };
-const served: { key: Address; name: string; drawing: DrawingName; use: string }[] = [
-  { key:'bambuStudio',name:'Bambu Studio',drawing:'boat',use:'Slice models, send prints and watch the printer.' },
-  { key:'freecad',name:'FreeCAD',drawing:'gear',use:'Design parts with exact sizes.' },
-];
+const served: Record<string,{ drawing: DrawingName; use: string }> = {
+  freecad:{ drawing:'gear',use:'Design parts with exact sizes.' },
+  bambustudio:{ drawing:'boat',use:'Slice models, send prints and watch the printer.' },
+};
+const opened = () => new URLSearchParams(location.hash.split('?')[1]).get('open') ?? '';
 
 function Application({ name,drawing,use,children }: { name: string; drawing: DrawingName; use: string; children: ReactNode }) {
   return <section className="panel application" aria-label={name}>
@@ -20,33 +19,95 @@ function Application({ name,drawing,use,children }: { name: string; drawing: Dra
   </section>;
 }
 
-function OpenLink({ name,url }: { name: string; url: string }) {
-  return <a className="button primary" href={url} target="_blank" rel="noopener noreferrer">Open {name} <ArrowUpRight size={15} /></a>;
+/** The applications on the server, checked often while one is starting or stopping. */
+function useDesktops() {
+  const [apps,setApps] = useState<DesktopApp[]>();
+  const [error,setError] = useState('');
+  const load = useCallback(() => api<DesktopApp[]>('applications').then(value => { setApps(value);setError(''); }).catch(failure => setError(errorText(failure))),[]);
+  const moving = Boolean(error) || apps?.some(app => ['starting','stopping'].includes(app.state));
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(),moving ? 1500 : 20_000);
+    return () => clearInterval(timer);
+  },[load,moving]);
+  const act = useCallback(async (id: string,step: 'start' | 'stop') => {
+    const app = await post<DesktopApp>('applications/' + id + '/' + step);
+    setApps(rows => rows?.map(row => row.id === id ? app : row));
+  },[]);
+  return { apps,error,act };
 }
 
-function Served({ app,settings,saved }: { app: typeof served[number]; settings: Settings; saved: () => Promise<void> }) {
-  const [editing,setEditing] = useState(false);
-  const addresses = { ...none,...settings.applications };
-  const url = addresses[app.key];
-  return <Application {...app}>
-    {editing ? <Form fields={[input('address','Address',{ kind:'url',wide:true,help:'The private address you open it at. Leave it empty to remove it.' })]} initial={{ address:url }}
-      submit="Save address" close={() => setEditing(false)} save={async values => {
-        await patch('settings',{ applications:{ ...addresses,[app.key]:values.address } });
-        await saved();setEditing(false);
-      }} />
-      : <>{!url && <p className="muted-text">No address saved. Add it once this runs on your server.</p>}
-        <div className="inline-actions">{url && <OpenLink name={app.name} url={url} />}<button className="button" onClick={() => setEditing(true)}>{url ? 'Change address' : 'Add address'}</button></div></>}
-  </Application>;
+function StopDesktop({ name,close,stop }: { name: string; close: () => void; stop: () => Promise<void> }) {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(),[]);
+  return <Modal title={'Stop ' + name + '?'} onClose={close}><div className="detail-body">
+    <Feedback error={error} />
+    <p>Save your work first. Anything you have not saved will be lost.</p>
+    <div className="form-actions"><button ref={keep} className="button" disabled={busy} onClick={close}>Keep it running</button>
+      <button className="button danger" disabled={busy} onClick={() => { setBusy(true);stop().then(close).catch(failure => { setError(errorText(failure));setBusy(false); }); }}>Stop {name}</button></div>
+  </div></Modal>;
 }
 
-export function Applications({ data,saved,openProject,openModels }: { data: Workspace; saved: () => Promise<void>; openProject: (row: WorkRecord) => void; openModels: () => void }) {
+/** Fills the window with one application. Leaving does not stop it, so work carries on where it was. */
+function Desktop({ app,start,leave,stop }: { app: DesktopApp; start: () => void; leave: () => void; stop: () => void }) {
+  const [address,setAddress] = useState('');
+  const [error,setError] = useState('');
+  const frame = useRef<HTMLIFrameElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const { id,state } = app;
+  useEffect(() => {
+    if (state !== 'ready') { setAddress('');return; }
+    let current = true;
+    setError('');
+    post<{ url: string }>('applications/' + id + '/open').then(({ url }) => { if (current) setAddress(url); }).catch(failure => { if (current) setError(errorText(failure)); });
+    return () => { current = false; };
+  },[id,state]);
+  return <div className="desktop" ref={area}>
+    <header><button className="button" onClick={leave}><ArrowLeft size={16} /> MakerHub</button><h1>{app.name}</h1>
+      <div>{address && <button className="button" aria-label="Full screen" title="Full screen" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : area.current?.requestFullscreen())}><Maximize size={16} /></button>}
+        {['ready','starting'].includes(state) && <button className="button" onClick={stop}>Stop</button>}</div></header>
+    {address ? <iframe ref={frame} title={app.name} src={address} allow="autoplay; clipboard-read; clipboard-write; fullscreen" onLoad={() => frame.current?.focus()} />
+      : <div className="desktop-wait"><BuildPicture drawing={served[id].drawing} done={state === 'ready' ? 3 : 1} total={4} />
+        <Feedback error={error || (state === 'failed' ? app.problem : '')} />
+        {state === 'starting' && <p role="status">Starting {app.name}. The first time takes a few minutes, because it has to be downloaded.</p>}
+        {state === 'ready' && !error && <p role="status">Opening {app.name}…</p>}
+        {state === 'stopping' && <p role="status">Stopping {app.name}…</p>}
+        {state === 'stopped' && <p>{app.name} is not running.</p>}
+        {['stopped','failed'].includes(state) && <button className="button primary" onClick={start}>{state === 'failed' ? 'Try again' : 'Start ' + app.name}</button>}</div>}
+  </div>;
+}
+
+export function Applications({ data,openProject,openModels }: { data: Workspace; openProject: (row: WorkRecord) => void; openModels: () => void }) {
   const linked = data.projects.filter(row => row.status !== 'Archived' && row.onshape?.length);
+  const { apps,error,act } = useDesktops();
+  const [shown,setShown] = useState(opened);
+  const [stopping,setStopping] = useState<DesktopApp>();
+  const [problem,setProblem] = useState('');
+  useEffect(() => {
+    const change = () => setShown(opened());
+    window.addEventListener('hashchange',change);
+    return () => window.removeEventListener('hashchange',change);
+  },[]);
+  const start = (id: string) => { setProblem('');act(id,'start').catch(failure => setProblem(errorText(failure))); };
+  const show = (id: string) => { location.hash = 'applications' + (id && '?open=' + id); };
+  const current = apps?.find(app => app.id === shown);
   return <>
     <div className="page-heading"><div><h1>Applications</h1><p>The tools you design and slice with.</p></div></div>
+    <Feedback error={problem || error} />
+    {current && <Desktop app={current} start={() => start(current.id)} leave={() => show('')} stop={() => setStopping(current)} />}
+    {stopping && <StopDesktop name={stopping.name} close={() => setStopping(undefined)} stop={async () => { await act(stopping.id,'stop');show(''); }} />}
     <div className="application-grid">
-      {served.map(app => <Served key={app.key} app={app} settings={data.settings} saved={saved} />)}
+      {apps?.map(app => <Application key={app.id} name={app.name} {...served[app.id]}>
+        {app.state === 'unavailable' ? <p className="muted-text">This runs on your home server. Update MakerHub there to set it up.</p>
+          : <><div className="application-state"><Pill status={{ ready:'Running',starting:'Starting',stopping:'Stopping',failed:'Problem',stopped:'Not running' }[app.state]} /></div>
+            {app.problem && <p>{app.problem}</p>}
+            <div className="inline-actions"><button className="button primary" disabled={app.state === 'stopping'} onClick={() => { if (['stopped','failed'].includes(app.state)) start(app.id);show(app.id); }}>Open {app.name}</button>
+              {['ready','starting'].includes(app.state) && <button className="button" onClick={() => setStopping(app)}>Stop</button>}</div></>}
+      </Application>)}
       <Application name="Onshape" drawing="cube" use="Design in the browser with nothing to install.">
-        <div className="inline-actions"><OpenLink name="Onshape" url="https://cad.onshape.com/documents" /></div>
+        <div className="inline-actions"><a className="button primary" href="https://cad.onshape.com/documents" target="_blank" rel="noopener noreferrer">Open Onshape <ArrowUpRight size={15} /></a></div>
         {linked.length ? <ul className="onshape-list">{linked.flatMap(row => row.onshape!.map(({ name,url }) => <li key={row.id + url}><ExternalLink url={url}>{name}</ExternalLink><button className="text-action" onClick={() => openProject(row)}>{label(row)}</button></li>))}</ul>
           : <p className="muted-text">Link documents from a project’s Plan tab and they appear here.</p>}
       </Application>

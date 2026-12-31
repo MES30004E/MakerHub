@@ -5,9 +5,9 @@ import { type Field, startingValues } from './fields';
 import { costPrint } from '../shared/print-cost.mjs';
 
 export function Pill({ status }: { status: string }) {
-  const tone = ['Completed','Done','Ready','Received','Approved','Collected','In stock'].includes(status) ? 'green'
-    : ['In progress','Ordered','Testing','Under review','Printing','Queued'].includes(status) ? 'blue'
-      : ['Urgent','Overdue','Failed','Rejected','Low stock'].includes(status) ? 'red'
+  const tone = ['Completed','Done','Ready','Received','Approved','Collected','In stock','Running'].includes(status) ? 'green'
+    : ['In progress','Ordered','Testing','Under review','Printing','Queued','Starting','Stopping'].includes(status) ? 'blue'
+      : ['Urgent','Overdue','Failed','Rejected','Low stock','Problem'].includes(status) ? 'red'
         : ['Planning','To order','Submitted','Awaiting clarification','Quoted','Backlog','Researching'].includes(status) ? 'amber' : 'muted';
   return <span className={'pill ' + tone}><i />{status || '—'}</span>;
 }

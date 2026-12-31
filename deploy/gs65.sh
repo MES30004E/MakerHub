@@ -29,7 +29,8 @@ if [ "$command" = install ]; then
   git ls-files -co --exclude-standard -- Dockerfile .dockerignore package.json package-lock.json index.html vite.config.ts web shared server scripts/local-ocr.mjs |
     while IFS= read -r file; do if [ -f "$file" ]; then printf '%s\n' "$file"; fi; done > "$work/list"
   COPYFILE_DISABLE=1 tar --no-xattrs -czf "$work/source.tar.gz" -T "$work/list"
-  files+=(source.tar.gz)
+  cp deploy/apps.sh "$work/apps.sh"
+  files+=(source.tar.gz apps.sh)
 fi
 echo "== Connecting. The first password is for the server's sign-in; sudo then asks for it again."
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -cf - "${files[@]}" | ssh "${connection[@]}" "$MAKERHUB_SERVER" 'umask 077; mkdir -p makerhub-upload && tar -C makerhub-upload -xf -'

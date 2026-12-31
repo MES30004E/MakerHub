@@ -30,7 +30,7 @@ The order puts work first if it finishes something already started, is needed by
 | 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
 | 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
-| 0.5.0 | Open the design and slicing tools from MakerHub | Applications and Onshape are on the GS65. FreeCAD opened through the private tunnel. Bambu Studio, file exchange and NAS access still need a GS65 check. Slicer import is tested locally. |
+| 0.5.0 | Open the design and slicing tools from MakerHub | Applications and Onshape are on the GS65. FreeCAD and Bambu Studio inside the page are built and need the next GS65 update. File exchange and NAS access still need checking there. |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
@@ -73,9 +73,9 @@ To settle before real data goes in: where the second copy of the backups is kept
 
 ### 0.5.0: Workshop applications
 
-1. **Applications page.** Installed on the GS65. Onshape opens its own site. Bambu Studio and FreeCAD open at the private addresses the owner saves. The Blender card points to the app on the Mac and MakerHub's model library.
+1. **Applications page.** Installed on the GS65. Onshape opens its own site. The Blender card points to the app on the Mac and MakerHub's model library.
 2. **Onshape links.** Attach up to 20 Onshape document links to a project. Installed on the GS65. Onshape opens in a separate tab because it refuses to be framed.
-3. **Streaming.** The [private launcher](DEPLOYMENT.md#private-bambu-studio-and-freecad-sessions) starts a desktop on demand and provides access through an SSH tunnel and a separate browser password. It uses pinned [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/) and [FreeCAD](https://docs.linuxserver.io/images/docker-freecad/) containers. FreeCAD opened in Chrome on the GS65 tunnel. Bambu Studio's first session, graphics performance and P2S connectivity still need testing there.
+3. **Streaming.** FreeCAD and Bambu Studio open [inside MakerHub](DEPLOYMENT.md#freecad-and-bambu-studio-inside-makerhub), each at its own address in front of the DuckDNS name, guarded by the MakerHub sign-in. The owner asked for this on 1 January 2027 in place of the SSH tunnel, and for a FreeCAD window that cannot be closed or minimised. They use pinned [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/) and [FreeCAD](https://docs.linuxserver.io/images/docker-freecad/) images. Built and verified locally with a stand-in application. The GS65 update, graphics performance and P2S connectivity still need testing there.
 4. **Shared folder.** The two desktops have a restricted exchange folder. The owner moves files between it and MakerHub using the browser upload and download controls. Verify the file transfer on the GS65. A direct connection to NAS storage is pending.
 5. **Slicer results.** Preview time and filament weight from a Bambu Studio sliced 3MF in the print-job and quote forms. Choose one plate or all sliced plates and enter the number of copies they produce. Confirm the per-copy figures before applying them. A queued job starts with the quote's estimates and source. Built locally with synthetic exports.
 
@@ -115,7 +115,7 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 11. Use several spools in one print job, with stock taken from each.
 12. Register a free Openverse key for more photo searches a day. It needs an account.
 13. Make project pictures with an image generator. It needs a paid service, so the owner decides first.
-14. **Project removal and request history.** Add recoverable project removal that keeps linked stock and purchase history. Let owners clear finished, rejected or cancelled requests from the active list and reopen them from History with their messages, quotes and payment records. Keep existing tracking links working.
+14. **Project removal and request history.** Deleting a project is built, brought forward from this version at the owner's request. Let owners clear finished, rejected or cancelled requests from the active list and reopen them from History with their messages, quotes and payment records. Keep existing tracking links working.
 15. **Record options.** Extend the project right-click menu and visible options button to other records, starting with print requests. Show the actions available for each record and its current status.
 
 ## Not in a version yet

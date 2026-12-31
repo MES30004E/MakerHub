@@ -3,7 +3,7 @@ import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus,
 import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, patch, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectCard } from './overview';
-import { ProjectActions, ProjectOptionsButton, type ProjectMenuTarget } from './project-actions';
+import { DeleteProject, ProjectActions, ProjectOptionsButton, type ProjectMenuTarget } from './project-actions';
 import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
 import { ActionMenu, Empty, ExternalLink, Feedback, Pill } from './ui';
 
@@ -23,6 +23,8 @@ export function CollectionPage({ kind, data, create, open, edit, refresh, import
   const [sort, setSort] = useState(params.get('sort') ?? usualSort);
   const [history, setHistory] = useState(false);
   const [menu,setMenu] = useState<ProjectMenuTarget>();
+  const [deleting,setDeleting] = useState<WorkRecord>();
+  const [deleted,setDeleted] = useState('');
   const [archiveResult,setArchiveResult] = useState<{ error?: string; projectId?: string; message?: string }>();
   const filterRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
@@ -108,7 +110,11 @@ export function CollectionPage({ kind, data, create, open, edit, refresh, import
     {archiveResult && (archiveResult.error || data.projects.some(row => row.id === archiveResult.projectId && row.status === 'Archived')) &&
       <Feedback error={archiveResult.error}>{archiveResult.message}</Feedback>}
     {menu && <ProjectActions target={menu} close={() => setMenu(undefined)} open={() => open(kind,menu.row)}
-      edit={() => edit(kind,menu.row)} archive={() => void archiveProject(menu.row)} />}
+      edit={() => edit(kind,menu.row)} archive={() => void archiveProject(menu.row)} remove={() => { setArchiveResult(undefined);setDeleted('');setDeleting(menu.row); }} />}
+    {deleting && <DeleteProject row={deleting} data={data} close={() => setDeleting(undefined)} deleted={async () => {
+      await refresh();setDeleting(undefined);setDeleted(label(deleting) + ' was deleted.');filterRef.current?.focus();
+    }} />}
+    <Feedback>{deleted}</Feedback>
     {history && kind === 'inventory' && <StockHistory data={data} />}
     {!rows.length ? <section className="panel"><Empty picture={hasFilters ? undefined : emptyPicture(kind)} action={hasFilters ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
       : hasArchived ? <button className="button" onClick={() => setFilter('Archived')}>View archived projects</button>

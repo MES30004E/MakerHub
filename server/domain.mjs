@@ -97,8 +97,7 @@ export const schemas = {
     quantity: z.int().min(-1_000_000).max(1_000_000), note,
   }),
   settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD'),
-    labourRate: money.nullable().default(null), electricityRate: money.nullable().default(null), printerWatts: z.number().min(0).max(5000).nullable().default(null),
-    applications: z.strictObject({ bambuStudio: webUrl, freecad: webUrl }).prefault({}) }),
+    labourRate: money.nullable().default(null), electricityRate: money.nullable().default(null), printerWatts: z.number().min(0).max(5000).nullable().default(null) }),
 };
 export const purchaseSharesInput = z.strictObject({
   updatedAt:z.iso.datetime(),

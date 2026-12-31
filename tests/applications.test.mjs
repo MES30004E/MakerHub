@@ -43,18 +43,3 @@ test('Onshape links survive a CSV export and import',async t => {
   assert.deepEqual(preview.value.rows[0].data.onshape,onshape);
   assert.match(preview.value.rows[1].error,/Onshape/);
 });
-
-test('application addresses are checked and stay with the owner',async t => {
-  const { app } = await workshop(t);
-  const save = applications => app.api('settings',{ cookie:app.owner,method:'PATCH',data:{ applications } });
-  const settings = async cookie => app.api('settings',{ cookie });
-  assert.equal((await save({ bambuStudio:'https://studio.example.test:3001/' })).status,200);
-  assert.deepEqual((await settings(app.owner)).value.applications,{ bambuStudio:'https://studio.example.test:3001/',freecad:'' });
-  await app.api('settings',{ cookie:app.owner,method:'PATCH',data:{ labourRate:5 } });
-  assert.equal((await settings(app.owner)).value.applications.bambuStudio,'https://studio.example.test:3001/');
-  for (const bad of ['javascript:alert(1)','file:///Applications','https://me:secret@studio.example.test','studio']) assert.equal((await save({ bambuStudio:bad })).status,400,bad);
-  assert.equal((await save({ photoshop:'https://example.test' })).status,400);
-  const friend = await app.signIn('friend');
-  assert.equal((await settings(friend)).status,403);
-  assert.equal((await app.api('projects',{ cookie:friend })).status,403);
-});
