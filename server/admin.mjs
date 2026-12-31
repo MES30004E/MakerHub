@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAccount, replacePassword } from './auth.mjs';
-import { backupWorkspace, restoreWorkspace } from './backup.mjs';
+import { backupWorkspace, rehearseRestore, restoreWorkspace } from './backup.mjs';
 import { workspaceRoot } from './config.mjs';
 import { atomic, openWorkspace } from './db.mjs';
 
 process.umask(0o077);
+const amount = (count, one, many = one + 's') => count + ' ' + (count === 1 ? one : many);
 const [command, first, second] = process.argv.slice(2);
 const root = workspaceRoot();
 
@@ -37,8 +38,14 @@ try {
   } else if (command === 'restore' && first && second) {
     const manifest = restoreWorkspace(first, second);
     console.log('Restored schema ' + manifest.schema + ' with ' + manifest.blobs.length + ' verified attachments.');
+  } else if (command === 'check' && first && !second) {
+    const { createdAt, projects, requests, inventory, files } = rehearseRestore(first);
+    console.log('Made ' + new Date(createdAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' }) + '. It can be restored, and holds ' +
+      [amount(projects, 'project'), amount(requests, 'print request'), amount(inventory, 'stock item')].join(', ') + ' and ' + amount(files, 'attached file') + '.');
+    const days = Math.floor((Date.now() - Date.parse(createdAt)) / 86_400_000);
+    if (days >= 2) console.log('WARNING: this backup is ' + days + ' days old. The nightly backup may have stopped, so check status.');
   } else {
-    throw new Error('Commands: account <owner|friend> <username>, password <username>, revoke-sessions <username>, backup <new-directory>, restore <backup-directory> <new-directory>.');
+    throw new Error('Commands: account <owner|friend> <username>, password <username>, revoke-sessions <username>, backup <new-directory>, restore <backup-directory> <new-directory>, check <backup-directory>.');
   }
 } catch (error) {
   console.error(error.message);

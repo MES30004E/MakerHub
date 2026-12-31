@@ -70,6 +70,20 @@ If you switch to a new Google client ID, sign in with your MakerHub password or 
 
 An IPv6 connection is needed, as for the rest of the site. GPU acceleration, direct NAS access and the connection to the P2S still need their own checks.
 
+### A copy of the newest backup on the Mac
+
+Until [the NAS copy](plans/nas-backup.md) exists, run this on the Mac now and then, and before anything risky:
+
+```bash
+bash deploy/gs65.sh fetch
+```
+
+It asks for the server password like the other commands. It copies the newest finished backup, restores it into a temporary folder, opens it, says how many projects, requests, stock items and files it holds, and removes the temporary folder. Only a backup that passes is kept, in a `MakerHub backups` folder beside this project folder. The copies and the working files stay on that drive, as the owner asked, and off the Mac's internal disk. Git never sees them. It warns when the newest backup is two or more days old.
+
+It changes nothing on the server and needs no update there first. Nothing is deleted from the Mac except an earlier copy of the same backup. The copies hold friends' names and contact details and are not encrypted, so anyone who can open the drive can read them. Remove old ones when they are not needed.
+
+To go back to one of them, stop MakerHub and restore it into a new folder with `npm run admin -- restore <backup> <new folder>`.
+
 ## Upgrade and rollback
 
 1. Take and verify a backup with the current release. Record its Git revision.

@@ -7,19 +7,32 @@
 #   bash deploy/gs65.sh password  make a new password, sign out every device and clear saved sign-in methods
 #   bash deploy/gs65.sh google    save your Google client settings for the next install
 #   bash deploy/gs65.sh status    show what is running
+#   bash deploy/gs65.sh fetch     copy the newest backup to this Mac and check that it can be restored
 #   bash deploy/gs65.sh remove    take it down; records and backups stay on the server
 # .local/gs65.env, which Git ignores, holds MAKERHUB_SERVER (user@address), MAKERHUB_SITE (name.duckdns.org)
 # and MAKERHUB_TIMEZONE (such as Asia/Singapore).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command=${1:-}
-case $command in preview|install|open|close|password|google|status|remove) ;; *) sed -n '2,12s/^# \{0,1\}//p' deploy/gs65.sh; exit 1 ;; esac
+case $command in preview|install|open|close|password|google|status|fetch|remove) ;; *) sed -n '2,13s/^# \{0,1\}//p' deploy/gs65.sh; exit 1 ;; esac
 [ -f .local/gs65.env ] || { echo "STOPPED: .local/gs65.env is missing."; exit 1; }
 . .local/gs65.env
 : "${MAKERHUB_SERVER:?is missing from .local/gs65.env}" "${MAKERHUB_SITE:?is missing from .local/gs65.env}" "${MAKERHUB_TIMEZONE:?is missing from .local/gs65.env}"
+if [ "$command" = fetch ] && ! node -e "import('./server/backup.mjs').catch(() => process.exit(1))" 2>/dev/null; then
+  echo "STOPPED: this Mac needs Node 24 and this folder's packages to check a backup. Run npm install here first."; exit 1
+fi
 work=$(mktemp -d -t mh)
+scratch=
 connection=(-o ControlPath="$work/s" -o ControlMaster=auto -o ControlPersist=600)
-trap 'ssh "${connection[@]}" -O exit "$MAKERHUB_SERVER" 2>/dev/null || true; rm -rf "$work"' EXIT
+finish() {
+  # The copy made for collecting is removed even after a problem, over the connection that is already open.
+  if [ "$command" = fetch ] && ssh "${connection[@]}" -O check "$MAKERHUB_SERVER" 2>/dev/null; then
+    ssh "${connection[@]}" -o BatchMode=yes "$MAKERHUB_SERVER" 'rm -f makerhub-upload/backup.tar' || echo "WARNING: remove makerhub-upload/backup.tar from the server's home folder."
+  fi
+  ssh "${connection[@]}" -O exit "$MAKERHUB_SERVER" 2>/dev/null || true
+  rm -rf "$work" ${scratch:+"$scratch"}
+}
+trap finish EXIT
 stamp=$(date +%Y%m%d%H%M%S)
 
 cp deploy/server.sh "$work/server.sh"
@@ -35,3 +48,25 @@ fi
 echo "== Connecting. The first password is for the server's sign-in; sudo then asks for it again."
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -cf - "${files[@]}" | ssh "${connection[@]}" "$MAKERHUB_SERVER" 'umask 077; mkdir -p makerhub-upload && tar -C makerhub-upload -xf -'
 ssh -t "${connection[@]}" "$MAKERHUB_SERVER" "bash makerhub-upload/server.sh $command $MAKERHUB_SITE $stamp $MAKERHUB_TIMEZONE"
+[ "$command" = fetch ] || exit 0
+
+# Beside this folder, so copies and working files use its drive, and Git never sees them.
+umask 077
+kept="$(cd .. && pwd -P)/MakerHub backups"
+stop() { echo "STOPPED: $1. Copies fetched earlier were not touched."; exit 1; }
+mkdir -p "$kept" && chmod 700 "$kept"
+scratch=$(mktemp -d "$kept/.working.XXXXXXXX")
+mkdir "$scratch/incoming"
+echo "== Copying the newest backup"
+ssh "${connection[@]}" "$MAKERHUB_SERVER" 'cat makerhub-upload/backup.tar' > "$scratch/backup.tar" || stop "the copy was cut off"
+tar -C "$scratch/incoming" -xf "$scratch/backup.tar" || stop "the copy is incomplete"
+rm -f "$scratch/backup.tar"
+name=$(ls "$scratch/incoming")
+[[ $name =~ ^(daily|before)-[0-9-]+$ ]] || stop "the server sent something unexpected"
+echo "== Practising a restore from the copy"
+TMPDIR="$scratch" node server/admin.mjs check "$scratch/incoming/$name" || stop "the backup did not pass its checks"
+if [ -e "$kept/$name" ]; then mv "$kept/$name" "$scratch/replaced"; fi
+mv "$scratch/incoming/$name" "$kept/$name" || { if [ -e "$scratch/replaced" ]; then mv "$scratch/replaced" "$kept/$name"; fi; stop "the copy could not be saved"; }
+rm -rf "$scratch"
+echo "== Saved: $kept/$name"
+echo "It holds friends' names and contact details. Copies here: $(ls "$kept" | wc -l | tr -d ' '), using $(du -sh "$kept" | cut -f1 | tr -d ' ')."

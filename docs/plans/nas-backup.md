@@ -30,7 +30,7 @@ Sources: [DSM rsync](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/
 3. **The copy.** A systemd job runs after the nightly backup. It mounts the folder only while it works, copies the newest finished `daily-…` backup under a temporary name, compares every file with the backup's manifest, and only then gives it its real name. The MakerHub container never sees the NAS or its password.
 4. **How many.** 30 daily copies and 12 monthly ones on the NAS. The GS65 keeps its 14. Attachments are limited to 512 MiB for each workspace, so one workspace needs about 22 GB at the very most, and far less today.
 5. **Dashboard.** The job writes the time of the last checked copy to a small file that MakerHub can only read.
-6. **Practice restore.** `bash deploy/gs65.sh rehearse` restores the newest NAS copy into a temporary folder with the existing restore checks, reports the number of records and files, and removes the temporary folder.
+6. **Practice restore.** `bash deploy/gs65.sh rehearse` restores the newest NAS copy with `admin.mjs check`, which already does this for the Mac copy.
 
 ## For the NAS administrator
 
@@ -64,4 +64,4 @@ A DS223j has Btrfs and snapshots only from DSM 7.2. Volumes made as ext4 have no
 
 ## Until then
 
-Every backup is still on the GS65's one disk, so MakerHub should hold test records only. A copy fetched to the Mac by hand would cover the gap without the NAS. That is a separate small step, and it is not approved or built.
+Every backup is still on the GS65's one disk, unless a copy has been fetched to the Mac. `bash deploy/gs65.sh fetch` covers the gap without the NAS when the owner runs it. It [copies the newest backup to the Mac and proves it can be restored](../DEPLOYMENT.md#a-copy-of-the-newest-backup-on-the-mac). It is only as recent as the last time it was run.

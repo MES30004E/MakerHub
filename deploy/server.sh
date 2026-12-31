@@ -475,6 +475,20 @@ status() {
   echo "== Problems reported"; dock logs --tail 200 makerhub 2>&1 | grep -v 'listening at' | tail -5 | cut -c1-200
 }
 
+# Leaves one readable copy of the newest finished backup for the Mac to collect. The Mac removes it afterwards.
+fetch() {
+  local newest
+  sudo -v || exit 1
+  # Only a finished backup has a manifest, and the time inside it is the one clock all backups share.
+  newest=$(sudo find $store/backups -mindepth 2 -maxdepth 2 -name manifest.json -exec grep -H -m1 '"createdAt"' {} + 2>/dev/null |
+    sed -nE 's#^.*/backups/((daily|before)-[0-9-]+)/manifest\.json:.*"createdAt": "([0-9TZ:.-]+)".*$#\3 \1#p' | sort | tail -n 1)
+  [ -n "$newest" ] || fail "there is no finished backup on the server yet"
+  if ! (umask 077; rm -f "$upload/backup.tar"; sudo tar -C $store/backups -cf - "${newest#* }" > "$upload/backup.tar"); then
+    rm -f "$upload/backup.tar"
+    fail "the backup could not be read"
+  fi
+}
+
 remove() {
   close_site
   dock rm -f makerhub makerhub-freecad makerhub-bambustudio >/dev/null 2>&1
@@ -490,8 +504,8 @@ remove() {
 
 case $site in *[!a-z0-9.-]*|'') echo "STOPPED: the web address is missing"; exit 1 ;; *.duckdns.org) ;; *) echo "STOPPED: use a duckdns.org address"; exit 1 ;; esac
 case $command in
-  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; remove) remove ;;
-  *) echo "Commands: preview, install, open, close, password, google, status, remove"; exit 1 ;;
+  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; fetch) fetch ;; remove) remove ;;
+  *) echo "Commands: preview, install, open, close, password, google, status, fetch, remove"; exit 1 ;;
 esac
 result=$?
 sudo -k

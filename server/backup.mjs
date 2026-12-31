@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { openWorkspace } from './db.mjs';
 import { childIds, childRoot } from './workshops.mjs';
 import { digest, maxFile, validHash } from './files.mjs';
 
@@ -167,5 +169,27 @@ export function restoreWorkspace(backup, destination) {
   } catch (error) {
     rmSync(destination,{ recursive:true,force:true });
     throw error;
+  }
+}
+
+/** Restores a backup into a temporary folder, opens it as MakerHub would, says what it holds and removes the folder. */
+export function rehearseRestore(backup) {
+  const folder = mkdtempSync(join(tmpdir(),'makerhub-rehearsal-'));
+  try {
+    const restored = join(folder,'restored');
+    const manifest = restoreWorkspace(backup,restored);
+    const counts = { projects:0,requests:0,inventory:0,files:0 };
+    let owners = 0;
+    for (const root of [restored,...(manifest.workshops ?? []).map(({ id }) => childRoot(restored,id))]) {
+      const db = openWorkspace(root);
+      try {
+        for (const table of Object.keys(counts)) counts[table] += db.prepare('SELECT count(*) AS total FROM ' + table).get().total;
+        owners += db.prepare("SELECT count(*) AS total FROM accounts WHERE role='owner'").get().total;
+      } finally { db.close(); }
+    }
+    if (!owners) throw new Error('The backup has no owner account to sign in with.');
+    return { createdAt:manifest.createdAt,...counts };
+  } finally {
+    rmSync(folder,{ recursive:true,force:true });
   }
 }
