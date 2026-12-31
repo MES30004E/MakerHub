@@ -10,7 +10,7 @@ export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases
 export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models';
 export type Actor = { username: string; role: 'owner' | 'friend'; requester?:boolean };
 export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
-export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean };
+export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean; passkeys?:boolean };
 
 export function apiUrl(path: string) {
   const url = new URL('/api/' + path,location.origin);
@@ -49,9 +49,12 @@ export type StockLine = { id: string; itemId: string; bomId: string | null; prin
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The server wants the person to prove who they are before it goes ahead. */
+  confirm: boolean;
+  constructor(status: number, message: string, confirm = false) {
     super(message);
     this.status = status;
+    this.confirm = confirm;
   }
 }
 
@@ -71,10 +74,10 @@ export async function api<T>(path: string, input: { method?: string; data?: unkn
     throw new ApiError(0, 'MakerHub could not be reached. Check the local server and try again.');
   }
   const content = await response.json().catch(() => null);
-  const signInAction = path === 'session' || (path.startsWith('requester-auth/') && path !== 'requester-auth/profile');
+  const signInAction = path === 'session' || path.startsWith('session/') || (path.startsWith('requester-auth/') && path !== 'requester-auth/profile');
   if (response.status === 401 && !signInAction) window.dispatchEvent(new Event('makerhub-auth-expired'));
   if (!response.ok || content === null) {
-    throw new ApiError(response.status, content?.error || 'MakerHub returned an unexpected response.');
+    throw new ApiError(response.status, content?.error || 'MakerHub returned an unexpected response.', content?.confirm === true);
   }
   return content as T;
 }

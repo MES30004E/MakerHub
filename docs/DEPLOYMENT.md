@@ -1,4 +1,4 @@
-# Local backup and GS65 deployment preparation
+# Backup, restore and deployment
 
 ## Backup and restore
 
@@ -23,6 +23,27 @@ curl --fail http://127.0.0.1:4178/api/health
 ```
 
 If existing authorised SSH over the tailnet is already available, the owner can forward local port 4178 to the GS65’s loopback port 4178 and open the same localhost URL. A browser on the laptop then talks to the service through the encrypted SSH connection. This approach needs no public inbound endpoint and applies only to the owner. Approve and test a separate public friend ingress in a later phase.
+
+## Online from the GS65
+
+`deploy/gs65.sh` runs on the Mac and sends `deploy/server.sh` to the GS65. It asks for the server's password and never stores it. `.local/gs65.env`, which Git ignores, holds the server, the web address and the time zone. This repository is public, so keep those out of it.
+
+| Command | What it does |
+| --- | --- |
+| `bash deploy/gs65.sh preview` | Checks the GS65 and lists the changes. Changes nothing. |
+| `bash deploy/gs65.sh install` | Builds MakerHub there, creates the `owner` account, shows its password once and starts it privately. Run it again to update. |
+| `bash deploy/gs65.sh open` | Points the DuckDNS name at the GS65 and shows MakerHub there over HTTPS. |
+| `bash deploy/gs65.sh close` | Takes it offline. MakerHub keeps running privately. |
+| `bash deploy/gs65.sh password` | Makes a new password, signs out every device, and clears passkeys and recovery codes. For when you are locked out or the password leaked. |
+| `bash deploy/gs65.sh status` | Shows the version, web address, newest backups and recent problems. |
+| `bash deploy/gs65.sh remove` | Takes everything down. Records and backups stay in `/opt/makerhub/store`. |
+
+- **Shared web server.** The `loz-caddy` container already owns port 443. MakerHub adds one `import` line to its settings and keeps its own settings in the container's data volume. `open` checks the settings before using them, restarts the container, and undoes its change if MakerHub does not come up or the other site answers differently. The map's own `open` command rewrites that file, which takes MakerHub offline until `bash deploy/gs65.sh open` is run again.
+- **Address.** Passkeys work only at the web address they were made at. If the name changes, sign in with the password and add new ones.
+- **Updates.** The old version stops and is backed up before the new one starts. If the new one does not answer, the script restores that backup, starts the old version and keeps the failed data in `data-failed-<version>`.
+- **Backups.** A copy is made every night at 03:30 and the newest 14 are kept. They are on the same disk, so they do not protect against that disk failing.
+- **Reach.** The address works only on networks with IPv6, and only while the GS65 is on.
+- **Not used:** `compose.yaml` remains for a private setup. Its port forwarding can hide visitors' addresses, so do not put it online.
 
 ## Upgrade and rollback
 

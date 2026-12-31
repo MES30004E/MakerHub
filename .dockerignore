@@ -6,9 +6,7 @@
 !web/
 !web/**
 !shared/
-!shared/print-cost.mjs
-!shared/stl-preview.mjs
-!shared/workbook.mjs
+!shared/**
 !server/
 !server/**
 !scripts/

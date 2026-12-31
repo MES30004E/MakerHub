@@ -20,6 +20,8 @@
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
     "@supabase/auth-js": "2.121.0",
     "fflate": "0.8.4",
     "lucide-react": "0.468.0",

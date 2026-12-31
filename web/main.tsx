@@ -1,8 +1,8 @@
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
-  HardDrive, House, Inbox, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
+  HardDrive, House, Inbox, KeyRound, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
   ImagePlus,
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import { suggestDrawing } from './drawings';
 import { GuestPage, guestRoute } from './guest';
 import { ModelLibrary } from './model-library';
 import { Overview, spentOn } from './overview';
+import { ForgotPassword, SignInSettings, canUsePasskeys, usePasskey } from './account-security';
 import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectCover, RecordPicture, Spool, projectTasks, spoolOf } from './pictures';
 import { PictureEditor } from './picture-editor';
 import { RequestLink } from './request-link';
@@ -68,16 +69,18 @@ function PublicHeader({ theme, toggleTheme }: { theme: string; toggleTheme: () =
   return <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>;
 }
 
-function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
+function Login({ demo, requesterAuth, passkeys, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
   const [error,setError] = useState('');
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const invite = params.get('invite') ?? undefined;
   const [requester,setRequester] = useState(() => location.hash.startsWith('#requester'));
   const [busy,setBusy] = useState(false);
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();setBusy(true);setError('');
-    const form = new FormData(event.currentTarget);
-    try { signed(await post<Session>('session',{ username:form.get('username'),password:form.get('password') })); }
+  const [forgot,setForgot] = useState(false);
+  const [username,setUsername] = useState('');
+  const [remember,setRemember] = useState(true);
+  async function signIn(attempt: () => Promise<Session>) {
+    setBusy(true);setError('');
+    try { signed(await attempt()); }
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -88,11 +91,19 @@ function Login({ demo, requesterAuth, signed, theme, toggleTheme }: { demo: bool
       {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
         history.replaceState(null,'',location.pathname+location.search);
         setRequester(false);
-      }} /> : <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
-        <form onSubmit={signIn}><Feedback error={error} /><label className="field">Username<input required name="username" autoComplete="username" /></label>
+      }} /> : forgot ? <ForgotPassword username={username} remember={remember} signed={signed} close={() => setForgot(false)} />
+        : <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
+        <form onSubmit={event => {
+          event.preventDefault();
+          const password = new FormData(event.currentTarget).get('password');
+          void signIn(() => post<Session>('session',{ username,password,remember }));
+        }}><Feedback error={error} /><label className="field">Username<input required name="username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label>
           <label className="field">Password<input required name="password" type="password" autoComplete="current-password" /></label>
+          <label className="check-field"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />Keep me signed in on this device</label>
           <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {passkeys && canUsePasskeys() && <button type="button" className="button" disabled={busy} onClick={() => void signIn(() => usePasskey<Session>('session/passkey',{ remember }))}><KeyRound size={16} />Sign in with a passkey</button>}
         </form>
+        <button className="text-action" onClick={() => setForgot(true)}>Forgot your password?</button>
         {requesterAuth && <button className="text-action requester-switch" onClick={() => setRequester(true)}>Requester account</button>}
         <p className="login-help">Want something printed? Open the request link the workshop sent you. You do not need an account.</p>
       </section>}
@@ -169,7 +180,7 @@ function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void })
     };
   },[recheck]);
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
-  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
+  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} passkeys={session.passkeys} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
   const workspaces = session.workspaces ?? [];
   const active = new URLSearchParams(location.search).get('workspace') ?? 'personal';
   const workshop = workspaces.find(item => item.id === active && !item.archivedAt);
@@ -177,16 +188,16 @@ function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void })
     <p>Choose an available workspace below or ask its owner for access.</p>
     <WorkspaceLinks workspaces={workspaces} />
     <Feedback error={failure} />
-    <button className="button" onClick={() => void api('session',{ method:'DELETE' })
-      .then(() => publish({ actor:null,demo:session.demo,requesterAuth:session.requesterAuth })).catch(err => setFailure(errorText(err)))}>Sign out</button>
+    <button className="button" onClick={() => void api<Session>('session',{ method:'DELETE' })
+      .then(publish).catch(err => setFailure(errorText(err)))}>Sign out</button>
   </main>;
   const actor = { ...session.actor, role:workshop.role };
   return <Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={() => publish({ actor:null,demo:session.demo,requesterAuth:session.requesterAuth })} />;
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} />;
 }
 
 function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth }: {
-  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: () => void; authChanged: (clear: boolean) => void;
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -252,7 +263,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
   const record = dialog && (dialog.type === 'record' || dialog.type === 'edit') && dialog.id && data ? data[dialog.kind].find(row => row.id === dialog.id) : undefined;
   const signOut = async () => {
     setBusyOut(true);setSignoutError('');
-    try { await api('session',{ method:'DELETE' });signedOut(); }
+    try { signedOut(await api<Session>('session',{ method:'DELETE' })); }
     catch (error) { setSignoutError(errorText(error)); }
     finally { setBusyOut(false); }
   };
@@ -315,7 +326,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
             create('prints',{ name:model.name,modelId:model.id,modelUrl:model.sourceUrl,licence:model.licence })} />}
           {section === 'files' && <FileManager data={data} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} share={<RequestLink workshopId={workshop.id} />} />}
-          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo}
+          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} />}
             access={<WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />} />}
         </>}
       </main>

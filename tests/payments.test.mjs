@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { secret, setup } from './fixtures/workshop.mjs';
+import { secret, setup, withoutPasskeys } from './fixtures/workshop.mjs';
 
 const localDate = (days = 0) => {
   const day = new Date();
@@ -173,7 +173,7 @@ test('an existing workspace gains payments without losing files',async t => {
   assert.equal(attach.status,201);
   await app.restart(() => {
     const db = new DatabaseSync(join(app.root,'makerhub.sqlite'));
-    db.exec('DROP TABLE request_payments; PRAGMA user_version=15');
+    db.exec(withoutPasskeys + 'DROP TABLE request_payments; PRAGMA user_version=15');
     db.close();
   });
   assert.deepEqual((await app.api('files?target=projects&id=' + project.id,{ cookie:app.owner })).value.map(file => [file.id,file.hash]),[[attach.value.id,attach.value.hash]]);

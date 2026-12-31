@@ -5,11 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
+import { accountSecurity } from './account-security.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
+import { clientKey, requestLimit, signInLock } from './limits.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
 import { setSpecificationPicture, componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { compareOffers, offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
@@ -32,22 +34,6 @@ const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 function json(res, code, value) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
-}
-
-function requestLimit() {
-  const buckets = new Map();
-  return (key, limit) => {
-    const now = Date.now();
-    if (buckets.size >= 1024) {
-      for (const [id, bucket] of buckets) if (bucket.end <= now) buckets.delete(id);
-      if (buckets.size >= 1024 && !buckets.has(key)) throw new HttpError(429, 'Request limit reached. Try again in a minute.');
-    }
-    const stored = buckets.get(key);
-    const bucket = stored?.end > now ? stored : { end: now + 60_000, count: 0 };
-    if (bucket.count >= limit) throw new HttpError(429, 'Request limit reached. Try again in a minute.');
-    bucket.count += 1;
-    buckets.set(key, bucket);
-  };
 }
 
 function body(req, limit, type) {
@@ -94,7 +80,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), photos = photoSearch() }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), photos = photoSearch(), trustProxy = false }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -113,12 +99,14 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       catch { return []; }
     }),{ ocr,vision,interval:ocrInterval,visionRetryMs });
   const throttle = requestLimit();
+  const signInAttempts = signInLock();
+  const security = accountSecurity(registry,() => publicUrl);
   let uploads = 0;
   let guestUploads = 0;
 
   // Guests hold a key instead of a session. Every route here starts from that key and is limited to one request.
   async function guest(req,res,url,step) {
-    const address = req.socket.remoteAddress;
+    const address = clientKey(req,trustProxy);
     throttle('guest:' + address,120);
     const { method } = req;
     const key = req.headers['x-guest-key'];
@@ -185,7 +173,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (!['GET','POST','PATCH','DELETE'].includes(method)) throw new HttpError(405, 'Method unavailable.');
     if (method !== 'GET') {
       if (req.headers.origin !== publicUrl.origin) throw new HttpError(403, 'This request did not originate in MakerHub.');
-      throttle('write:' + req.socket.remoteAddress, 240);
+      throttle('write:' + clientKey(req,trustProxy), 240);
     }
     if (kind === 'health' && !key && method === 'GET') {
       registry.prepare('SELECT 1').get();
@@ -194,7 +182,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const cookie = cookieSettings(publicUrl.origin,secure);
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
-      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal) };
+      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered() };
       return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
     }
     if (kind === 'requester-auth' && !action) {
@@ -222,7 +210,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return values.length === 1 ? values[0].slice(prefix.length) : undefined;
       }
       if (key === 'callback' && method === 'GET') {
-        throttle('requester-auth:'+req.socket.remoteAddress,24);
+        throttle('requester-auth:'+clientKey(req,trustProxy),24);
         try {
           if (account) throw new HttpError(401,'Sign-in expired.');
           const next = await requester.complete(browserFlow(),url.searchParams);
@@ -234,7 +222,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return res.end();
       }
       if (method === 'POST' && key) {
-        throttle('requester-auth:'+req.socket.remoteAddress,24);
+        throttle('requester-auth:'+clientKey(req,trustProxy),24);
         if (account) throw new HttpError(409,'Sign out of MakerHub before changing accounts.');
         const input = await parseJson(req,8192);
         const result = key === 'finish' ? requester.finish(browserFlow()) : await requester.submit(key,input,new URL(callback,publicUrl).href);
@@ -249,12 +237,34 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       throw new HttpError(404,'Requester action not found.');
     }
     if (kind === 'guest' && !action) return guest(req,res,url,key);
+    // Wrong passwords and wrong recovery codes count together, so one cannot be used to get round the other's lockout.
+    async function countGuesses(visitor,task) {
+      signInAttempts.check(visitor);
+      try {
+        const result = await task();
+        signInAttempts.passed(visitor);
+        return result;
+      } catch (error) {
+        if (error.status === 401 || error.guess) signInAttempts.failed(visitor);
+        throw error;
+      }
+    }
+    if (kind === 'session' && key && !action && method === 'POST') {
+      const visitor = clientKey(req,trustProxy);
+      throttle('login:' + visitor,24);
+      const input = await parseJson(req,32_768);
+      if (key === 'passkey-options') return json(res,200,await security.signInOptions(res,cookie));
+      if (key === 'passkey') return json(res,200,sessionView(await security.passkeySignIn(req,res,cookie,input)));
+      if (key === 'recovery') return json(res,200,sessionView(await countGuesses(visitor,() => security.recover(req,res,cookie,input))));
+      throw new HttpError(404,'Endpoint not found.');
+    }
     if (kind === 'session' && !key) {
       if (method === 'GET') return json(res, 200, sessionView(account));
       if (method === 'POST') {
-        throttle('login:' + req.socket.remoteAddress, 24);
+        const visitor = clientKey(req,trustProxy);
+        throttle('login:' + visitor, 24);
         const input = await parseJson(req, 8192);
-        const signed = atomic(registry, () => signIn(registry, req, res, cookie, input));
+        const signed = await countGuesses(visitor,() => atomic(registry, () => signIn(registry, req, res, cookie, input)));
         const account = registry.prepare('SELECT id,username,role FROM accounts WHERE username=?').get(signed.username);
         return json(res, 200, sessionView(account));
       }
@@ -266,6 +276,29 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (!account) throw new HttpError(401, 'Sign in to continue.');
     function assertSession() {
       if (currentActor(registry, req, cookie)?.id !== account.id) throw new HttpError(401, 'Sign in to continue.');
+    }
+    if (kind === 'security') {
+      if (account.requester) throw new HttpError(403,'Requester accounts manage sign-in with their own provider.');
+      if (method === 'GET' && !key) return json(res,200,security.overview(account));
+      if (method === 'DELETE' && key === 'passkey' && action) {
+        security.removePasskey(req,cookie,account,action);
+        return json(res,200,security.overview(account));
+      }
+      if (method !== 'POST' || !key || action) throw new HttpError(404,'Endpoint not found.');
+      const visitor = clientKey(req,trustProxy);
+      throttle('login:' + visitor,24);
+      const input = await parseJson(req,32_768);
+      assertSession();
+      if (key === 'confirm-options') return json(res,200,await security.confirmOptions(res,cookie,account));
+      if (key === 'passkey-options') return json(res,200,await security.addOptions(req,res,cookie,account));
+      if (key === 'recovery-codes') return json(res,201,{ codes:security.makeCodes(req,cookie,account),...security.overview(account) });
+      if (key === 'confirm') {
+        const confirm = () => security.confirm(req,cookie,account,input);
+        await (input.password === undefined ? confirm() : countGuesses(visitor,confirm));
+      } else if (key === 'passkey') await security.addPasskey(req,cookie,account,input);
+      else if (key === 'password') security.changePassword(req,cookie,account,input);
+      else throw new HttpError(404,'Endpoint not found.');
+      return json(res,key === 'passkey' ? 201 : 200,security.overview(account));
     }
     if (kind === 'workspaces') {
       if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
@@ -498,18 +531,22 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     throw new HttpError(404, 'Endpoint not found.');
   }
 
-  const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000, maxHeaderSize: 8192 }, (req, res) => {
+  const server = createServer({ requestTimeout: 600_000, headersTimeout: 10_000, maxHeaderSize: 8192 }, (req, res) => {
     handle(req, res).catch(error => {
       if (res.headersSent || res.destroyed) return;
-      if (error instanceof HttpError) return json(res, error.status, { error: error.message });
+      if (error.retryAfter) res.setHeader('Retry-After',error.retryAfter);
+      if (error instanceof HttpError) return json(res, error.status, { error: error.message,...(error.confirm && { confirm:true }) });
       console.error('MakerHub request failed', error.code ?? error.name);
       return json(res, 500, { error: 'MakerHub could not complete the operation.' });
     });
   });
   server.maxConnections = 60;
+  // The web server in front reuses connections for two minutes. Closing them sooner would drop requests.
+  if (trustProxy) server.keepAliveTimeout = 125_000;
   return {
     db: registry,
     get origin() { return publicUrl.origin; },
+    requestTimeout: server.requestTimeout,
     listen(port, host = '127.0.0.1') {
       if (demo && host !== '127.0.0.1') throw new Error('Demo mode binds to IPv4 loopback only.');
       return new Promise((done, fail) => {

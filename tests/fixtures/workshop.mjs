@@ -6,13 +6,15 @@ import { randomBytes } from 'node:crypto';
 import { createApp, createAccount } from '../../server/app.mjs';
 
 export const password = 'synthetic-test-password-2026';
+/** Winds a workspace back past migration 017, for tests that open one from an older release. */
+export const withoutPasskeys = 'DROP TABLE passkeys; DROP TABLE recovery_codes; ALTER TABLE sessions DROP COLUMN confirmed;';
 export const secret = () => randomBytes(32).toString('hex');
 export const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
 
-export async function setup(t,options = {}) {
+export async function setup(t,{ host = '127.0.0.1',...options } = {}) {
   const root = mkdtempSync(join(tmpdir(),'makerhub-guest-'));
   t.after(() => rmSync(root,{ recursive:true,force:true }));
-  let app = createApp({ ...options,root,origin:'http://127.0.0.1:0' });
+  let app = createApp({ ...options,root,origin:'http://' + host + ':0' });
   for (const [username,role] of [['owner','owner'],['friend','friend'],['guest','friend']]) createAccount(app.db,username,role,password);
   await app.listen(0);
   const origin = app.origin;

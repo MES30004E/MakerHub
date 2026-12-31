@@ -15,5 +15,7 @@ export function listenConfig() {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a port between 1024 and 65535.');
   const configuredOrigin = process.env.MAKERHUB_ORIGIN;
   if (host !== '127.0.0.1' && !configuredOrigin) throw new Error('A non-loopback bind requires an explicit MAKERHUB_ORIGIN.');
-  return { host, port, origin: configuredOrigin || 'http://127.0.0.1:' + port };
+  const trustProxy = process.env.MAKERHUB_TRUST_PROXY === 'true';
+  if (trustProxy && host !== '127.0.0.1') throw new Error('Trust a web server in front only when MakerHub listens on 127.0.0.1.');
+  return { host, port, trustProxy, origin: configuredOrigin || 'http://127.0.0.1:' + port };
 }

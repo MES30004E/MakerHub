@@ -22,7 +22,7 @@ The protocol above assumes a signed-in requester. MakerHub now also accepts gues
 
 - Accept a submission by its request link, and store only a hash of the tracking key the browser creates.
 - Return status updates by tracking key instead of account.
-- Enforce limits per network address and per day at the public edge, with a bot check. The local limits count the connecting address, so behind a proxy all guests would share one allowance.
+- Enforce limits per network address and per day at the public edge, with a bot check. The server limits count each visitor's address when `MAKERHUB_TRUST_PROXY` is on; without it, all guests behind a proxy would share one allowance.
 
 ## Requester authentication preparation
 

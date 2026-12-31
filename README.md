@@ -13,7 +13,7 @@ npm run admin -- account owner owner
 npm start
 ```
 
-Open [http://127.0.0.1:4178](http://127.0.0.1:4178) and sign in as `owner` with the password printed by the account command. Run account creation once per username. Store the generated password in your password manager. To test the requester side with your own local data, create a separate requester and sign in from a private window or separate browser profile.
+Open [http://127.0.0.1:4178](http://127.0.0.1:4178) and sign in as `owner` with the password printed by the account command. Run account creation once per username. Store the generated password in your password manager. **Settings → Sign-in** adds passkeys and recovery codes and changes the password. Browsers allow passkeys only at a named address, so run MakerHub with `MAKERHUB_ORIGIN=http://localhost:4178` to use them on this computer. To test the requester side with your own local data, create a separate requester and sign in from a private window or separate browser profile.
 
 ```sh
 npm run admin -- account friend guest
@@ -37,7 +37,7 @@ Link a project to its parent in **Edit context** and enter how many copies the p
 
 In **Print requests**, use **Create request link** and share the link. One link works for all your friends. A friend can send a model link or file with their name, filaments, weights, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
 
-MakerHub listens on this computer only by default, so these links do not work from other devices until a deployment is approved.
+MakerHub listens on this computer only by default, so these links do not work from other devices. [Putting it online from the GS65](docs/DEPLOYMENT.md#online-from-the-gs65) changes that.
 
 ## Quote a print request
 

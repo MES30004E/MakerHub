@@ -83,3 +83,19 @@ The [0.2.1](ROADMAP.md) screens are part of this version. Problems found in this
 
 - A real sliced file from Bambu Studio. The tests use a small file made to the published layout.
 - Real phone photos, HEIC files, Safari, Firefox and the real clipboard.
+
+## Online from the GS65 (0.4.0)
+
+After `bash deploy/gs65.sh open`, on a phone with Wi-Fi and Tailscale off:
+
+- [ ] Open the web address. The sign-in page shows without a certificate warning.
+- [ ] Sign in as `owner`, close the browser and open it again. You are still signed in.
+- [ ] Create the request link in **Print requests** and open it in a private window. The request form shows without signing in. Send a request. It appears for the owner.
+- [ ] Open the map guide's address. It still works.
+
+Passkeys and recovery, after running `install` again. These need real devices:
+
+- [ ] In **Settings**, open **Sign-in** and choose **Add a passkey**. Your device asks for Face ID, a fingerprint or a PIN, and the passkey appears in the list.
+- [ ] Choose **Make recovery codes** and save them in your password manager.
+- [ ] Sign out and choose **Sign in with a passkey**. You are back in without typing a password.
+- [ ] On another device that shares your passwords, choose **Sign in with a passkey**. It works there too.

@@ -71,6 +71,102 @@ async function drawnPicture(page: Page, colour: string, width = 2400, height = 1
 const loadedWidth = (image: Locator) => image.evaluate((element: HTMLImageElement) => element.complete ? element.naturalWidth : 0);
 
 // The longest journeys come first so that other tests can run beside them.
+test('signs in with a passkey, changes the password and gets back in with a recovery code',async ({ page,namedDemo }) => {
+  const device = await page.context().newCDPSession(page);
+  await device.send('WebAuthn.enable');
+  await device.send('WebAuthn.addVirtualAuthenticator',{ options:{ protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true } });
+  const passkeyButton = page.getByRole('button',{ name:'Sign in with a passkey' });
+  const signOut = page.getByRole('button',{ name:'Sign out' });
+  await page.goto(namedDemo);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await expect(passkeyButton).toHaveCount(0);
+  await page.getByRole('button',{ name:'Sign in' }).click();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+
+  const passkeys = page.getByRole('region',{ name:'Passkeys' });
+  await passkeys.getByRole('button',{ name:'Add a passkey' }).click();
+  await expect(passkeys.getByRole('listitem')).toHaveCount(1);
+  await expect(passkeys.getByRole('listitem')).toContainText('never used');
+  await passkeys.getByRole('button',{ name:'Add a passkey' }).click();
+  await expect(passkeys.getByRole('alert')).toContainText('already has a passkey');
+
+  const recovery = page.getByRole('region',{ name:'Recovery codes' });
+  await expect(recovery).toContainText('You have no recovery codes');
+  await recovery.getByRole('button',{ name:'Make recovery codes' }).click();
+  const codes = await recovery.getByRole('listitem').allTextContents();
+  expect(codes).toHaveLength(8);
+  const saving = page.waitForEvent('download');
+  await recovery.getByRole('button',{ name:'Save as a file' }).click();
+  expect((await saving).suggestedFilename()).toBe('makerhub-recovery-codes.txt');
+  await recovery.getByRole('button',{ name:'I have saved them' }).click();
+  await expect(recovery).toContainText('8 codes left');
+
+  const change = page.getByRole('region',{ name:'Password' });
+  await change.getByLabel('New password').fill('short');
+  await change.getByRole('button',{ name:'Change password' }).click();
+  await expect(change.getByRole('alert')).toContainText('at least 14 characters');
+  await change.getByLabel('New password').fill('changed-in-settings-2027');
+  await change.getByRole('button',{ name:'Change password' }).click();
+  await expect(change.getByRole('status')).toContainText('Password changed');
+
+  await signOut.click();
+  await passkeyButton.click();
+  await expect(signOut).toBeVisible();
+  await signOut.click();
+  await page.getByLabel('Username').fill('owner');
+  await page.getByRole('button',{ name:'Forgot your password?' }).click();
+  await expect(page.getByLabel('Username')).toHaveValue('owner');
+  await page.getByLabel('Recovery code').fill('0000-0000-0000-0000');
+  await page.getByLabel('New password').fill('recovered-with-a-code-2027');
+  await page.getByRole('button',{ name:'Set new password' }).click();
+  await expect(page.getByRole('alert')).toContainText('Check your username and recovery code');
+  await page.getByLabel('Recovery code').fill(codes[0].toLowerCase());
+  await page.getByRole('button',{ name:'Set new password' }).click();
+  await expect(signOut).toBeVisible();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+  await expect(recovery).toContainText('7 codes left');
+  await passkeys.getByRole('button',{ name:'Remove' }).click();
+  await passkeys.getByRole('button',{ name:'Remove passkey' }).click();
+  await expect(passkeys.getByRole('listitem')).toHaveCount(0);
+});
+
+test('asks who is there before changing sign-in on a device left open',async ({ page }) => {
+  await signIn(page,'owner');
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+  await expect(page.getByRole('region',{ name:'Passkeys' })).toContainText('need a named address');
+  // Stands in for ten minutes passing.
+  await page.route('**/api/security/recovery-codes',route => route.fulfill({ status:403,json:{ error:'Confirm it is you first.',confirm:true } }),{ times:1 });
+  const recovery = page.getByRole('region',{ name:'Recovery codes' });
+  await recovery.getByRole('button',{ name:'Make recovery codes' }).click();
+  const dialog = page.getByRole('dialog',{ name:'Confirm it is you' });
+  await dialog.getByLabel('Password').fill('not-the-right-password');
+  await dialog.getByRole('button',{ name:'Continue' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('not right');
+  await dialog.getByLabel('Password').fill(demoPassword);
+  await dialog.getByRole('button',{ name:'Continue' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(recovery.getByRole('listitem')).toHaveCount(8);
+});
+
+test('keeps a trusted device signed in unless the owner unticks the box',async ({ page }) => {
+  const daysLeft = async () => ((await page.context().cookies()).find(cookie => cookie.name.startsWith('makerhub_session'))!.expires * 1000 - Date.now()) / 86_400_000;
+  await signInWithForm(page,'owner');
+  await expect(page.getByRole('button',{ name:'Sign out' })).toBeVisible();
+  expect(await daysLeft()).toBeGreaterThan(29);
+  await page.context().clearCookies();
+  await page.goto('/');
+  await page.getByLabel('Keep me signed in on this device').uncheck();
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in' }).click();
+  await expect(page.getByRole('button',{ name:'Sign out' })).toBeVisible();
+  expect(await daysLeft()).toBeLessThan(1);
+});
+
 test('a guest requests a print from a shared link and follows it without an account', async ({ page,browser },testInfo) => {
   const errors: string[] = [];
   page.on('pageerror',error => errors.push(error.message));

@@ -6,10 +6,40 @@ Updated by Claude Code. Start here; the sections below this one are earlier chec
 
 ### Checkout
 
-- Version 0.2.0 is released locally as tag `v0.2.0` on `main`. Nothing is published.
+- The code is public at <https://github.com/MES30004E/MakerHub>, published with the owner's approval on 31 December. `main` and `feat/payment-handover` are there; tag `v0.2.0` and the other branches are only local. Never commit the server's address, the DuckDNS name or anything from `.local/`.
+- Version 0.2.0 is released as tag `v0.2.0` on `main`.
 - Branch `feat/app-cleanup` holds 0.2.1 in commits `7900321` and `787c70f`. It is neither merged nor released.
 - Branch `feat/payment-handover` starts from `787c70f` and holds 0.3.0 in the two commits after it, made with the owner's approval. It is neither merged nor released. `package.json` still says 0.2.0.
-- The repository has no remote, so its history exists only where this folder is stored or backed up.
+- The online work and the passkey work below are committed on `feat/payment-handover` with the owner's approval, and not pushed.
+
+### Live on the GS65: MakerHub online (0.4.0)
+
+The owner asked to host MakerHub the way the map guide is hosted: from the GS65, over IPv6, with DuckDNS and HTTPS. The owner chose to put their own sign-in online too. The owner ran `preview`, `install` and `open` on 31 December, and **it is online** with an empty workspace. [The deployment guide](DEPLOYMENT.md#online-from-the-gs65) has the commands.
+
+- `server/limits.mjs` tells visitors apart behind the web server, groups an IPv6 /64 as one visitor and locks sign-in for 15 minutes after five wrong passwords.
+- Signing in lasts 30 days unless the box is unticked. `admin password <username>` replaces a password.
+- Uploads may take ten minutes, because phones on slow connections passed the old 30-second limit. Idle connections stay open longer than the web server's two minutes.
+- `.dockerignore` now lets every shared file into the image. Before this, the image could not have built since the model link and sliced file changes.
+- `deploy/gs65.sh` runs on the Mac and `deploy/server.sh` on the GS65. `tests/deploy.test.mjs` runs the real server script against stand-ins, including failed certificates and failed updates.
+- The map guide's scripts treat the word `reverse_proxy` in the shared Caddy settings as "the map is open". MakerHub's settings therefore live in a separate file. The map's `open` command still drops MakerHub's line; run MakerHub's `open` again afterwards.
+- Observed: `npm run verify` passed with 134 server tests and 64 browser tests. A scripted walk in Chrome, with the real server behind a local HTTPS proxy that behaves like Caddy, passed 16 of 16 checks at 1440 and 390 pixels: the lock, signing in on two devices, the request link, refused private records and an upload lasting 38 seconds. The review was done by the agent that wrote the code.
+- Observed on the live address from the Mac, without signing in: the page loads with a trusted certificate over IPv6, nine private API paths answer 401, and the map guide's sign-in page still answers.
+- Not tested: signing in and sending a request on the live address, a phone on a mobile network, the nightly backup, a restore, and a restart of the GS65.
+
+Next: the owner checks from a phone on mobile data with [the QA steps](QA.md). Rehearse a restore there and choose a second place for backups before real records go in.
+
+### Built, not on the GS65 yet: passkeys, recovery codes and changing the password
+
+The owner asked for these after MakerHub went online, and approved SimpleWebAuthn and building without Supabase. The GS65 still runs the version before this; the owner updates it with `bash deploy/gs65.sh install`.
+
+- Migration `017_passkeys_and_recovery.sql` adds `passkeys`, `recovery_codes` and `sessions.confirmed`, and raises the schema to 17. Earlier releases refuse an upgraded workspace. The deployment script backs up first and restores that backup if the update fails.
+- `server/account-security.mjs` holds the rules. API: `POST session/passkey-options`, `session/passkey` and `session/recovery` without signing in; `GET security` and `POST security/confirm`, `passkey`, `password` and `recovery-codes` for a signed-in account, with `-options` calls before each passkey step, and `DELETE security/passkey/<id>`.
+- A reply with `confirm: true` means the person must prove who they are first. `web/account-security.tsx` asks, then carries on with the change.
+- The admin `password` command now also clears passkeys and recovery codes.
+- Passkeys need a named address. `MAKERHUB_DEMO_HOST=localhost npm run demo` shows them; the usual demo at `127.0.0.1` explains why it cannot. `tests/fixtures/authenticator.mjs` is a software passkey device for server tests, and browser tests use Chrome's virtual one.
+- Observed: lint, types, the build, 151 server tests and 68 browser tests pass. The last browser run was separate from the others, because other work was slowing the Mac and `npm run verify` timed out in places. A scripted walk with the real server behind a local HTTPS proxy passed 7 of 7 checks for passkeys, recovery and the password command. Every new screen was viewed at 1440 and 390 pixels, in light and dark.
+- Browser tests now start a demo each. They used to share one per process, so a project added by one test could hide another's, and a demo left by a stopped test could answer the next one.
+- Not tested: a real Face ID or Touch ID, iCloud Keychain, Safari, and anything on the live address. The review was done by the agent that wrote the code.
 
 ### Waiting for the owner's check: payments, photos and pictures (0.3.0)
 

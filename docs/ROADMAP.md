@@ -29,7 +29,7 @@ The order puts work first if it finishes something already started, is needed by
 | 0.2.0 | Buy parts for projects, and take and price requests from friends | Released locally on 30 December 2026 |
 | 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
-| 0.4.0 | Run MakerHub on the GS65 with real data | Needs approval |
+| 0.4.0 | Run MakerHub on the GS65, online, with real data | Online with an empty workspace since 31 December 2026; real data and a second backup place to follow |
 | 0.5.0 | Open the design and slicing tools from MakerHub | Partly needs approval |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
 | 0.7.0 | Deeper stock and project tracking | Planned |
@@ -59,13 +59,14 @@ The owner chose visible balances and refunds. Ideas left for later: PayNow detai
 
 This comes before more features because the GS65 is untested, and real use shows what matters next. Until then, backups are the only protection for real data on this Mac.
 
-1. Deploy to the GS65 on the private network, then rehearse a backup and restore there. **Needs approval.**
+1. Put MakerHub online from the GS65 over IPv6 with HTTPS, sharing the web server already there. The owner chose on 31 December 2026 to put their own sign-in online too. The app changes and [scripts](DEPLOYMENT.md#online-from-the-gs65) are built, and the owner ran them on 31 December 2026. Still to do: rehearse a restore there.
+   - The owner then asked for passkeys and a way back in after forgetting the password. Both are built into MakerHub, with a change-password form, and wait for the next `install`. Supabase is not used for the owner's sign-in: its free projects pause when quiet, its passkeys are experimental and reset emails need another provider.
 2. Import the original private workbook. **Needs the owner's file.**
 3. Move real workshop data. **Needs approval.**
-4. Scheduled backups, with a second copy on the Synology NAS once it can be reached. **Needs approval.**
+4. A second copy of the backups away from the GS65, on the Synology NAS once it can be reached. The daily backup is part of the scripts, but it stays on the same disk. **Needs approval.**
 5. Show server storage and backup age on the dashboard, using real readings only.
 
-To settle first: where backups are kept, and which devices may connect.
+To settle before real data goes in: where the second copy of the backups is kept.
 
 ### 0.5.0: Workshop applications
 
@@ -77,9 +78,9 @@ To settle first: where backups are kept, and which devices may connect.
 
 ### 0.6.0: Friends online
 
-Friends can only reach a request form once a public route is approved. [The portal notes](CLOUD.md) describe what guests change there.
+Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This version is for friends without IPv6, and for when the GS65 is off. [The portal notes](CLOUD.md) describe what guests change there.
 
-1. The public request portal and hosted Supabase, with limits and a bot check. **Needs approval.**
+1. A way in for friends without IPv6. Try Tailscale Funnel first, then the public request portal and hosted Supabase, with limits and a bot check. **Needs approval.**
 2. Real Google or Apple sign-in for friends who want an account. **Needs approval.**
 3. Notifications for a new request, reply or accepted quote.
 4. Make MakerHub installable on a phone's home screen.

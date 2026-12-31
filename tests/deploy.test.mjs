@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const site = 'workshop-test.duckdns.org';
+const shared = '{\n\tadmin off\n}\nhttps://other-test.duckdns.org {\n\tfile_server\n}\n';
+const line = 'import /data/sites/*.caddy\n';
+const token = '00000000-1111-2222-3333-444444444444';
+
+// Stand-ins for the server's programs. They keep their state in the folder named by T.
+const programs = {
+    sudo:'case $1 in -v|-k) exit 0 ;; esac; exec "$@"',
+    chown:'exit 0',sleep:'exit 0',getent:'exit 2',ss:'exit 0',journalctl:'exit 0',
+    ufw:'echo "Status: active"',
+    systemctl:'case "$*" in "start makerhub-duckdns.service") [ -z "${FAIL_ADDRESS:-}" ] && echo 2001:db8::1 > $T/var/lib/makerhub/address ;; esac',
+    docker:`echo "$*" >> $T/docker.log
+case "$1" in
+  ps) name=$(echo "$*" | sed 's/.*\\^\\(.*\\)\\$.*/\\1/'); [ -e "$T/running/$name" ] && echo id; exit 0 ;;
+  volume) echo $T/volume ;;
+  inspect) echo caddy:test ;;
+  build) [ -z "\${FAIL_BUILD:-}" ] ;;
+  stop) rm -f "$T/running/$2" ;;
+  rm) rm -f "$T/running/$3" ;;
+  run) case "$*" in
+    *"caddy validate"*) [ -z "\${FAIL_VALIDATE:-}" ] ;;
+    *"account owner owner"*) mkdir -p $T/opt/makerhub/store/data; echo first > $T/opt/makerhub/store/data/makerhub.sqlite; echo "Generated password synthetic" ;;
+    *" backup /store"*) for last; do :; done; mkdir -p "$T/opt/makerhub$last"; cp $T/opt/makerhub/store/data/makerhub.sqlite "$T/opt/makerhub$last/" ;;
+    *" restore /store"*) mkdir $T/opt/makerhub/store/data; cp $T/opt/makerhub/store/backups/before-*/makerhub.sqlite $T/opt/makerhub/store/data/ ;;
+    *"--name makerhub"*) for last; do :; done; echo "$last" > $T/running/makerhub; [ "$last" = "\${FAIL_VERSION:-}" ] && echo changed > $T/opt/makerhub/store/data/makerhub.sqlite; exit 0 ;;
+  esac ;;
+esac`,
+    curl:`for url; do :; done
+case "$url" in
+  https://other-test*) if [ -n "\${BREAK_OTHER:-}" ] && grep -q import $T/opt/loz-map/Caddyfile; then printf 502; else printf 200; fi; exit ;;
+  https://*) [ -z "\${FAIL_WEB:-}" ] || { printf 000; exit 7; } ;;
+  *) [ "$(cat $T/running/makerhub 2>/dev/null)" != "\${FAIL_VERSION:-none}" ] || { printf 000; exit 7; } ;;
+esac
+case "$url" in */api/health|*/) printf 200 ;; *) printf "\${RECORDS:-401}" ;; esac`,
+  };
+const bin = mkdtempSync(join(tmpdir(),'makerhub-programs-'));
+for (const [name,body] of Object.entries(programs)) { writeFileSync(join(bin,name),'#!/bin/bash\n' + body + '\n');chmodSync(join(bin,name),0o755); }
+test.after(() => rmSync(bin,{ recursive:true,force:true }));
+
+// Runs the real script with its folders moved into a temporary one and stand-ins for the server's programs.
+function server(t) {
+  const root = mkdtempSync(join(tmpdir(),'makerhub-deploy-'));
+  t.after(() => rmSync(root,{ recursive:true,force:true }));
+  const at = (...parts) => join(root,...parts);
+  for (const folder of ['opt/loz-map','etc/loz-map','etc/systemd/system','usr/local/sbin','var/lib','volume','running','home/makerhub-upload','source']) mkdirSync(at(folder),{ recursive:true });
+  const script = readFileSync('deploy/server.sh','utf8').replace(/(?<![\w.])\/(opt|etc|var\/lib|usr\/local\/sbin)(?=[/ ])/g,root + '/$1');
+  writeFileSync(at('server.sh'),script);
+  writeFileSync(at('opt/loz-map/Caddyfile'),shared);
+  writeFileSync(at('etc/loz-map/duckdns-token'),token + '\n');
+  writeFileSync(at('running/loz-caddy'),'');
+  writeFileSync(at('source/Dockerfile'),'FROM scratch\n');
+  spawnSync('tar',['-C',at('source'),'-czf',at('home/makerhub-upload/source.tar.gz'),'Dockerfile']);
+  const run = (command,env = {},stamp = '1') => {
+    const result = spawnSync('bash',[at('server.sh'),command,site,stamp,'Asia/Singapore'],{ encoding:'utf8',env:{ PATH:bin + ':' + process.env.PATH,HOME:at('home'),TMPDIR:tmpdir(),T:root,...env } });
+    return { ok:result.status === 0,output:result.stdout + result.stderr };
+  };
+  return { at,run,read:(...parts) => readFileSync(at(...parts),'utf8'),caddyfile:() => readFileSync(at('opt/loz-map/Caddyfile'),'utf8') };
+}
+
+test('preview changes nothing on the server',t => {
+  const { at,run,caddyfile } = server(t);
+  const result = run('preview');
+  assert.ok(result.ok,result.output);
+  assert.match(result.output,/Ready\. Nothing was changed/);
+  assert.equal(caddyfile(),shared);
+  assert.equal(existsSync(at('opt/makerhub')),false);
+  assert.equal(existsSync(at('etc/makerhub')),false);
+});
+
+test('installing stays private, opening adds one line and closing takes it away again',t => {
+  const { at,run,read,caddyfile } = server(t);
+  let result = run('install');
+  assert.ok(result.ok,result.output);
+  assert.match(result.output,/Generated password synthetic[\s\S]*internet cannot see it yet/);
+  assert.equal(caddyfile(),shared);
+
+  assert.match(read('docker.log'),/-e TZ=Asia\/Singapore /,'payment dates use the owner\'s day, not UTC');
+  writeFileSync(at('opt/loz-map/Caddyfile.page'),shared);
+  result = run('open');
+  assert.ok(result.ok,result.output);
+  assert.equal(caddyfile(),shared + line);
+  assert.equal(read('opt/loz-map/Caddyfile.page'),shared + line,'the map\'s close command puts this copy back');
+  assert.ok(!caddyfile().includes('reverse_proxy'),'the map\'s scripts read that word as "the map is open"');
+  const settings = read('volume/sites/makerhub.caddy');
+  assert.match(settings,/request>headers>X-Guest-Key delete/);
+  assert.match(settings,/https:\/\/workshop-test\.duckdns\.org \{/);
+  assert.match(read('usr/local/sbin/makerhub-duckdns'),/domains=workshop-test&/);
+  assert.ok(run('open').ok);
+  assert.equal(caddyfile(),shared + line,'opening twice adds nothing');
+
+  assert.ok(run('close').ok);
+  assert.equal(caddyfile(),shared);
+  assert.equal(existsSync(at('volume/sites/makerhub.caddy')),false);
+  assert.ok(existsSync(at('running/makerhub')));
+  assert.ok(!(result.output + read('docker.log')).includes(token));
+});
+
+test('a problem while opening leaves the other site as it was',t => {
+  const { run,caddyfile,at } = server(t);
+  assert.ok(run('install').ok);
+  for (const [problem,message] of [['FAIL_ADDRESS',/Nothing is online/],['FAIL_VALIDATE',/rejected/],['FAIL_WEB',/taken offline again/],['BREAK_OTHER',/another site/]]) {
+    const result = run('open',{ [problem]:'1' });
+    assert.equal(result.ok,false,problem);
+    assert.match(result.output,message);
+    assert.equal(caddyfile(),shared,problem);
+    assert.equal(existsSync(at('volume/sites/makerhub.caddy')),false,problem);
+  }
+});
+
+test('MakerHub is not opened when records can be read without signing in',t => {
+  const { run,caddyfile } = server(t);
+  assert.ok(run('install').ok);
+  const result = run('open',{ RECORDS:'200' });
+  assert.equal(result.ok,false);
+  assert.match(result.output,/shows records without signing in/);
+  assert.equal(caddyfile(),shared);
+});
+
+test('an update backs up first, and a failed one puts the earlier version and records back',t => {
+  const { at,run,read } = server(t);
+  assert.ok(run('install').ok);
+  const update = run('install',{},'2');
+  assert.ok(update.ok,update.output);
+  assert.ok(!update.output.includes('Generated password'));
+  assert.equal(read('opt/makerhub/image'),'makerhub:2\n');
+  rmSync(at('opt/makerhub/store/backups/before-2'),{ recursive:true });
+
+  const failed = run('install',{ FAIL_VERSION:'makerhub:3' },'3');
+  assert.equal(failed.ok,false);
+  assert.match(failed.output,/earlier version and its records were put back/);
+  assert.equal(read('running/makerhub'),'makerhub:2\n');
+  assert.equal(read('opt/makerhub/image'),'makerhub:2\n');
+  assert.equal(read('opt/makerhub/store/data/makerhub.sqlite'),'first\n');
+  assert.deepEqual(readdirSync(at('opt/makerhub/store')).sort(),['backups','data','data-failed-3']);
+  assert.equal(run('install',{ FAIL_BUILD:'1' },'4').ok,false);
+  assert.equal(read('running/makerhub'),'makerhub:2\n','a failed build does not stop the running version');
+});
+
+test('removing keeps the records and backups',t => {
+  const { at,run,caddyfile } = server(t);
+  assert.ok(run('install').ok);
+  assert.ok(run('open').ok);
+  const result = run('remove');
+  assert.ok(result.ok,result.output);
+  assert.equal(caddyfile(),shared);
+  assert.ok(existsSync(at('opt/makerhub/store/data/makerhub.sqlite')));
+  assert.equal(existsSync(at('etc/makerhub/duckdns-token')),false);
+  assert.ok(existsSync(at('etc/loz-map/duckdns-token')),'the map keeps its own');
+});

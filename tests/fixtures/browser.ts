@@ -6,31 +6,31 @@ export { expect } from '@playwright/test';
 
 export const demoOrigin = () => 'http://127.0.0.1:' + (4200 + test.info().parallelIndex);
 
-/** Gives each test process its own demo and database, so journeys can run at the same time. */
-export const test = base.extend<object,{ demo: string }>({
-  demo:[async ({},use,info) => {
-    const port = 4200 + info.parallelIndex;
-    const server = spawn(process.execPath,['scripts/demo.mjs'],{ stdio:['ignore','ignore','pipe'],env:{ ...process.env,
-      MAKERHUB_DEMO_PORT:String(port),MAKERHUB_OLLAMA_PORT:'4197',
-      MAKERHUB_TEST_AUTH_URL:'http://127.0.0.1:4198',MAKERHUB_TEST_AUTH_KEY:'sb_publishable_fixture',MAKERHUB_TEST_AUTH_GOOGLE:'true' } });
-    const stopped = once(server,'exit');
-    let problems = '';
-    server.stderr.on('data',chunk => { problems += chunk; });
-    const origin = 'http://127.0.0.1:' + port;
-    try {
-      const deadline = Date.now() + 20_000;
-      // A server left on this port must not stand in for ours, so check our own process is still running.
-      while (!(await fetch(origin + '/api/health').then(response => response.ok,() => false))) {
-        if (server.exitCode !== null || Date.now() > deadline) throw new Error('The test demo did not start on port ' + port + '. ' + problems);
-        await new Promise(resolve => setTimeout(resolve,50));
-      }
-      await new Promise(resolve => setTimeout(resolve,50));
-      if (server.exitCode !== null) throw new Error('Port ' + port + ' is already in use. ' + problems);
-      await use(origin);
-    } finally {
-      if (server.exitCode === null) server.kill('SIGTERM');
-      await stopped;
-    }
-  },{ scope:'worker' }],
+async function withDemo(port: number,host: string,use: (origin: string) => Promise<void>) {
+  const server = spawn(process.execPath,['scripts/demo.mjs'],{ stdio:['pipe','pipe','pipe'],env:{ ...process.env,MAKERHUB_DEMO_ATTACHED:'1',
+    MAKERHUB_DEMO_PORT:String(port),MAKERHUB_DEMO_HOST:host,MAKERHUB_OLLAMA_PORT:'4197',
+    MAKERHUB_TEST_AUTH_URL:'http://127.0.0.1:4198',MAKERHUB_TEST_AUTH_KEY:'sb_publishable_fixture',MAKERHUB_TEST_AUTH_GOOGLE:'true' } });
+  const stopped = once(server,'exit');
+  let problems = '';
+  server.stderr.on('data',chunk => { problems += chunk; });
+  const origin = 'http://' + host + ':' + port;
+  try {
+    // Only our own process can say this, so a server left on the port never stands in for it.
+    const ready = new Promise<void>(resolve => { server.stdout.on('data',chunk => { if (String(chunk).includes('MakerHub demo at ' + origin)) resolve(); }); });
+    const failed = stopped.then(() => { throw new Error('The test demo did not start on port ' + port + '. ' + problems); });
+    failed.catch(() => {});
+    await Promise.race([ready,failed]);
+    await use(origin);
+  } finally {
+    if (server.exitCode === null) server.kill('SIGTERM');
+    await stopped;
+  }
+}
+
+/** Gives each test its own demo and database, so journeys can run at the same time and in any order. */
+export const test = base.extend<{ demo: string; namedDemo: string }>({
+  demo:async ({},use,info) => withDemo(4200 + info.parallelIndex,'127.0.0.1',use),
+  // Browsers refuse passkeys at a numeric address, so those journeys ask for a demo at localhost.
+  namedDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use),
   baseURL:async ({ demo },use) => { await use(demo); },
 });

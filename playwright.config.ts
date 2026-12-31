@@ -8,7 +8,7 @@ export default defineConfig({
   testMatch: 'browser.spec.ts',
   // Screenshots and traces are written constantly, which is slow on an external drive.
   outputDir: join(tmpdir(),'makerhub-browser-results'),
-  // Every worker starts its own demo in tests/fixtures/browser.ts, so tests share no records.
+  // Every test starts its own demo in tests/fixtures/browser.ts, so tests share no records.
   fullyParallel: true,
   workers: Math.max(1,Math.min(5,Math.floor(availableParallelism() / 2))),
   retries: 0,

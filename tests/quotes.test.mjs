@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { secret, setup } from './fixtures/workshop.mjs';
+import { secret, setup, withoutPasskeys } from './fixtures/workshop.mjs';
 
 async function requested(t) {
   const app = await setup(t);
@@ -170,7 +170,7 @@ test('existing quotes become fixed prices that can still be accepted',async t =>
   const { app,friend,path,act,id } = await requested(t);
   await app.restart(() => {
     const db = new DatabaseSync(join(app.root,'makerhub.sqlite'));
-    db.exec('DROP TABLE request_payments; DROP TABLE request_quotes; PRAGMA user_version=14');
+    db.exec(withoutPasskeys + 'DROP TABLE request_payments; DROP TABLE request_quotes; PRAGMA user_version=14');
     db.prepare("UPDATE requests SET status='Quoted',quote=12.5 WHERE id=?").run(id);
     db.close();
   });

@@ -672,3 +672,13 @@ td .owed {display:block;color:var(--red-ink);}
   .filament-rows fieldset {grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:12px;border-bottom:1px solid var(--line);}
   .filament-rows fieldset .icon-button {justify-self:end;}
 }
+.passkey-list,.recovery-codes {list-style:none;margin:0;padding:0;}
+.passkey-list li {display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 0;border-top:1px solid var(--line);}
+.passkey-list li:last-child {border-bottom:1px solid var(--line);}
+.passkey-list li>svg {color:var(--muted);flex:none;}
+.passkey-list .row-copy {flex:1;min-width:0;}
+.passkey-list .confirm-row {flex-basis:100%;}
+.recovery-codes {display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 18px;padding:12px 14px;border-radius:8px;background:var(--surface-alt);font:600 14px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all;}
+.password-form {display:grid;gap:9px;max-width:460px;}
+.password-form .button {justify-self:start;}
+.login-form>.text-action {margin-top:4px;align-self:flex-start;}

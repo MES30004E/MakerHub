@@ -7,8 +7,11 @@ import { demoPassword, seedDemo } from './demo-data.mjs';
 process.umask(0o077);
 const port = Number(process.env.MAKERHUB_DEMO_PORT ?? '4181');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a demo port between 1024 and 65535.');
+// Browsers only allow passkeys at a named address, so localhost lets the demo show them.
+const host = process.env.MAKERHUB_DEMO_HOST ?? '127.0.0.1';
+if (!['127.0.0.1','localhost'].includes(host)) throw new Error('The demo only opens on this computer.');
 const root = mkdtempSync(join(tmpdir(),'makerhub-demo-'));
-const app = createApp({ root,origin:'http://127.0.0.1:' + port,demo:true });
+const app = createApp({ root,origin:'http://' + host + ':' + port,demo:true });
 async function stop() {
   await app.close();
   rmSync(root,{ recursive:true,force:true });
@@ -24,3 +27,5 @@ try {
   throw error;
 }
 for (const signal of ['SIGINT','SIGTERM']) process.once(signal,() => void stop());
+// A test that is stopped by force cannot close its demo, so the demo leaves when the test's end of the pipe closes.
+if (process.env.MAKERHUB_DEMO_ATTACHED) process.stdin.once('end',() => void stop().then(() => process.exit())).resume().unref();

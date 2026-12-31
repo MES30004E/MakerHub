@@ -2,8 +2,8 @@ import { createApp } from './app.mjs';
 import { listenConfig, workspaceRoot } from './config.mjs';
 
 process.umask(0o077);
-const { host, port, origin } = listenConfig();
-const app = createApp({ root: workspaceRoot(), origin });
+const { host, port, origin, trustProxy } = listenConfig();
+const app = createApp({ root: workspaceRoot(), origin, trustProxy });
 try {
   if (!app.db.prepare("SELECT 1 FROM accounts WHERE role='owner'").get()) {
     throw new Error('Create an owner account first with npm run admin -- account owner owner');
