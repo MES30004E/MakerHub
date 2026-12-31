@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 app=${1:-}
 action=${2:-}
 case $action in
-  open|status|stop) ;;
-  *) echo "Usage: bash deploy/gs65-apps.sh {bambustudio|freecad} {open|status|stop}" >&2; exit 1 ;;
+  open|status|stop|password) ;;
+  *) echo "Usage: bash deploy/gs65-apps.sh {bambustudio|freecad} {open|status|stop|password}" >&2; exit 1 ;;
 esac
 port=$(bash deploy/app-server.sh "$app" port)
 [ -f .local/gs65.env ] || { echo "STOPPED: .local/gs65.env is missing." >&2; exit 1; }

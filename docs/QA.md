@@ -10,6 +10,7 @@ Use synthetic design files for the [first GS65 trial](DEPLOYMENT.md#private-bamb
 | Save the ready address under **Applications → FreeCAD** in MakerHub. | **Open FreeCAD** opens the forwarded address in a new tab on the Mac running the tunnel. |
 | Upload a synthetic STEP file through the **Files** sidebar, open it from `/config/shared` and export a mesh there. | The desktop can read and write the exchange folder. The sidebar can download the mesh to the Mac. |
 | Save your work, then press Enter in the launcher terminal. | The FreeCAD tab loses its connection and the launcher's `status` command reports that it is stopped. |
+| Run `bash deploy/gs65-apps.sh freecad password`, enter and confirm a new password, and run `open` again. | The launcher reports ready after checking the new credentials. In a fresh private browser window, the old password is rejected and the new one opens FreeCAD. |
 | Run `bash deploy/gs65-apps.sh bambustudio open` and save its own address in MakerHub. Open the mesh in Bambu Studio through `/config/shared`. | Bambu Studio uses its own loopback address and password. The mesh is available after FreeCAD has stopped. A local slice can be exported and downloaded without a printer connection. |
 | Stop Bambu Studio and try the saved link again. | The link becomes available only when its SSH session is running. The public MakerHub site still loads. |
 

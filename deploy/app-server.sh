@@ -26,14 +26,39 @@ esac
 
 case $action in
   port) printf '%s\n' "$port"; exit 0 ;;
-  open|status|stop) ;;
-  *) fail "Choose open, status or stop." ;;
+  open|status|stop|password) ;;
+  *) fail "Choose open, status, stop or password." ;;
 esac
 [ "$(id -u)" = 0 ] || fail "The GS65 launcher requires sudo."
 command -v docker >/dev/null || fail "Docker is required."
 
 name="makerhub-$app"
 label="org.makerhub.workshop-app=$app"
+if [ "$action" = open ] || [ "$action" = password ]; then
+  umask 077
+  install -d -m 0700 /etc/makerhub-apps
+  exec 9>"/etc/makerhub-apps/$app.lock"
+  flock -n 9 || fail "Wait for the current $title launcher to finish starting or changing its password."
+fi
+secret="/etc/makerhub-apps/$app.password"
+set_browser_password() (
+  printf 'Set a separate browser password for %s (16–72 printable ASCII characters, without spaces).\n' "$title"
+  printf 'Browser password: '
+  IFS= read -rs password || fail "No browser password was entered."
+  printf '\n'
+  pattern='^[!-~]{16,72}$'
+  export LC_ALL=C
+  [[ $password =~ $pattern ]] || fail "The browser password does not meet the length or character requirements."
+  printf 'Confirm browser password: '
+  IFS= read -rs confirmation || fail "The browser password was not confirmed."
+  printf '\n'
+  [ "$password" = "$confirmation" ] || fail "The browser passwords did not match."
+  pending=$(mktemp "$secret.XXXXXXXX")
+  trap 'rm -f -- "$pending"' EXIT
+  printf '%s\n' "$password" > "$pending"
+  mv -f -- "$pending" "$secret"
+)
+
 active=$(docker ps --filter "name=^/$name$" --filter "label=$label" --format '{{.ID}}')
 case $action in
   status)
@@ -48,6 +73,12 @@ case $action in
 esac
 
 [ -z "$active" ] || fail "$title is already running. Return to its terminal or run stop first."
+if [ "$action" = password ]; then
+  set_browser_password
+  printf '%s browser password saved. Run open to start the desktop.\n' "$title"
+  exit 0
+fi
+
 [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || fail "The server time zone is missing or invalid."
 version=$(docker version --format '{{.Server.Version}}')
 major=${version%%.*}
@@ -59,21 +90,10 @@ case "$app:$platform" in
 esac
 command -v curl >/dev/null || fail "curl is required."
 
-umask 077
-install -d -m 0700 /etc/makerhub-apps /opt/makerhub-apps
-secret="/etc/makerhub-apps/$app.password"
-if [ ! -s "$secret" ]; then
-  printf 'Set a separate browser password for %s (16–72 printable ASCII characters, without spaces).\n' "$title"
-  IFS= read -rs -p 'Browser password: ' password || fail "No browser password was entered."
-  printf '\n'
-  pattern='^[!-~]{16,72}$'
-  export LC_ALL=C
-  [[ $password =~ $pattern ]] || fail "The browser password does not meet the length or character requirements."
-  (set -o noclobber; printf '%s\n' "$password" > "$secret") || fail "The password file already exists."
-  unset password
-fi
+[ -s "$secret" ] || set_browser_password
 
 exchange=/opt/makerhub-apps/exchange
+install -d -m 0700 /opt/makerhub-apps
 install -d -m 0770 "$exchange"
 chown 1000:1000 "$exchange"
 binding="127.0.0.1:$port"
@@ -101,7 +121,8 @@ session_id=$(docker run --detach --rm --name "$name" --label "$label" \
   --env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false \
   --env SELKIES_UI_SIDEBAR_SHOW_FILES=true --env SELKIES_FILE_TRANSFERS=upload,download \
   --env SELKIES_FILE_MANAGER_PATH=/config/shared --env "SELKIES_ALLOWED_ORIGINS=https://$binding" \
-  --env CUSTOM_USER=makerhub --env FILE__PASSWORD=/run/secrets/stream-password \
+  --env CUSTOM_USER=makerhub --env SELKIES_BASIC_AUTH_USER=makerhub --env SELKIES_ENABLE_BASIC_AUTH=true \
+  --env FILE__PASSWORD=/run/secrets/stream-password \
   --mount "type=bind,src=$secret,dst=/run/secrets/stream-password,readonly" \
   --mount "type=volume,src=$name-config,dst=/config" \
   --mount "type=bind,src=$exchange,dst=/config/shared" \
@@ -109,10 +130,11 @@ session_id=$(docker run --detach --rm --name "$name" --label "$label" \
 [ "$(docker port "$session_id" 3001/tcp)" = "$binding" ] || fail "Docker did not publish the expected private port."
 
 url="https://$binding/"
+# The pinned image supplies a self-signed certificate. Probe its verified loopback port.
+probe=(--disable --noproxy '*' --insecure --silent --max-time 2 --output /dev/null --write-out '%{http_code}')
 response=
 for ((attempt = 0; attempt < 30; attempt++)); do
-  # The container creates a self-signed TLS certificate. This probe sends no credentials.
-  response=$(curl --noproxy '*' --insecure --silent --max-time 2 --output /dev/null --write-out '%{http_code}' "$url") || response=000
+  response=$(curl "${probe[@]}" "$url") || response=000
   case $response in
     401) break ;;
     000|502|503) sleep 1 ;;
@@ -120,6 +142,16 @@ for ((attempt = 0; attempt < 30; attempt++)); do
   esac
 done
 [ "$response" = 401 ] || fail "The desktop did not answer in time. Run open to retry."
+
+# Pass the exact saved credential through stdin so it stays out of curl's arguments and output.
+IFS= read -r password < "$secret"
+authorization=$(printf 'makerhub:%s' "$password" | base64 | tr -d '\n')
+unset password
+response=$(printf 'header = "Authorization: Basic %s"\n' "$authorization" |
+  curl "${probe[@]}" --config - "$url") || response=000
+unset authorization
+[ "$response" = 200 ] || fail "The saved browser password did not open $title (HTTP $response). Run password to set it again."
+exec 9>&-
 
 printf '%s is ready at %s\n' "$title" "$url"
 printf 'Sign in as makerhub with the browser password. Press Enter here to stop the desktop.\n'

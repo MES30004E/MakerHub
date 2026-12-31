@@ -66,12 +66,14 @@ Run the launcher from the MakerHub checkout on the Mac. It uses the known GS65 S
 | FreeCAD | `bash deploy/gs65-apps.sh freecad open` | `https://127.0.0.1:4242/` |
 | Bambu Studio | `bash deploy/gs65-apps.sh bambustudio open` | `https://127.0.0.1:4241/` |
 
-1. Enter the GS65 SSH and sudo passwords if prompted. On the first run of each desktop, set a separate browser password at the hidden prompt. The server keeps it in a root-only file outside the MakerHub workspace.
+1. Enter the GS65 SSH and sudo passwords if prompted. On the first run of each desktop, enter and confirm a separate browser password at the hidden prompts. The server keeps it in a root-only file outside the MakerHub workspace.
 2. Wait for the ready message and open the address it prints in Chrome on the Mac running the tunnel. The desktop image uses a self-signed certificate. Chrome may show a certificate warning at that exact loopback address. Sign in as `makerhub` using the desktop's browser password. [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/), [LinuxServer FreeCAD](https://docs.linuxserver.io/images/docker-freecad/)
 3. Use **Files** in the desktop's browser sidebar to upload or download designs. In either desktop, open and save them under `/config/shared`. For files in MakerHub, download from MakerHub first, or upload the result in MakerHub when it is ready. The exchange folder on the GS65 is shared by the two desktops and is separate from MakerHub records and attachments. It and the desktop settings persist across sessions. MakerHub workspace backups do not include them.
 4. Save your work and press Enter in the terminal to stop the desktop. If the tunnel was interrupted, use `bash deploy/gs65-apps.sh freecad status` or `bash deploy/gs65-apps.sh freecad stop`. Substitute `bambustudio` for Bambu Studio.
 
-These sessions start on demand and use SSH loopback forwarding. Each desktop runs in its own container with sharing disabled and a separate password. The launcher checks the published address and requires an HTTP 401 challenge before reporting that the desktop is ready. The MakerHub website uses its current public address. Direct NAS access, GPU acceleration and P2S connectivity still need their own checks.
+To replace a rejected or forgotten desktop password, save your work and stop the desktop. Run `bash deploy/gs65-apps.sh freecad password`, then start it with `open` and use the new password in Chrome. For Bambu Studio, substitute `bambustudio`.
+
+These sessions start on demand and use SSH loopback forwarding. Each desktop runs in its own container with sharing disabled and a separate password. Before reporting that the desktop is ready, the launcher checks that the loopback endpoint rejects anonymous requests and accepts the saved credentials. The MakerHub website uses its current public address. Direct NAS access, GPU acceleration and P2S connectivity still need their own checks.
 
 ## Upgrade and rollback
 
