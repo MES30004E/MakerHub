@@ -82,11 +82,15 @@ admin() {
     -e MAKERHUB_DATA_DIR=/store/data -v $store:/store "$image" node server/admin.mjs "$@"
 }
 run_app() {
+  local runtime=(-e MAKERHUB_TRUST_PROXY=true -e MAKERHUB_BACKUP_DIR=/store/backups -e "TZ=$zone" -v "$store:/store")
+  if sudo test -s "$private/google.conf"; then
+    runtime+=(-e MAKERHUB_GOOGLE_CONFIG=/run/makerhub/google.conf -v "$private/google.conf:/run/makerhub/google.conf:ro")
+  fi
   dock rm -f makerhub >/dev/null 2>&1
   dock run -d --name makerhub --init --restart unless-stopped --network host --read-only --tmpfs /tmp --user $owner:$owner \
     --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128 --log-opt max-size=5m --log-opt max-file=2 \
     -e MAKERHUB_DATA_DIR=/store/data -e MAKERHUB_HOST=127.0.0.1 -e MAKERHUB_PORT=$port -e MAKERHUB_ORIGIN="https://$site" \
-    -e MAKERHUB_TRUST_PROXY=true -e TZ="$zone" -v $store:/store "$1" >/dev/null
+    "${runtime[@]}" "$1" >/dev/null
 }
 
 backup_job() {
@@ -246,6 +250,7 @@ https://$site {
 	header X-Robots-Tag "noindex, nofollow"
 	header -Server
 	encode /assets/* zstd gzip
+	log_skip /api/google/callback
 	log {
 		output stdout
 		format filter {
@@ -319,7 +324,29 @@ close_site() {
 password() {
   sudo -v || exit 1
   running makerhub || fail "MakerHub is not running"
-  dock exec makerhub node server/admin.mjs password owner && echo "== Every device must sign in again with this password. The username is owner. Then add new passkeys and recovery codes in Settings."
+  dock exec makerhub node server/admin.mjs password owner && echo "== Every device must sign in again with this password. The username is owner. Set up your sign-in methods again in Settings."
+}
+
+google_config() {
+  local id secret temporary
+  sudo -v || exit 1
+  if is_open && ! sudo grep -qF 'log_skip /api/google/callback' "$(sites_folder)/makerhub.caddy"; then
+    fail "run open with the updated script first so Google returns stay out of the access log"
+  fi
+  echo "Register this redirect URI in Google Cloud: https://$site/api/google/callback"
+  IFS= read -r -p 'Google client ID: ' id || fail "the client ID was not entered"
+  [[ "$id" =~ ^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$ && ${#id} -le 240 ]] || fail "the Google client ID has the wrong format"
+  IFS= read -rs -p 'Google client secret: ' secret || fail "the client secret was not entered"
+  echo
+  [[ "$secret" =~ ^[a-zA-Z0-9_-]{8,240}$ ]] || fail "the Google client secret has the wrong format"
+  sudo install -d -m 700 "$private" || fail "the settings folder could not be created"
+  temporary=$(sudo mktemp "$private/google.XXXXXXXX") || fail "the settings file could not be created"
+  if ! { printf '%s\n' "$id" "$secret" | sudo tee "$temporary" >/dev/null &&
+         sudo chown "0:$owner" "$temporary" && sudo chmod 640 "$temporary" && sudo mv -f "$temporary" "$private/google.conf"; }; then
+    sudo rm -f "$temporary"
+    fail "the Google settings could not be saved"
+  fi
+  echo "== Google settings saved. Run install to use them."
 }
 
 status() {
@@ -340,7 +367,7 @@ remove() {
   dock rm -f makerhub >/dev/null 2>&1
   sudo systemctl disable --now --quiet makerhub-duckdns.timer makerhub-backup.timer 2>/dev/null
   sudo rm -f /etc/systemd/system/makerhub-duckdns.service /etc/systemd/system/makerhub-duckdns.timer /etc/systemd/system/makerhub-backup.service \
-    /etc/systemd/system/makerhub-backup.timer /usr/local/sbin/makerhub-duckdns /usr/local/sbin/makerhub-backup $private/duckdns-token /var/lib/makerhub/address
+    /etc/systemd/system/makerhub-backup.timer /usr/local/sbin/makerhub-duckdns /usr/local/sbin/makerhub-backup $private/duckdns-token "$private/google.conf" /var/lib/makerhub/address
   sudo rmdir $private /var/lib/makerhub 2>/dev/null
   sudo systemctl daemon-reload
   echo "== Removed. Your records and backups were kept in $store"
@@ -348,8 +375,8 @@ remove() {
 
 case $site in *[!a-z0-9.-]*|'') echo "STOPPED: the web address is missing"; exit 1 ;; *.duckdns.org) ;; *) echo "STOPPED: use a duckdns.org address"; exit 1 ;; esac
 case $command in
-  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; status) status ;; remove) remove ;;
-  *) echo "Commands: preview, install, open, close, password, status, remove"; exit 1 ;;
+  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; remove) remove ;;
+  *) echo "Commands: preview, install, open, close, password, google, status, remove"; exit 1 ;;
 esac
 result=$?
 sudo -k

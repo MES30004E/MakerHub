@@ -104,7 +104,7 @@ const rateFields = [['labourRate','Labour (SGD/hour)',10_000,'0.01'],['electrici
 const settingsTabs = ['General','Sign-in','Workspace and people','Exports and backup'];
 
 export function SettingsPage({ settings, saved, demo, access, signIn }: { settings: Settings; saved: () => Promise<void>; demo: boolean; access: ReactNode; signIn?: ReactNode }) {
-  const [tab,setTab] = useState(settingsTabs[0]);
+  const [tab,setTab] = useState(() => signIn && location.hash === '#settings?tab=sign-in' ? 'Sign-in' : settingsTabs[0]);
   const [brand,setBrand] = useState(settings.brand);
   const [sections,setSections] = useState(settings.dashboard);
   const [rates,setRates] = useState({ labourRate:settings.labourRate ?? null,electricityRate:settings.electricityRate ?? null,printerWatts:settings.printerWatts ?? null });

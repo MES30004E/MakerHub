@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { childIds, childRoot } from './workshops.mjs';
 import { digest, maxFile, validHash } from './files.mjs';
@@ -63,6 +63,32 @@ function readManifest(directory) {
   const manifest = JSON.parse(checkFile(join(directory,manifestName),2 * 1024 * 1024).toString());
   if (![1,2].includes(manifest.version) || !validHash(manifest.databaseHash)) throw new Error('Unsupported backup manifest.');
   return manifest;
+}
+
+/** Reads the latest completed GS65 backup without opening its database or attachments. */
+export function managedBackupStatus(directory, now = Date.now()) {
+  if (!directory) return { state:'unconfigured' };
+  let folders;
+  try {
+    folders = readdirSync(directory,{ withFileTypes:true }).filter(entry =>
+      entry.isDirectory() && /^(?:daily-\d{8}-\d{6}|before-\d{14})$/.test(entry.name)
+    ).map(entry => entry.name);
+  } catch (error) {
+    return { state:error.code === 'ENOENT' ? 'none' : 'unavailable' };
+  }
+  let latest = -Infinity;
+  for (const name of folders) {
+    const folder = join(directory,name);
+    try {
+      const { createdAt } = readManifest(folder);
+      const time = Date.parse(createdAt);
+      if (Number.isFinite(time) && time <= now && time > latest && lstatSync(join(folder,database)).isFile()) latest = time;
+    } catch {
+      // A backup under construction has no published manifest yet.
+    }
+  }
+  if (!Number.isFinite(latest)) return { state:'none' };
+  return { state:'ready',completedAt:new Date(latest).toISOString(),ageSeconds:Math.floor((now - latest)/1000) };
 }
 
 export function backupWorkspace(db, root, destination) {

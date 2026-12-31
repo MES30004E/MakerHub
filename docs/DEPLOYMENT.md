@@ -34,7 +34,8 @@ If existing authorised SSH over the tailnet is already available, the owner can 
 | `bash deploy/gs65.sh install` | Builds MakerHub there, creates the `owner` account, shows its password once and starts it privately. Run it again to update. |
 | `bash deploy/gs65.sh open` | Points the DuckDNS name at the GS65 and shows MakerHub there over HTTPS. |
 | `bash deploy/gs65.sh close` | Takes it offline. MakerHub keeps running privately. |
-| `bash deploy/gs65.sh password` | Makes a new password, signs out every device, and clears passkeys and recovery codes. For when you are locked out or the password leaked. |
+| `bash deploy/gs65.sh password` | Makes a new password, signs out every device, and clears passkeys, recovery codes and the Google connection. For when you are locked out or the password leaked. |
+| `bash deploy/gs65.sh google` | Saves the Google client ID and secret on the GS65 for the next install. |
 | `bash deploy/gs65.sh status` | Shows the version, web address, newest backups and recent problems. |
 | `bash deploy/gs65.sh remove` | Takes everything down. Records and backups stay in `/opt/makerhub/store`. |
 
@@ -42,8 +43,19 @@ If existing authorised SSH over the tailnet is already available, the owner can 
 - **Address.** Passkeys work only at the web address they were made at. If the name changes, sign in with the password and add new ones.
 - **Updates.** The old version stops and is backed up before the new one starts. If the new one does not answer, the script restores that backup, starts the old version and keeps the failed data in `data-failed-<version>`.
 - **Backups.** A copy is made every night at 03:30 and the newest 14 are kept. They are on the same disk, so they do not protect against that disk failing.
+- **Overview readings.** The owner dashboard shows available space on the workspace filesystem. The GS65 sets `MAKERHUB_BACKUP_DIR` to the mounted backup folder, and MakerHub uses timestamps from completed nightly and pre-install backup manifests. A restore rehearsal checks the backup contents.
 - **Reach.** The address works only on networks with IPv6, and only while the GS65 is on.
 - **Not used:** `compose.yaml` remains for a private setup. Its port forwarding can hide visitors' addresses, so do not put it online.
+
+### Owner Google sign-in
+
+1. Sign in to Google with the account you want to use for MakerHub. Create a [Personal mode OAuth client](https://console.cloud.google.com/auth/overview/personal) for a web application. Personal mode permits the Google account that creates the client. [Google's setup guide](https://support.google.com/cloud/answer/15544987#personal-mode-onboarding)
+2. Register your exact MakerHub HTTPS address followed by `/api/google/callback` as an authorised redirect URI. The path has no trailing slash. [Google's redirect URI documentation](https://developers.google.com/identity/openid-connect/openid-connect#setredirecturi)
+3. Run `bash deploy/gs65.sh open` with the updated script. It installs the Caddy rule that skips access logging for the Google callback. This rule uses Caddy 2.8 or later. [Caddy log_skip documentation](https://caddyserver.com/docs/caddyfile/directives/log_skip)
+4. Run `bash deploy/gs65.sh google` and enter the client ID and secret at its prompts. The secret is hidden as you type. The script saves them in `/etc/makerhub/google.conf` and mounts the file read-only on each install. The Google credentials are outside the workspace backup.
+5. Run `bash deploy/gs65.sh install`. The update backs up the workspace before migrating it to schema 18. Sign in with the MakerHub password and open **Settings → Sign-in → Connect Google**. After the connection is shown, sign out and try **Continue with Google**.
+
+If you switch to a new Google client ID, sign in with your MakerHub password or passkey, disconnect the old Google connection and connect again. The GS65 must be reachable at the registered address to complete each Google sign-in.
 
 ## Upgrade and rollback
 

@@ -27,7 +27,7 @@ try {
     const password = randomBytes(24).toString('base64url');
     withDatabase(db => atomic(db, () => replacePassword(db, first, password)), true);
     console.log('Generated password', password);
-    console.log('Passkeys and recovery codes were removed. Add new ones in Settings after signing in.');
+    console.log('Passkeys, recovery codes and the Google connection were removed. Set them up again in Settings after signing in.');
   } else if (command === 'revoke-sessions' && first && !second) {
     const result = withDatabase(db => atomic(db, () => db.prepare('DELETE FROM sessions WHERE account_id=(SELECT id FROM accounts WHERE username=?)').run(first)), true);
     console.log('Sessions revoked', result.changes);

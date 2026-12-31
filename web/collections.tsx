@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
+import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, patch, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectCard } from './overview';
+import { ProjectActions, ProjectOptionsButton, type ProjectMenuTarget } from './project-actions';
 import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
 import { ActionMenu, Empty, ExternalLink, Feedback, Pill } from './ui';
 
@@ -10,8 +11,8 @@ type Column = { label: string; key?: string; render: (row: WorkRecord) => ReactN
 export type AddRecord = (kind: Collection, defaults?: Values) => void;
 export type OpenRecord = (kind: Collection, row: WorkRecord) => void;
 
-export function CollectionPage({ kind, data, create, open, importCsv }: {
-  kind: Collection; data: Workspace; create: AddRecord; open: OpenRecord; importCsv: () => void;
+export function CollectionPage({ kind, data, create, open, edit, refresh, importCsv }: {
+  kind: Collection; data: Workspace; create: AddRecord; open: OpenRecord; edit: OpenRecord; refresh: () => Promise<void>; importCsv: () => void;
 }) {
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const initialView = params.get('view') || (kind === 'projects' ? 'Cards' : 'List');
@@ -21,6 +22,9 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
   const usualSort = kind === 'tasks' ? 'Due date' : 'Recent';
   const [sort, setSort] = useState(params.get('sort') ?? usualSort);
   const [history, setHistory] = useState(false);
+  const [menu,setMenu] = useState<ProjectMenuTarget>();
+  const [archiveResult,setArchiveResult] = useState<{ error?: string; projectId?: string; message?: string }>();
+  const filterRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     const settings = new URLSearchParams();
     if (query) settings.set('q',query);
@@ -32,13 +36,17 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
   }, [kind, query, filter, sort, usualSort, view]);
 
   const columns = getColumns(kind,data);
-  const rows = data[kind].filter(row => (!filter || filterValue(kind,row) === filter)
+  const projects = kind === 'projects';
+  const matchesStatus = (status: string) => filter ? status === filter : !projects || status !== 'Archived';
+  const rows = data[kind].filter(row => matchesStatus(filterValue(kind,row))
     && (!query || Object.values(row).some(value => typeof value === 'string' && value.toLowerCase().includes(query.trim().toLowerCase()))));
   if (sort === 'Name') rows.sort((a,b) => recordName(a,kind,data).localeCompare(recordName(b,kind,data)));
   if (sort === 'Oldest') rows.sort((a,b) => str(a,'updatedAt').localeCompare(str(b,'updatedAt')));
   if (sort === 'Due date') rows.sort((a,b) => (str(a,'deadline') || str(a,'targetDate') || '9999').localeCompare(str(b,'deadline') || str(b,'targetDate') || '9999'));
   if (kind === 'tasks' && sort === 'Due date') rows.sort((a,b) => Number(a.status === 'Done') - Number(b.status === 'Done'));
   const statuses = [...new Set(data[kind].map(row => filterValue(kind,row)).filter(Boolean))].sort();
+  const hasArchived = projects && statuses.includes('Archived');
+  const hasFilters = Boolean(query || filter);
   const subtitle: Record<Collection, string> = {
     projects:'Plan builds and follow their progress.', tasks:'Schedule the work that moves each project forward.',
     inventory:'Find parts, track available stock and manage reservations.', bom:'Connect project requirements to stock and purchases.',
@@ -55,6 +63,27 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
     : kind === 'prints' ? (row: WorkRecord) => <PrintPicture row={row} data={data} />
     : kind === 'tasks' || kind === 'projects' ? (row: WorkRecord) => { const project = owner(row);return project && <ProjectMark row={project} />; } : undefined;
 
+  function projectContext(row: WorkRecord,event: MouseEvent<HTMLElement>) {
+    const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.project-options-trigger');
+    if (!anchor) return;
+    event.preventDefault();
+    const point = event.clientX || event.clientY ? { x:event.clientX,y:event.clientY } : undefined;
+    setMenu({ row,anchor,point });
+  }
+  const projectButton = (row: WorkRecord) => <ProjectOptionsButton row={row} expanded={menu?.row.id === row.id} open={setMenu} />;
+  const projectTile = (row: WorkRecord) => <div key={row.id} className="project-tile" onContextMenu={event => projectContext(row,event)}>
+    <ProjectCard row={row} data={data} onClick={() => open(kind,row)} />{projectButton(row)}
+  </div>;
+  async function archiveProject(row: WorkRecord) {
+    setArchiveResult(undefined);
+    try {
+      await patch('projects/' + row.id,{ status:'Archived',updatedAt:row.updatedAt });
+      await refresh();
+      filterRef.current?.focus();
+      setArchiveResult({ projectId:row.id,message:label(row) + ' moved to Archived.' });
+    } catch (error) { setArchiveResult({ error:errorText(error) }); }
+  }
+
   return <>
     <div className="page-heading">
       <div><h1>{labels[kind]}</h1><p>{subtitle[kind]}</p></div>
@@ -70,26 +99,32 @@ export function CollectionPage({ kind, data, create, open, importCsv }: {
     </div>
     <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input aria-label={'Search ' + labels[kind].toLowerCase()} placeholder={'Search ' + labels[kind].toLowerCase()} value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label className="filter-select"><SlidersHorizontal size={15} /><select aria-label="Filter records" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All {kind === 'inventory' || kind === 'bom' ? 'stock' : 'statuses'}</option>{statuses.map(status => <option key={status}>{status}</option>)}</select></label>
+      <label className="filter-select"><SlidersHorizontal size={15} /><select ref={filterRef} aria-label="Filter records" value={filter} onChange={event => setFilter(event.target.value)}><option value="">{projects ? 'Current projects' : kind === 'inventory' || kind === 'bom' ? 'All stock' : 'All statuses'}</option>{statuses.map(status => <option key={status}>{status}</option>)}</select></label>
       <label className="filter-select"><ArrowDown size={15} /><select aria-label="Sort records" value={sort} onChange={event => setSort(event.target.value)}><option value="Recent">Newest first</option><option value="Oldest">Oldest first</option><option>Name</option>{['tasks','projects'].includes(kind) && <option>Due date</option>}</select></label>
       {kind === 'projects' && <div className="segmented" aria-label="Project view">{[{name:'Cards',icon:LayoutGrid},{name:'List',icon:List},{name:'Board',icon:Columns3}].map(({name,icon:Icon}) =>
         <button type="button" key={name} aria-pressed={name === view} onClick={() => setView(name)}><Icon size={15} />{name}</button>)}</div>}
       {kind === 'inventory' && <button className="button" aria-pressed={history} onClick={() => setHistory(value => !value)}>Stock history</button>}
     </div>
+    {archiveResult && (archiveResult.error || data.projects.some(row => row.id === archiveResult.projectId && row.status === 'Archived')) &&
+      <Feedback error={archiveResult.error}>{archiveResult.message}</Feedback>}
+    {menu && <ProjectActions target={menu} close={() => setMenu(undefined)} open={() => open(kind,menu.row)}
+      edit={() => edit(kind,menu.row)} archive={() => void archiveProject(menu.row)} />}
     {history && kind === 'inventory' && <StockHistory data={data} />}
-    {!rows.length ? <section className="panel"><Empty picture={query || filter ? undefined : emptyPicture(kind)} action={query || filter ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
-      : <button className="button" onClick={() => create(kind)}>Add {singular[kind]}</button>}>{query || filter ? 'Nothing matches these filters.' : 'No ' + labels[kind].toLowerCase() + ' yet.'}</Empty></section>
-      : kind === 'projects' && view === 'Cards' ? <div className="cards">{rows.map(row => <ProjectCard key={row.id} row={row} data={data} onClick={() => open(kind,row)} />)}</div>
+    {!rows.length ? <section className="panel"><Empty picture={hasFilters ? undefined : emptyPicture(kind)} action={hasFilters ? <button className="button" onClick={() => { setQuery('');setFilter(''); }}>Clear filters</button>
+      : hasArchived ? <button className="button" onClick={() => setFilter('Archived')}>View archived projects</button>
+      : <button className="button" onClick={() => create(kind)}>Add {singular[kind]}</button>}>{hasFilters ? 'Nothing matches these filters.' : hasArchived ? 'No current projects.' : 'No ' + labels[kind].toLowerCase() + ' yet.'}</Empty></section>
+      : kind === 'projects' && view === 'Cards' ? <div className="cards">{rows.map(projectTile)}</div>
         : kind === 'projects' && view === 'Board' ? <div className="board">
-          {projectStates.filter(status => !filter || status === filter).map(status => <section key={status} className="board-column"><h2>{status}<span>{rows.filter(row => row.status === status).length}</span></h2>
-            {rows.filter(row => row.status === status).map(row => <ProjectCard key={row.id} row={row} data={data} onClick={() => open(kind,row)} />)}
-            <button className="text-action" onClick={() => create(kind,{ status })}><Plus size={14} /> Add project</button>
+          {projectStates.filter(matchesStatus).map(status => <section key={status} className="board-column"><h2>{status}<span>{rows.filter(row => row.status === status).length}</span></h2>
+            {rows.filter(row => row.status === status).map(projectTile)}
+            {status !== 'Archived' && <button className="text-action" onClick={() => create(kind,{ status })}><Plus size={14} /> Add project</button>}
           </section>)}
         </div>
           : <>
             {spools.length > 0 && <SpoolShelf rows={spools} open={row => open(kind,row)} />}
             {listed.length > 0 && <>{spools.length > 0 && <h2 className="list-heading">Other parts</h2>}
-              <RecordTable rows={listed} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} mark={mark} /></>}
+              <RecordTable rows={listed} columns={columns} open={row => open(kind,row)} name={row => recordName(row,kind,data)} mark={mark}
+                options={projects ? { button:projectButton, contextual:projectContext } : undefined} /></>}
           </>}
   </>;
 }
@@ -139,12 +174,14 @@ function StockLevel({ row }: { row: WorkRecord }) {
 
 const purchaseSteps = ['To order','Ordered','Shipped','Received'];
 
-export function RecordTable({ rows, columns, open, name = label, mark }: {
+export function RecordTable({ rows, columns, open, name = label, mark, options }: {
   rows: WorkRecord[]; columns: Column[]; open: (row: WorkRecord) => void; name?: (row: WorkRecord) => string; mark?: (row: WorkRecord) => ReactNode;
+  options?: { button: (row: WorkRecord) => ReactNode; contextual: (row: WorkRecord,event: MouseEvent<HTMLTableRowElement>) => void };
 }) {
-  return <div className="table-wrap panel"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Name</th>{columns.map(column => <th key={column.label} role="columnheader" scope="col">{column.label}</th>)}</tr></thead>
-    <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row"><th role="rowheader" scope="row">{mark?.(row)}<button className="record-link" onClick={() => open(row)}>{name(row)}</button></th>
-      {columns.map(column => { const value = column.render(row);return <td key={column.label} role="cell" data-label={column.label} className={value === '—' ? 'blank' : undefined}>{value}</td>; })}</tr>)}</tbody></table></div>;
+  return <div className="table-wrap panel"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Name</th>{columns.map(column => <th key={column.label} role="columnheader" scope="col">{column.label}</th>)}{options && <th scope="col" aria-label="Project options" />}</tr></thead>
+    <tbody role="rowgroup">{rows.map(row => <tr key={row.id} role="row" onContextMenu={options && (event => options.contextual(row,event))}><th role="rowheader" scope="row">{mark?.(row)}<button className="record-link" onClick={() => open(row)}>{name(row)}</button></th>
+      {columns.map(column => { const value = column.render(row);return <td key={column.label} role="cell" data-label={column.label} className={value === '—' ? 'blank' : undefined}>{value}</td>; })}
+      {options && <td className="project-options-cell" role="cell">{options.button(row)}</td>}</tr>)}</tbody></table></div>;
 }
 
 export function StockHistory({ data, itemId }: { data: Workspace; itemId?: string }) {

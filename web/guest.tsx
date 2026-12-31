@@ -5,11 +5,12 @@ import { input, notes } from './fields';
 import { modelFormats } from './files';
 import { PaymentPanel } from './payments';
 import { GuestPhotos } from './photos';
+import { suggestDrawing } from './drawings';
 import { BuildPicture } from './pictures';
 import { QuotePanel } from './quotes';
-import { RequestForm } from './request-form';
-import { RequestFacts, RequestMessages, RequestSteps } from './requests';
-import { CopyLink, Feedback, FileInput, Form, Pill } from './ui';
+import { filamentsOf, RequestForm } from './request-form';
+import { RequestFacts, RequestMessages, requestProgress, RequestSteps } from './requests';
+import { colourOf, CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
 type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; payments?:Payments; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[]; photos?:{ id:string;name:string;size:number }[] };
 type Route = { page:'request' | 'track'; key:string };
@@ -36,6 +37,12 @@ const nextStep: Record<string,string> = {
   Completed:'Your print is finished. Arrange collection with the workshop.',
   Rejected:'The workshop cannot take this request.',
 };
+
+const nextSteps = [
+  ['You get a private link','Keep it. It shows your request and any messages.'],
+  ['The workshop checks it','You see a price or a question on that page.'],
+  ['It gets printed','Nothing is printed until the workshop approves it.'],
+];
 
 async function sendFile(key:string,file:File) {
   if (file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
@@ -66,8 +73,8 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
   },[link]);
   if (!workshop) return <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section>;
   return <section className="panel guest-form">
-    <header><BuildPicture category="3D printing" done={11} total={16} /><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account, and nothing is printed until the workshop approves it.</p></header>
-    <RequestForm people={guestFields} submit="Send request" save={async (values,file) => {
+    <header><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account.</p></header>
+    <RequestForm preview people={guestFields} submit="Send request" save={async (values,file) => {
       const data = { ...values,uploadExpected:Boolean(file) };
       const payload = JSON.stringify(data);
       // Keeping the same ID and key makes a retry after a lost response return the first request.
@@ -83,6 +90,7 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
         sent(trackingKey,workspace);
       } catch (failure) { sent(trackingKey,workspace,'Your request is saved but not sent. ' + errorText(failure)); }
     }} />
+    <footer><h2>What happens next</h2><ol>{nextSteps.map(([title,text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}</ol></footer>
   </section>;
 }
 
@@ -110,38 +118,47 @@ function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; m
   const status = str(record,'status');
   const open = !['Draft','Collected','Cancelled','Rejected'].includes(status);
   const canAttach = ['Draft','Submitted','Awaiting clarification'].includes(status) && record.files.length < 3;
-  return <section className="panel detail-body">
-    <div className="guest-heading"><div><h1>{label(record)}</h1><p className="muted-text">Print request to {record.workshop}</p></div>
-      <button className="button" disabled={busy} onClick={() => void run(async () => { await load();return 'Status updated.'; })}><RefreshCw size={15} />Refresh</button></div>
-    <Feedback error={feedback.error}>{feedback.message}</Feedback>
-    <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
-    <RequestSteps status={status} />
-    {record.photos && <GuestPhotos photos={record.photos} name={label(record)} guestKey={link} />}
-    {record.pricing && <QuotePanel pricing={record.pricing} viewer="friend" busy={busy} accept={status === 'Quoted'
-      ? () => void run(async () => {
-        try { await act('accept',{ version:record.pricing?.version }); }
-        catch (failure) { await load().catch(() => undefined);throw failure; }
-        return 'Quote accepted.';
-      }) : undefined} />}
-    {record.payments && <PaymentPanel payments={record.payments} />}
-    <section className="panel inset"><h2>Keep this link</h2><p>It is the only way back to this request. Anyone with the link can see and reply to it.</p><CopyLink label="Tracking link" value={location.href} /></section>
-    <RequestFacts record={record} />
-    <section><h2>Model files</h2>
-      {record.files.length ? <ul className="attachment-list">{record.files.map(row => <li key={row.id}><File size={17} /><span className="row-copy"><strong>{row.name}</strong><small>{(row.size / 1024).toFixed(1)} KiB</small></span></li>)}</ul>
-        : <p className="muted-text">No files attached.</p>}
-      {canAttach && <form className="upload-controls" onSubmit={event => {
-        event.preventDefault();
-        if (file) void run(async () => { await sendFile(link,file);setFile(null);setVersion(value => value + 1);await load();return file.name + ' added.'; });
-      }}><FileInput key={version} label="Add a model file" onChange={setFile} accept={modelFormats} disabled={busy} /><button className="button" disabled={busy || !file}>Upload</button></form>}
-    </section>
-    {status === 'Draft' ? <div className="inline-actions"><button className="button primary" disabled={busy || !record.files.length} onClick={() => void run(async () => { await act('submit');return 'Request sent.'; })}>Send request</button></div>
-      : <section><h2>Messages</h2><RequestMessages messages={record.messages} requester="You" />
-        {open && <Form key={record.messages.length} fields={[{ ...notes('message','Message'),required:true }]} submit="Send message" save={async values => { await act('message',values);setFeedback({ message:'Message sent.' }); }} />}</section>}
-    {['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <div className="inline-actions">
-      {confirming ? <><p>The workshop will see this request as cancelled. You cannot reopen it.</p>
-        <button className="button" disabled={busy} onClick={() => setConfirming(false)}>Keep request</button>
-        <button className="button primary" disabled={busy} onClick={() => void run(async () => { await act('cancel');setConfirming(false);return 'Request cancelled.'; })}>Confirm cancellation</button></>
-        : <button className="button" disabled={busy} onClick={() => setConfirming(true)}>Cancel request</button>}
-    </div>}
+  const filaments = filamentsOf(record);
+  const files = <section><h2>Model files</h2>
+    {record.files.length ? <ul className="attachment-list">{record.files.map(row => <li key={row.id}><File size={17} /><span className="row-copy"><strong>{row.name}</strong><small>{(row.size / 1024).toFixed(1)} KiB</small></span></li>)}</ul>
+      : <p className="muted-text">No files attached.</p>}
+    {canAttach && <form className="upload-controls" onSubmit={event => {
+      event.preventDefault();
+      if (file) void run(async () => { await sendFile(link,file);setFile(null);setVersion(value => value + 1);await load();return file.name + ' added.'; });
+    }}><FileInput key={version} label="Add a model file" onChange={setFile} accept={modelFormats} disabled={busy} /><button className="button" disabled={busy || !file}>Upload</button></form>}
+  </section>;
+  return <section className="panel guest-track">
+    <header className="track-hero">
+      <div className="track-copy"><p>Print request to {record.workshop}</p><h1>{label(record)}</h1>
+        <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
+        <button className="button" disabled={busy} onClick={() => void run(async () => { await load();return 'Status updated.'; })}><RefreshCw size={15} />Refresh</button></div>
+      <BuildPicture drawing={suggestDrawing(label(record),'3D printing')} {...requestProgress(status)} colours={filaments.map(({ colour }) => colourOf(colour))} />
+    </header>
+    <div className="track-top"><RequestSteps status={status} />
+      <Feedback error={feedback.error}>{feedback.message}</Feedback>
+      <section className="track-link"><div><h2>Keep this link</h2><p>It is the only way back to this request. Anyone with the link can see and reply to it.</p></div><CopyLink label="Tracking link" value={location.href} /></section></div>
+    <div className="track-body">
+      <div className="track-main">
+        {record.photos && <GuestPhotos photos={record.photos} name={label(record)} guestKey={link} />}
+        {record.pricing && <QuotePanel pricing={record.pricing} viewer="friend" busy={busy} accept={status === 'Quoted'
+          ? () => void run(async () => {
+            try { await act('accept',{ version:record.pricing?.version }); }
+            catch (failure) { await load().catch(() => undefined);throw failure; }
+            return 'Quote accepted.';
+          }) : undefined} />}
+        {record.payments && <PaymentPanel payments={record.payments} />}
+        {status === 'Draft' ? <>{files}<div className="inline-actions"><button className="button primary" disabled={busy || !record.files.length} onClick={() => void run(async () => { await act('submit');return 'Request sent.'; })}>Send request</button></div></>
+          : <section><h2>Messages</h2><RequestMessages messages={record.messages} viewer="friend" />
+            {open && <Form key={record.messages.length} fields={[{ ...notes('message','Message'),required:true }]} submit="Send message" save={async values => { await act('message',values);setFeedback({ message:'Message sent.' }); }} />}</section>}
+      </div>
+      <div className="track-side"><section><h2>Your request</h2><RequestFacts record={record} /></section>{status !== 'Draft' && files}
+        {['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <div className="inline-actions">
+          {confirming ? <><p>The workshop will see this request as cancelled. You cannot reopen it.</p>
+            <button className="button" disabled={busy} onClick={() => setConfirming(false)}>Keep request</button>
+            <button className="button primary" disabled={busy} onClick={() => void run(async () => { await act('cancel');setConfirming(false);return 'Request cancelled.'; })}>Confirm cancellation</button></>
+            : <button className="button" disabled={busy} onClick={() => setConfirming(true)}>Cancel request</button>}
+        </div>}
+      </div>
+    </div>
   </section>;
 }

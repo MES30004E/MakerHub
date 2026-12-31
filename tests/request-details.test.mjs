@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { strToU8, zipSync } from 'fflate';
 import { setup } from './fixtures/workshop.mjs';
 import { linkDetails } from '../shared/model-link.mjs';
-import { slicedFilaments } from '../shared/sliced-file.mjs';
+import { slicedFilaments, slicedPlates } from '../shared/sliced-file.mjs';
 
 const sliced = body => zipSync({ '3D/3dmodel.model':strToU8('<model/>'),'Metadata/slice_info.config':strToU8('<?xml version="1.0" encoding="UTF-8"?><config>' + body + '</config>') });
 
@@ -72,4 +72,18 @@ test('files without slicing results give nothing',() => {
   assert.deepEqual(slicedFilaments(strToU8('PK not a zip')),[]);
   assert.deepEqual(slicedFilaments(sliced('<plate><filament type="PLA" used_g="lots"/>')),[]);
   assert.deepEqual(slicedFilaments(zipSync({ 'Metadata/slice_info.config':new Uint8Array(3 * 1024 * 1024) })),[]);
+});
+
+test('owner slicer estimates use plate numbers, time in seconds and complete filament weights',() => {
+  assert.deepEqual(slicedPlates(sliced(`
+    <plate><metadata key="index" value="2"/><metadata key="prediction" value="3660"/><metadata key="weight" value="51.2"/><filament used_g="30"/></plate>
+    <plate><metadata key="index" value="7"/><filament used_g="3.25"/><filament used_g="2.5"/><filament used_g="0"/></plate>
+    <plate><metadata key="prediction" value="90"/><filament used_g="2.5"/><filament used_m="1.5"/></plate>
+    <plate><metadata key="first_layer_time" value="90"/><filament used_g="no value"/></plate>
+  `)),[
+    { index:2,seconds:3660,grams:51.2 },{ index:7,seconds:null,grams:5.75 },{ index:3,seconds:90,grams:null },
+  ]);
+  assert.deepEqual(slicedPlates(sliced('<plate><metadata key="prediction" value="900000000"/><filament used_g="0x10"/></plate>')),[]);
+  assert.deepEqual(slicedPlates(sliced('<header/>')),[]);
+  assert.deepEqual(slicedPlates(zipSync({ 'Metadata/slice_info.config':new Uint8Array(3 * 1024 * 1024) })),[]);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { OnshapeDocuments } from './applications';
 import { api, cash, errorText, label, num, patch, post, str, type WorkRecord, type Workspace } from './api';
 import { count, decimal, input, link, notes, options, startingValues, type Field } from './fields';
 import { SupplierOffers } from './supplier-offers';
@@ -87,6 +88,7 @@ export function ProjectContext({ project, workspace, refresh, showBom, showFiles
           })}
         </dl>}
     </div>
+    <OnshapeDocuments project={project} refresh={refresh} />
     {workspace.projects.some(row => row.subassemblyOf === project.id) && <AssemblyPlan projectId={project.id} workspace={workspace} />}
     <div className="panel inset">
       <div className="inline-actions"><h3>Component requirements</h3>

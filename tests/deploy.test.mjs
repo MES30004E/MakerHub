@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +10,8 @@ const site = 'workshop-test.duckdns.org';
 const shared = '{\n\tadmin off\n}\nhttps://other-test.duckdns.org {\n\tfile_server\n}\n';
 const line = 'import /data/sites/*.caddy\n';
 const token = '00000000-1111-2222-3333-444444444444';
+
+const freePort = () => new Promise(resolve => { const probe = createServer().listen(0,'127.0.0.1',() => { const { port } = probe.address();probe.close(() => resolve(port)); }); });
 
 // Stand-ins for the server's programs. They keep their state in the folder named by T.
 const programs = {
@@ -57,8 +60,8 @@ function server(t) {
   writeFileSync(at('running/loz-caddy'),'');
   writeFileSync(at('source/Dockerfile'),'FROM scratch\n');
   spawnSync('tar',['-C',at('source'),'-czf',at('home/makerhub-upload/source.tar.gz'),'Dockerfile']);
-  const run = (command,env = {},stamp = '1') => {
-    const result = spawnSync('bash',[at('server.sh'),command,site,stamp,'Asia/Singapore'],{ encoding:'utf8',env:{ PATH:bin + ':' + process.env.PATH,HOME:at('home'),TMPDIR:tmpdir(),T:root,...env } });
+  const run = (command,env = {},stamp = '1',input) => {
+    const result = spawnSync('bash',[at('server.sh'),command,site,stamp,'Asia/Singapore'],{ encoding:'utf8',input,env:{ PATH:bin + ':' + process.env.PATH,HOME:at('home'),TMPDIR:tmpdir(),T:root,...env } });
     return { ok:result.status === 0,output:result.stdout + result.stderr };
   };
   return { at,run,read:(...parts) => readFileSync(at(...parts),'utf8'),caddyfile:() => readFileSync(at('opt/loz-map/Caddyfile'),'utf8') };
@@ -90,6 +93,7 @@ test('installing stays private, opening adds one line and closing takes it away 
   assert.ok(!caddyfile().includes('reverse_proxy'),'the map\'s scripts read that word as "the map is open"');
   const settings = read('volume/sites/makerhub.caddy');
   assert.match(settings,/request>headers>X-Guest-Key delete/);
+  assert.match(settings,/log_skip \/api\/google\/callback/);
   assert.match(settings,/https:\/\/workshop-test\.duckdns\.org \{/);
   assert.match(read('usr/local/sbin/makerhub-duckdns'),/domains=workshop-test&/);
   assert.ok(run('open').ok);
@@ -100,6 +104,34 @@ test('installing stays private, opening adds one line and closing takes it away 
   assert.equal(existsSync(at('volume/sites/makerhub.caddy')),false);
   assert.ok(existsSync(at('running/makerhub')));
   assert.ok(!(result.output + read('docker.log')).includes(token));
+});
+
+test('Google configuration stays in a private file and is mounted on every install',t => {
+  const { at,read,run } = server(t);
+  const credentials = 'synthetic.apps.googleusercontent.com\nsynthetic-test-secret\n';
+  const path = at('etc/makerhub/google.conf');
+  assert.ok(run('install').ok);
+  assert.ok(run('open').ok);
+  const caddyPath = at('volume/sites/makerhub.caddy');
+  writeFileSync(caddyPath,read('volume/sites/makerhub.caddy').replace('log_skip /api/google/callback',''));
+  const blocked = run('google',{},'1',credentials);
+  assert.equal(blocked.ok,false);
+  assert.match(blocked.output,/access log/);
+  assert.equal(existsSync(path),false);
+  assert.ok(run('open').ok);
+  const configured = run('google',{},'1',credentials);
+  assert.ok(configured.ok,configured.output);
+  assert.match(configured.output,/settings saved/);
+  assert.equal(read('etc/makerhub/google.conf'),credentials);
+  assert.equal(statSync(path).mode & 0o777,0o640);
+  assert.equal(statSync(at('etc/makerhub')).mode & 0o777,0o700);
+  assert.equal(run('google',{},'1','invalid\nignored\n').ok,false);
+  assert.equal(read('etc/makerhub/google.conf'),credentials);
+  for (const stamp of ['2','3']) assert.ok(run('install',{},stamp).ok);
+  const dockerLog = read('docker.log');
+  assert.equal(dockerLog.split('MAKERHUB_GOOGLE_CONFIG=/run/makerhub/google.conf').length - 1,2);
+  assert.match(dockerLog,/google\.conf:\/run\/makerhub\/google\.conf:ro/);
+  assert.doesNotMatch(configured.output + dockerLog,/synthetic-test-secret/);
 });
 
 test('a problem while opening leaves the other site as it was',t => {
@@ -153,4 +185,24 @@ test('removing keeps the records and backups',t => {
   assert.ok(existsSync(at('opt/makerhub/store/data/makerhub.sqlite')));
   assert.equal(existsSync(at('etc/makerhub/duckdns-token')),false);
   assert.ok(existsSync(at('etc/loz-map/duckdns-token')),'the map keeps its own');
+});
+
+test('the server starts with only the files the Docker image holds',async t => {
+  const root = join(import.meta.dirname,'..'), image = mkdtempSync(join(tmpdir(),'makerhub-image-'));
+  t.after(() => rmSync(image,{ recursive:true,force:true }));
+  const copies = [...readFileSync(join(root,'Dockerfile'),'utf8').split(/^FROM /m).at(-1).matchAll(/^COPY (?!--from)(.+) (\S+)$/gm)];
+  assert.ok(copies.length > 2);
+  for (const [,sources,target] of copies) for (const source of sources.split(' ')) {
+    cpSync(join(root,source),target.endsWith('/') ? join(image,target,source) : join(image,target),{ recursive:true });
+  }
+  symlinkSync(join(root,'node_modules'),join(image,'node_modules'));
+  const options = { cwd:image,encoding:'utf8',env:{ PATH:process.env.PATH,NODE_ENV:'production',MAKERHUB_DATA_DIR:join(image,'data'),MAKERHUB_HOST:'127.0.0.1',MAKERHUB_PORT:String(await freePort()) } };
+  const account = spawnSync(process.execPath,['server/admin.mjs','account','owner','owner'],options);
+  assert.equal(account.status,0,account.stderr);
+  const server = spawn(process.execPath,['server/main.mjs'],options);
+  t.after(() => server.kill());
+  let said = '';
+  for (const stream of [server.stdout,server.stderr]) stream.on('data',data => { said += data; });
+  await new Promise(resolve => { server.once('exit',resolve);server.stdout.once('data',resolve); });
+  assert.match(said,/^MakerHub listening/);
 });

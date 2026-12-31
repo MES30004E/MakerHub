@@ -6,8 +6,8 @@ export { expect } from '@playwright/test';
 
 export const demoOrigin = () => 'http://127.0.0.1:' + (4200 + test.info().parallelIndex);
 
-async function withDemo(port: number,host: string,use: (origin: string) => Promise<void>) {
-  const server = spawn(process.execPath,['scripts/demo.mjs'],{ stdio:['pipe','pipe','pipe'],env:{ ...process.env,MAKERHUB_DEMO_ATTACHED:'1',
+async function withDemo(port: number,host: string,use: (origin: string) => Promise<void>,script = 'scripts/demo.mjs') {
+  const server = spawn(process.execPath,[script],{ stdio:['pipe','pipe','pipe'],env:{ ...process.env,MAKERHUB_DEMO_ATTACHED:'1',
     MAKERHUB_DEMO_PORT:String(port),MAKERHUB_DEMO_HOST:host,MAKERHUB_OLLAMA_PORT:'4197',
     MAKERHUB_TEST_AUTH_URL:'http://127.0.0.1:4198',MAKERHUB_TEST_AUTH_KEY:'sb_publishable_fixture',MAKERHUB_TEST_AUTH_GOOGLE:'true' } });
   const stopped = once(server,'exit');
@@ -28,9 +28,10 @@ async function withDemo(port: number,host: string,use: (origin: string) => Promi
 }
 
 /** Gives each test its own demo and database, so journeys can run at the same time and in any order. */
-export const test = base.extend<{ demo: string; namedDemo: string }>({
+export const test = base.extend<{ demo: string; namedDemo: string; googleDemo: string }>({
   demo:async ({},use,info) => withDemo(4200 + info.parallelIndex,'127.0.0.1',use),
   // Browsers refuse passkeys at a numeric address, so those journeys ask for a demo at localhost.
   namedDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use),
+  googleDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use,'tests/fixtures/google/demo.mjs'),
   baseURL:async ({ demo },use) => { await use(demo); },
 });

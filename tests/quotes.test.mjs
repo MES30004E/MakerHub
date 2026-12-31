@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { secret, setup, withoutPasskeys } from './fixtures/workshop.mjs';
+import { secret, setup, withoutAccountSecurity } from './fixtures/workshop.mjs';
 
 async function requested(t) {
   const app = await setup(t);
@@ -131,10 +131,10 @@ test('the owner records an acceptance made elsewhere with a note',async t => {
 
 test('the price locks once a job exists and the job takes the estimate',async t => {
   const { app,friend,quote,act } = await requested(t);
-  await quote({ base:'cost',...cost });
+  await quote({ base:'cost',...cost,source:'Slicer',minutes:42 });
   await act(friend,'accept',{ version:1 });
   const print = (await act(app.owner,'convert')).value;
-  assert.deepEqual([print.grams,print.ratePerKg,print.costs.total],[60,20,3]);
+  assert.deepEqual([print.grams,print.ratePerKg,print.costs.total,print.source,print.minutes],[60,20,3,'Slicer',42]);
   await refused(quote({ base:'fixed',price:1 },1),409);
 });
 
@@ -170,7 +170,7 @@ test('existing quotes become fixed prices that can still be accepted',async t =>
   const { app,friend,path,act,id } = await requested(t);
   await app.restart(() => {
     const db = new DatabaseSync(join(app.root,'makerhub.sqlite'));
-    db.exec(withoutPasskeys + 'DROP TABLE request_payments; DROP TABLE request_quotes; PRAGMA user_version=14');
+    db.exec(withoutAccountSecurity + 'DROP TABLE request_payments; DROP TABLE request_quotes; PRAGMA user_version=14');
     db.prepare("UPDATE requests SET status='Quoted',quote=12.5 WHERE id=?").run(id);
     db.close();
   });

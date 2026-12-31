@@ -1,11 +1,12 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
+  AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
   HardDrive, House, Inbox, KeyRound, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
   ImagePlus,
 } from 'lucide-react';
+import { Applications } from './applications';
 import { api, ApiError, cash, collections, dateLabel, errorText, exactCash, label, num, patch, post, str, type Actor, type Collection, type Model, type Section, type Session, type Settings, type Values, type WorkRecord, type WorkshopSummary, type Workspace } from './api';
 import { CollectionPage, FieldSummary, ReceiveButton, StockHistory, type AddRecord, type OpenRecord } from './collections';
 import { count, fields, labels, notes, select, singular, startingValues } from './fields';
@@ -13,6 +14,7 @@ import { FileManager } from './files';
 import { FilamentStock, PrintFilament } from './filament';
 import { suggestDrawing } from './drawings';
 import { GuestPage, guestRoute } from './guest';
+import { GoogleButton, GoogleReturn, googleReturn, openGoogle, type GoogleResult } from './google-sign-in';
 import { ModelLibrary } from './model-library';
 import { Overview, spentOn } from './overview';
 import { ForgotPassword, SignInSettings, canUsePasskeys, usePasskey } from './account-security';
@@ -26,6 +28,7 @@ import { PurchaseSplit } from './purchase-split';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
 import { CsvImport, SettingsPage } from './settings';
+import { SlicerImport } from './slicer-import';
 import { CostBreakdown, Empty, Feedback, Form, Modal, Pill } from './ui';
 import { NewWorkspace, WorkspaceAdministration, WorkspaceLinks, WorkspaceMenu } from './workshops';
 import './style.css';
@@ -37,6 +40,7 @@ const nav = [
   { id:'requests', title:'Print requests', icon:Inbox, group:'Printing' },
   { id:'prints', title:'Print queue', icon:Printer, group:'Printing' },
   { id:'models', title:'Model library', icon:Box, group:'Printing' },
+  { id:'applications', title:'Applications', icon:AppWindow, group:'Printing' },
   { id:'inventory', title:'Inventory', icon:Boxes, group:'Parts' },
   { id:'bom', title:'Bill of materials', icon:Layers3, group:'Parts' },
   { id:'purchases', title:'Purchases', icon:ShoppingBag, group:'Parts' },
@@ -69,8 +73,8 @@ function PublicHeader({ theme, toggleTheme }: { theme: string; toggleTheme: () =
   return <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>;
 }
 
-function Login({ demo, requesterAuth, passkeys, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
-  const [error,setError] = useState('');
+function Login({ demo, requesterAuth, passkeys, google, googleError, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; google?:boolean; googleError?:string; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
+  const [error,setError] = useState(googleError ?? '');
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const invite = params.get('invite') ?? undefined;
   const [requester,setRequester] = useState(() => location.hash.startsWith('#requester'));
@@ -78,9 +82,12 @@ function Login({ demo, requesterAuth, passkeys, signed, theme, toggleTheme }: { 
   const [forgot,setForgot] = useState(false);
   const [username,setUsername] = useState('');
   const [remember,setRemember] = useState(true);
-  async function signIn(attempt: () => Promise<Session>) {
+  async function signIn(attempt: () => Promise<Session | void>) {
     setBusy(true);setError('');
-    try { signed(await attempt()); }
+    try {
+      const session = await attempt();
+      if (session) signed(session);
+    }
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -102,6 +109,7 @@ function Login({ demo, requesterAuth, passkeys, signed, theme, toggleTheme }: { 
           <label className="check-field"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />Keep me signed in on this device</label>
           <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
           {passkeys && canUsePasskeys() && <button type="button" className="button" disabled={busy} onClick={() => void signIn(() => usePasskey<Session>('session/passkey',{ remember }))}><KeyRound size={16} />Sign in with a passkey</button>}
+          {google && <GoogleButton disabled={busy} onClick={() => void signIn(() => openGoogle('session/google',{ remember }))} />}
         </form>
         <button className="text-action" onClick={() => setForgot(true)}>Forgot your password?</button>
         {requesterAuth && <button className="text-action requester-switch" onClick={() => setRequester(true)}>Requester account</button>}
@@ -127,6 +135,13 @@ async function loadWorkspace(signal?: AbortSignal): Promise<Workspace> {
 function Root() {
   const [theme,setTheme] = useState(() => loadPreference('makerhub-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [guest,setGuest] = useState(guestRoute);
+  const [google,setGoogle] = useState(googleReturn);
+  const [googleResult,setGoogleResult] = useState<GoogleResult>();
+  const finishGoogle = useCallback((result: GoogleResult) => {
+    setGoogleResult(result);
+    setGoogle(null);
+    if (!result.link && !result.error) savePreference('makerhub-session-changed',crypto.randomUUID());
+  },[]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     savePreference('makerhub-theme',theme);
@@ -137,11 +152,12 @@ function Root() {
     return () => window.removeEventListener('hashchange',change);
   },[]);
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
+  if (google) return <main className="shell-loading"><Brand /><GoogleReturn result={google} done={finishGoogle} /></main>;
   if (guest) return <main className="login-page"><PublicHeader theme={theme} toggleTheme={toggleTheme} /><GuestPage route={guest} moved={() => setGuest(guestRoute())} /></main>;
-  return <App theme={theme} toggleTheme={toggleTheme} />;
+  return <App theme={theme} toggleTheme={toggleTheme} googleResult={googleResult} />;
 }
 
-function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
+function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme: () => void; googleResult?:GoogleResult }) {
   const [session,setSession] = useState<Session>();
   const [failure,setFailure] = useState('');
   const sessionRequest = useRef<AbortController | null>(null);
@@ -180,7 +196,7 @@ function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void })
     };
   },[recheck]);
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
-  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} passkeys={session.passkeys} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
+  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} passkeys={session.passkeys} google={session.google} googleError={googleResult?.error} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
   const workspaces = session.workspaces ?? [];
   const active = new URLSearchParams(location.search).get('workspace') ?? 'personal';
   const workshop = workspaces.find(item => item.id === active && !item.archivedAt);
@@ -193,11 +209,11 @@ function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void })
   </main>;
   const actor = { ...session.actor, role:workshop.role };
   return <Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} />;
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} />;
 }
 
-function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth }: {
-  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void;
+function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void; googleResult?:GoogleResult;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -257,6 +273,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
 
   const create: AddRecord = (kind,defaults) => setDialog({ type:'edit',kind,defaults });
   const open: OpenRecord = (kind,row) => setDialog({ type:'record',kind,id:row.id });
+  const edit: OpenRecord = (kind,row) => setDialog({ type:'edit',kind,id:row.id });
   const openRequest = (row: WorkRecord) => setDialog({ type:'request',row });
   const close = () => setDialog(undefined);
   const pendingRequests = (data?.requests ?? []).filter(row => row.status === 'Submitted').length;
@@ -317,7 +334,8 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
         {((owner && !data) || (!owner && !friendRows)) && !error && <p className="loading" role="status">Loading workspace…</p>}
         {owner && data && <>
           {section === 'overview' && <Overview data={data} go={go} create={() => create('projects')} open={(kind,row) => kind === 'requests' ? openRequest(row) : open(kind,row)} />}
-          {collections.includes(section as Collection) && <CollectionPage key={section} kind={section as Collection} data={data} create={create} open={open} importCsv={() => setDialog({ type:'csv',kind:section as Collection })} />}
+          {collections.includes(section as Collection) && <CollectionPage key={section} kind={section as Collection} data={data} create={create} open={open}
+            edit={edit} refresh={refresh} importCsv={() => setDialog({ type:'csv',kind:section as Collection })} />}
           {section === 'purchase-assistant' && <PurchaseAssistant workspace={data} refresh={refresh} openPurchase={id => {
             const purchase = data.purchases.find(item => item.id === id);
             if (purchase) { go('purchases');open('purchases',purchase); }
@@ -325,8 +343,9 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
           {section === 'models' && <ModelLibrary models={data.models} refresh={refresh} planPrint={model =>
             create('prints',{ name:model.name,modelId:model.id,modelUrl:model.sourceUrl,licence:model.licence })} />}
           {section === 'files' && <FileManager data={data} />}
+          {section === 'applications' && <Applications data={data} saved={refresh} openProject={row => open('projects',row)} openModels={() => go('models')} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} share={<RequestLink workshopId={workshop.id} />} />}
-          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} />}
+          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} googleResult={googleResult?.link ? googleResult : undefined} />}
             access={<WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />} />}
         </>}
       </main>
@@ -375,6 +394,7 @@ function RecordEditor({ kind,data,record,defaults,close,saved }: {
     {kind === 'projects' && !record && <label className="field template-picker">Project template<select value={template} onChange={event => setTemplate(event.target.value)}><option value="">Blank project</option>{Object.keys(templates).map(name => <option key={name}>{name}</option>)}</select></label>}
     <Form key={template} fields={config} initial={startingValues(config,record,template ? { ...defaults,...templates[template] } : defaults)} close={close}
       submit={record ? 'Save changes' : 'Create ' + singular[kind]}
+      before={kind === 'prints' ? (_values,change,pending) => <SlicerImport disabled={pending} change={change} /> : undefined}
       save={async values => {
         const row = record ? await patch<WorkRecord>(kind + '/' + record.id,{ ...values,updatedAt:record.updatedAt })
           : await post<WorkRecord>(kind,values);

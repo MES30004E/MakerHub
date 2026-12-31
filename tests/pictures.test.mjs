@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { setup, withoutPasskeys } from './fixtures/workshop.mjs';
+import { setup, withoutAccountSecurity } from './fixtures/workshop.mjs';
 
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.from('synthetic picture')]);
 const refused = async (call,status,pattern) => {
@@ -106,10 +106,10 @@ test('existing attachments and their trash state survive the upgrade',async t =>
   assert.deepEqual([newer.version,before[0].length,Boolean(before[1][0].deletedAt)],[2,2,true]);
   await app.restart(() => {
     const db = new DatabaseSync(join(app.root,'makerhub.sqlite'));
-    db.exec(withoutPasskeys + 'DROP TABLE request_payments; PRAGMA user_version=15');
+    db.exec(withoutAccountSecurity + 'DROP TABLE request_payments; PRAGMA user_version=15');
     db.close();
   });
-  assert.equal(app.db.prepare('PRAGMA user_version').get().user_version,17);
+  assert.equal(app.db.prepare('PRAGMA user_version').get().user_version,18);
   assert.deepEqual([await list('projects',project.id),await list('inventory',part.id)],before);
   const open = await fetch(app.origin + '/api/files/' + kept.id,{ headers:{ Cookie:app.owner,Connection:'close' } });
   assert.equal(await open.text(),'%PDF-1.7');

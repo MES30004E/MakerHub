@@ -3,7 +3,7 @@ import { listenConfig, workspaceRoot } from './config.mjs';
 
 process.umask(0o077);
 const { host, port, origin, trustProxy } = listenConfig();
-const app = createApp({ root: workspaceRoot(), origin, trustProxy });
+const app = createApp({ root: workspaceRoot(), origin, trustProxy, backupDirectory:process.env.MAKERHUB_BACKUP_DIR });
 try {
   if (!app.db.prepare("SELECT 1 FROM accounts WHERE role='owner'").get()) {
     throw new Error('Create an owner account first with npm run admin -- account owner owner');

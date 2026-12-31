@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { type Locator, type Page } from '@playwright/test';
 import { demoPassword } from '../scripts/demo-data.mjs';
 import { demoOrigin, expect, test } from './fixtures/browser';
+import { googleCode } from './fixtures/google/provider.mjs';
 
 async function signInWithForm(page: Page, username: string) {
   await page.goto('/');
@@ -71,6 +72,222 @@ async function drawnPicture(page: Page, colour: string, width = 2400, height = 1
 const loadedWidth = (image: Locator) => image.evaluate((element: HTMLImageElement) => element.complete ? element.naturalWidth : 0);
 
 // The longest journeys come first so that other tests can run beside them.
+test('owner previews sliced 3MF estimates for print jobs and carries quoted figures into the queue',async ({ page },info) => {
+  if (process.env.MAKERHUB_SLICER_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  const capture = async (name: string) => {
+    if (process.env.MAKERHUB_SLICER_QA) await page.screenshot({ path:info.outputPath(name + '.png') });
+  };
+  const file = (body: string) => ({ name:'benchy.gcode.3mf',mimeType:'model/3mf',
+    buffer:Buffer.from(zipSync({ 'Metadata/slice_info.config':strToU8('<config>' + body + '</config>') })) });
+  const sliced = file(`<plate><metadata key="index" value="2"/><metadata key="prediction" value="3600"/>
+    <metadata key="weight" value="36.8"/><filament used_g="20"/></plate>
+    <plate><metadata key="index" value="5"/><metadata key="prediction" value="1800"/>
+    <filament used_g="10.4"/><filament used_g="5.2"/></plate>`);
+  const importer = (dialog: Locator) => ({
+    open:() => dialog.getByText('Import sliced 3MF',{ exact:true }).click(),
+    file:dialog.locator('.slicer-import input[type=file]'),
+    plates:dialog.getByLabel('Sliced plates'),
+    copies:dialog.getByLabel('Copies represented by this selection'),
+    apply:dialog.getByRole('button',{ name:'Use slicer estimates' }),
+  });
+
+  await signIn(page,'owner');
+  await navigate(page,'Print queue');
+  await page.getByRole('button',{ name:'New print job',exact:true }).click();
+  const job = page.getByRole('dialog',{ name:'New print job' });
+  await job.getByLabel('Print job name').fill('Sliced sample job');
+  await job.getByLabel('Copies',{ exact:true }).fill('2');
+  await job.getByLabel('Filament per copy (g)').fill('9');
+  const jobImport = importer(job);
+  await jobImport.open();
+  await jobImport.file.setInputFiles(file('<header/>'));
+  await expect(job.getByRole('alert')).toContainText('No slicer estimates found');
+  await capture('slicer-empty-file');
+  await jobImport.file.setInputFiles(file('<plate><metadata key="prediction" value="600"/></plate>'));
+  await jobImport.copies.fill('1');
+  await expect(job.getByText('Per copy Unknown filament · 10 min printing')).toBeVisible();
+  await jobImport.apply.click();
+  await expect(job.getByLabel('Filament per copy (g)')).toHaveValue('9');
+  await expect(job.getByLabel('Printing time per copy (minutes)')).toHaveValue('10');
+  await jobImport.file.setInputFiles(sliced);
+  await jobImport.plates.selectOption({ label:'All 2 sliced plates' });
+  await expect(jobImport.apply).toBeDisabled();
+  await jobImport.copies.fill('2');
+  await expect(job.getByText('Selection total 52.4 g filament · 90 min printing')).toBeVisible();
+  await expect(job.getByLabel('Filament per copy (g)')).toHaveValue('9');
+  await capture('slicer-job-preview');
+  await jobImport.apply.click();
+  await expect(job.getByLabel('Filament per copy (g)')).toHaveValue('26.2');
+  await expect(job.getByLabel('Printing time per copy (minutes)')).toHaveValue('45');
+  await job.getByRole('button',{ name:'Create print job' }).click();
+  await expect(page.getByRole('dialog',{ name:'Sliced sample job' })).toBeVisible();
+  await page.getByRole('dialog',{ name:'Sliced sample job' }).getByRole('button',{ name:'Close' }).click();
+
+  await navigate(page,'Print requests');
+  await page.getByRole('button',{ name:'Headphone stand bracket',exact:true }).click();
+  const request = page.getByRole('dialog',{ name:'Headphone stand bracket' });
+  await request.getByRole('button',{ name:'Prepare quote' }).click();
+  const quoteImport = importer(request);
+  await quoteImport.open();
+  await quoteImport.file.setInputFiles(sliced);
+  await quoteImport.plates.selectOption({ label:'Plate 5' });
+  await quoteImport.copies.fill('2');
+  await expect(request.getByText('Per copy 7.8 g filament · 15 min printing')).toBeVisible();
+  await capture('slicer-quote-preview');
+  await quoteImport.apply.click();
+  await request.getByLabel('Filament price (SGD/kg)').fill('25');
+  await request.getByRole('button',{ name:'Check price' }).click();
+  await expect(request.getByText('Your estimated production cost: S$0.39.')).toBeVisible();
+  await request.getByRole('button',{ name:'Send quote' }).click();
+  await request.getByRole('button',{ name:'Record acceptance',exact:true }).click();
+  await request.getByLabel('How they accepted').fill('Confirmed directly');
+  await request.getByRole('button',{ name:'Record acceptance',exact:true }).last().click();
+  await request.getByRole('button',{ name:'Add to print queue' }).click();
+  await request.getByRole('button',{ name:'Create queued job' }).click();
+  await expect(request.getByRole('button',{ name:'Edit print job' })).toBeVisible();
+
+  const response = await page.request.get(demoOrigin()+'/api/prints');
+  const prints = await response.json();
+  for (const [name,grams,minutes] of [['Sliced sample job',26.2,45],['Headphone stand bracket',7.8,15]]) {
+    expect(prints.find((row: { name:string }) => row.name === name)).toMatchObject({ grams,minutes,source:'Slicer',copies:2 });
+  }
+});
+
+test('project options archive a project out of the default view and let the owner find it again',async ({ page },info) => {
+  await signIn(page,'owner');
+  await navigate(page,'Projects');
+  const name = 'Sensor enclosure';
+  const card = page.getByRole('button',{ name:/^Sensor enclosure/ });
+  const trigger = page.getByRole('button',{ name:'Options for ' + name,exact:true });
+  const menu = page.getByRole('menu',{ name:'Options for ' + name,exact:true });
+  const capture = async (name: string) => {
+    if (process.env.MAKERHUB_PROJECT_QA) await page.screenshot({ path:info.outputPath(name + '.png') });
+  };
+  await expect(card).toBeVisible();
+  await expect(trigger).toBeVisible();
+  if (!info.project.use.isMobile) await card.click({ button:'right' });
+  else await trigger.tap();
+  await expect(menu.getByRole('menuitem',{ name:'Open project' })).toBeFocused();
+  await capture('project-options');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem',{ name:'Edit project' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(menu).toHaveCount(0);
+
+  await trigger.click();
+  await menu.getByRole('menuitem',{ name:'Archive project' }).click();
+  await expect(page.getByRole('status')).toContainText('Sensor enclosure moved to Archived.');
+  await expect(card).toHaveCount(0);
+  const filter = page.getByRole('combobox',{ name:'Filter records' });
+  await filter.selectOption('Archived');
+  await expect(card).toBeVisible();
+  await capture('project-archived');
+  await page.getByRole('button',{ name:'List',exact:true }).click();
+  await expect(page.getByRole('row').filter({ hasText:name }).getByRole('button',{ name:'Options for ' + name })).toBeVisible();
+  await trigger.click();
+  await expect(menu.getByRole('menuitem',{ name:'Archive project' })).toHaveCount(0);
+  await capture('project-list-options');
+  await menu.getByRole('menuitem',{ name:'Edit project' }).click();
+  const editor = page.getByRole('dialog',{ name:'Edit project' });
+  await editor.getByLabel('Status',{ exact:true }).selectOption('Planning');
+  await editor.getByRole('button',{ name:'Save changes' }).click();
+  const project = page.getByRole('dialog',{ name });
+  await expect(project).toBeVisible();
+  await project.getByRole('button',{ name:'Close' }).click();
+  await expect(page.getByText('Sensor enclosure moved to Archived.',{ exact:true })).toHaveCount(0);
+  await filter.selectOption('');
+  await page.getByRole('button',{ name:'Board',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Options for ' + name })).toBeVisible();
+  await expect(page.getByRole('heading',{ name:/^Archived/ })).toHaveCount(0);
+  await capture('project-board');
+
+  const origin = demoOrigin();
+  const projects = await (await page.request.get(origin + '/api/projects')).json();
+  for (const { id,updatedAt } of projects) {
+    const result = await page.request.patch(origin + '/api/projects/' + id,{ data:{ status:'Archived',updatedAt },headers:{ Origin:origin } });
+    expect(result.ok()).toBe(true);
+  }
+  await page.reload();
+  await expect(page.getByText('No current projects.',{ exact:true })).toBeVisible();
+  await page.getByRole('button',{ name:'View archived projects' }).click();
+  await expect(page.getByRole('button',{ name:'Options for ' + name })).toBeVisible();
+});
+
+test('the owner sees measured server storage and whether backups are configured',async ({ page }) => {
+  await signIn(page,'owner');
+  const status = page.getByRole('region',{ name:'Storage and backups' });
+  await expect(status.getByText(/\d.* free/)).toBeVisible();
+  await expect(status.getByText(process.env.MAKERHUB_DEMO_BACKUP === '1' ? 'Less than a minute ago' : 'Backup folder is not configured')).toBeVisible();
+  if (process.env.MAKERHUB_PROJECT_QA) await status.screenshot({ path:test.info().outputPath('server-readings.png') });
+});
+
+test('the owner connects Google, signs in across sites and disconnects it',async ({ page,googleDemo }) => {
+  if (process.env.MAKERHUB_GOOGLE_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  const googleButton = page.getByRole('button',{ name:'Continue with Google' });
+  const panel = page.getByRole('region',{ name:'Google' });
+  let account: 'cancel' | 'owner' | 'stranger' = 'cancel';
+  await page.route('https://accounts.google.com/o/oauth2/v2/auth?**',async route => {
+    const request = new URL(route.request().url());
+    const target = new URL(request.searchParams.get('redirect_uri')!);
+    target.searchParams.set('state',request.searchParams.get('state')!);
+    if (account === 'cancel') target.searchParams.set('error','access_denied');
+    else target.searchParams.set('code',googleCode(request.href,account === 'stranger' ? { sub:'other-account' } : {}));
+    await route.fulfill({ contentType:'text/html',body:'<a href="' + target.href.replaceAll('&','&amp;') + '">Return to MakerHub</a>' });
+  });
+  const returnFromGoogle = async () => {
+    await expect(page).toHaveURL(/https:\/\/accounts\.google\.com\//);
+    await page.getByRole('link',{ name:'Return to MakerHub' }).click();
+  };
+  const capture = async (name: string) => {
+    if (process.env.MAKERHUB_GOOGLE_QA) await page.screenshot({ path:test.info().outputPath(name + '.png') });
+  };
+  await page.goto(googleDemo);
+  await expect(googleButton).toHaveCount(0);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+  await expect(panel.getByRole('button',{ name:'Connect Google' })).toBeVisible();
+  await capture('google-unconnected');
+
+  await panel.getByRole('button',{ name:'Connect Google' }).click();
+  await returnFromGoogle();
+  await expect(panel.getByRole('alert')).toContainText('cancelled or declined at Google');
+  await capture('google-cancelled');
+  account = 'owner';
+  await panel.getByRole('button',{ name:'Connect Google' }).click();
+  await returnFromGoogle();
+  await expect(panel).toContainText('owner@example.test');
+  await expect(panel.getByRole('status')).toContainText('Google is connected');
+  await capture('google-connected');
+
+  await page.getByRole('button',{ name:'Sign out' }).click();
+  await expect(googleButton).toBeVisible();
+  await expect.poll(() => loadedWidth(googleButton.locator('img'))).toBe(80);
+  await capture('google-login');
+  account = 'stranger';
+  await googleButton.click();
+  await returnFromGoogle();
+  await expect(page.getByRole('alert')).toContainText('This Google account is not connected');
+  await capture('google-refused');
+  account = 'owner';
+  await page.getByLabel('Keep me signed in on this device').uncheck();
+  await googleButton.click();
+  await returnFromGoogle();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+  await panel.getByRole('button',{ name:'Disconnect Google' }).click();
+  await expect(panel.getByRole('button',{ name:'Keep connection' })).toBeVisible();
+  await capture('google-disconnect');
+  await panel.getByRole('button',{ name:'Disconnect',exact:true }).click();
+  await expect(panel.getByRole('status')).toContainText('Google disconnected');
+  await page.getByRole('button',{ name:'Sign out' }).click();
+  await expect(page.getByRole('button',{ name:'Sign in',exact:true })).toBeVisible();
+  await expect(googleButton).toHaveCount(0);
+});
+
 test('signs in with a passkey, changes the password and gets back in with a recovery code',async ({ page,namedDemo }) => {
   const device = await page.context().newCDPSession(page);
   await device.send('WebAuthn.enable');
@@ -189,9 +406,11 @@ test('a guest requests a print from a shared link and follows it without an acco
     await expect(guest.getByRole('heading',{ name:'Request a print' })).toBeVisible();
     await guest.getByLabel('Your name').fill('Sam');
     await guest.getByLabel('Request name').fill(name);
+    await guest.getByText('Add a deadline, budget or notes').click();
     await guest.getByLabel('Budget (SGD)').fill('15');
     await guest.getByRole('button',{ name:'Send request' }).click();
     await expect(guest.getByRole('alert')).toContainText('Add a model URL or choose a model file.');
+    await expect(guest.getByRole('alert')).toBeInViewport();
     await guest.screenshot({ path:testInfo.outputPath('guest-form.png'),fullPage:true });
     await guest.getByLabel('Attach a model').setInputFiles({ name:'hook.stl',mimeType:'model/stl',buffer:Buffer.from('not a model') });
     await guest.getByRole('button',{ name:'Send request' }).click();
@@ -266,6 +485,105 @@ test('a guest requests a print from a shared link and follows it without an acco
   await page.getByRole('button',{ name:'Turn off link' }).click();
   await expect(page.getByRole('button',{ name:'Create request link' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('the request page draws the print a friend describes and follows it',async ({ page,browser },testInfo) => {
+  await signIn(page,'owner');
+  const origin = demoOrigin();
+  const { link } = await (await page.request.post(origin + '/api/workspaces/personal/guest-link',{ data:{ enabled:true },headers:{ Origin:origin } })).json();
+  const context = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await context.newPage();
+    const problems: string[] = [];
+    guest.on('console',message => { if (message.type() === 'error') problems.push(message.text()); });
+    guest.on('pageerror',error => problems.push(error.message));
+    await guest.goto(link);
+    const preview = guest.getByRole('complementary',{ name:'Your request so far' });
+    const layers = preview.locator('.build-done rect');
+    await expect(preview).toContainText('PLA, any colour');
+    await expect(layers).toHaveCount(4);
+    await expect(guest.getByLabel('Budget (SGD)')).toBeHidden();
+    await guest.getByLabel('Model URL').fill('https://makerworld.com/en/models/40146-robot-arm');
+    await expect(preview.locator('[data-drawing=robot]')).toBeVisible();
+    await expect(preview).toContainText('Robot arm');
+    await expect(preview).toContainText('MakerWorld');
+    await expect(layers).toHaveCount(12);
+    const first = guest.getByRole('group',{ name:'Filament 1' });
+    await first.getByRole('button',{ name:'Blue',exact:true }).click();
+    await expect(first.getByLabel('Colour')).toHaveValue('Blue');
+    await expect(first.getByRole('button',{ name:'Blue',exact:true })).toHaveAttribute('aria-pressed','true');
+    await expect(preview).toContainText('PLA, Blue');
+    const plain = await layers.last().evaluate(layer => layer.style.fill);
+    await guest.getByRole('button',{ name:'Add another filament' }).click();
+    await guest.getByRole('group',{ name:'Filament 2' }).getByLabel('Colour').fill('Red');
+    await expect.poll(() => layers.last().evaluate(layer => layer.style.fill)).not.toBe(plain);
+    expect(await layers.first().evaluate(layer => layer.style.fill)).toBe(plain);
+    await guest.getByLabel('Copies').fill('3');
+    await expect(preview).toContainText('3 copies');
+    await guest.getByLabel('Your name').fill('Sam');
+    await expect(layers).toHaveCount(16);
+    await guest.getByText('Add a deadline, budget or notes').click();
+    await guest.getByLabel('Special requirements').fill('No visible seam, please.');
+    for (const width of [320,390,768,1440]) {
+      await guest.setViewportSize({ width,height:850 });
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await guest.setViewportSize(testInfo.project.use.viewport!);
+    await guest.getByRole('button',{ name:'Send request' }).click();
+
+    await expect(guest.getByRole('heading',{ name:'Robot arm' })).toBeVisible();
+    await expect(guest.locator('.track-hero [data-drawing=robot] .build-done rect').first()).toBeVisible();
+    await expect(guest.getByText('No visible seam, please.')).toBeVisible();
+    await guest.getByRole('textbox',{ name:'Message' }).fill('Is blue all right?');
+    await guest.getByRole('button',{ name:'Send message' }).click();
+    const said = guest.getByRole('listitem').filter({ hasText:'Is blue all right?' });
+    await expect(said).toHaveClass(/is-mine/);
+    await expect(said).toContainText('You');
+    for (const width of [320,390,768,1440]) {
+      await guest.setViewportSize({ width,height:850 });
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    expect(problems).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('the owner opens design tools and links Onshape documents to a project',async ({ page }) => {
+  await signIn(page,'owner');
+  await navigate(page,'Applications');
+  const card = (name: string) => page.getByRole('region',{ name,exact:true });
+  await expect(card('Onshape').getByRole('link',{ name:'Open Onshape' })).toHaveAttribute('href','https://cad.onshape.com/documents');
+  await expect(card('Blender')).toContainText('on your Mac');
+  await expect(card('Bambu Studio').getByRole('link')).toHaveCount(0);
+  await card('Bambu Studio').getByRole('button',{ name:'Add address' }).click();
+  await card('Bambu Studio').getByLabel('Address').fill('https://me:secret@studio.example.test');
+  await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
+  await expect(card('Bambu Studio').getByRole('alert')).toContainText('valid');
+  await card('Bambu Studio').getByLabel('Address').fill('https://studio.example.test/');
+  await card('Bambu Studio').getByRole('button',{ name:'Save address' }).click();
+  await expect(card('Bambu Studio').getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href','https://studio.example.test/');
+  await expect(card('FreeCAD').getByRole('link')).toHaveCount(0);
+
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:/^Sensor enclosure/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
+  const documents = dialog.getByRole('region',{ name:'Onshape documents' });
+  await documents.getByRole('button',{ name:'Link a document' }).click();
+  await documents.getByLabel('Document name').fill('Enclosure lid');
+  await documents.getByLabel('Onshape link').fill('https://example.test/documents/1');
+  await documents.getByRole('button',{ name:'Save link' }).click();
+  await expect(documents.getByRole('alert')).toContainText('Onshape');
+  const address = 'https://cad.onshape.com/documents/0123456789abcdef01234567';
+  await documents.getByLabel('Onshape link').fill(address);
+  await documents.getByRole('button',{ name:'Save link' }).click();
+  await expect(documents.getByRole('link',{ name:'Enclosure lid' })).toHaveAttribute('href',address);
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+  await navigate(page,'Applications');
+  await expect(card('Onshape').getByRole('link',{ name:/Enclosure lid/ })).toHaveAttribute('href',address);
+  await card('Onshape').getByRole('button',{ name:'Sensor enclosure' }).click();
+  await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
+  await documents.getByRole('button',{ name:'Unlink Enclosure lid' }).click();
+  await expect(documents.getByRole('link')).toHaveCount(0);
 });
 
 test('a guest accepts a quote and the owner queues it',async ({ page,browser },testInfo) => {
@@ -557,7 +875,7 @@ test('the owner adds pictures to a project, a part and a needed part',async ({ p
     await expect(editor).toHaveCount(0);
   };
   await navigate(page,'Projects');
-  const card = page.getByRole('button',{ name:/Lab server shelf/ });
+  const card = page.getByRole('button',{ name:/^Lab server shelf/ });
   await expect(card.locator('svg.build')).toBeVisible();
   await card.click();
   await choose('#7443a8');
@@ -929,7 +1247,7 @@ test('owners switch, rename and archive isolated workspaces while preserving Per
   await expect(page).toHaveURL(url => !url.searchParams.has('workspace'));
   await navigate(page,'Projects');
   await page.getByRole('textbox',{ name:'Search projects' }).fill('Modular bench lighting');
-  await expect(page.getByRole('button',{ name:/Modular bench lighting/ })).toBeVisible();
+  await expect(page.getByRole('button',{ name:/^Modular bench lighting/ })).toBeVisible();
   await navigate(page,'Settings');
   await page.getByRole('button',{ name:'Workspace and people' }).click();
   await page.getByRole('button',{ name:'Restore Prototype bench',exact:true }).click();
@@ -973,7 +1291,7 @@ test('assembly material plan combines the same part across projects and respects
   await create('projects/'+child.id+'/requirements',{ quantity:1,specification:{ name:'Unselected clip' } });
   await page.reload();
   await navigate(page,'Projects');
-  await page.getByRole('button',{ name:/Assembly planning child/ }).click();
+  await page.getByRole('button',{ name:/^Assembly planning child/ }).click();
   let dialog = page.getByRole('dialog',{ name:child.name });
   await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   await dialog.getByRole('button',{ name:'Edit context' }).click();
@@ -982,7 +1300,7 @@ test('assembly material plan combines the same part across projects and respects
   await dialog.getByRole('button',{ name:'Save context' }).click();
   await expect(dialog.getByText(parent.name+' · 2 per assembly')).toBeVisible();
   await dialog.getByRole('button',{ name:'Close',exact:true }).click();
-  await page.getByRole('button',{ name:/Assembly planning fixture/ }).click();
+  await page.getByRole('button',{ name:/^Assembly planning fixture/ }).click();
   dialog = page.getByRole('dialog',{ name:parent.name });
   await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   const plan = dialog.getByRole('region',{ name:'Assembly material plan' });
@@ -1015,7 +1333,7 @@ test('an unfilled requirement gains a stock part, compares suppliers and plans o
   await create('inventory/' + part.id + '/offers',{ ...offer,supplier:'Import shop',currency:'CNY',packSize:5,packPrice:'10' });
   await page.reload();
   await navigate(page,'Projects');
-  await page.getByRole('button',{ name:/Requirement fixture/ }).click();
+  await page.getByRole('button',{ name:/^Requirement fixture/ }).click();
   const dialog = page.getByRole('dialog',{ name:project.name });
   await dialog.getByRole('button',{ name:'Plan',exact:true }).click();
   await dialog.getByRole('button',{ name:'Choose stock part' }).click();
@@ -1104,7 +1422,7 @@ test('owner splits one purchase between two projects and receives it once', asyn
   await expect(split.getByRole('button',{ name:'Edit split' })).toHaveCount(0);
   await dialog.getByRole('button',{ name:'Close',exact:true }).click();
   await navigate(page,'Projects');
-  await page.getByRole('button',{ name:/Split clock fixture/ }).click();
+  await page.getByRole('button',{ name:/^Split clock fixture/ }).click();
   await page.getByRole('dialog').getByRole('button',{ name:'Purchases',exact:true }).click();
   await expect(page.getByRole('dialog').getByText('3 of 10 for this project')).toBeVisible();
 });
@@ -1370,7 +1688,9 @@ test('requester completes a simulated Google redirect with the initiating browse
   try {
     const requester = await guest.newPage();
     await requester.goto(link);
-    await requester.getByRole('button',{ name:'Continue with Google' }).click();
+    const googleButton = requester.getByRole('button',{ name:'Continue with Google' });
+    await expect.poll(() => loadedWidth(googleButton.locator('img'))).toBe(80);
+    await googleButton.click();
     await expect(requester.getByRole('heading',{ name:'Complete requester sign-in' })).toBeVisible();
     await requester.getByRole('button',{ name:'Finish signing in' }).click();
     await expect(requester.getByRole('heading',{ name:'My print requests' })).toBeVisible();

@@ -9,6 +9,7 @@ const costFields = {
 };
 const termsSchema = z.strictObject({
   base:z.enum(['free','cost','fixed']),price:hundredths(1_000_000).optional(),...costFields,
+  source:z.enum(['Estimate','Slicer']).optional(),
   labourType:z.enum(['none','hourly','flat']).default('none'),labourHours:hundredths(1000).optional(),
   labourRate:hundredths(10_000).optional(),labourFee:hundredths(1_000_000).optional(),
   discountType:z.enum(['none','amount','percent']).default('none'),discount:hundredths(1_000_000).optional(),
@@ -27,7 +28,7 @@ const required = (value,message) => {
 function estimatedCost(terms,copies) {
   if (!terms.grams || terms.ratePerKg === undefined) return null;
   const inputs = Object.fromEntries(Object.keys(costFields).map(field => [field,terms[field] ?? 0]));
-  return costPrint({ ...inputs,copies,source:'Estimate' }).total;
+  return costPrint({ ...inputs,copies,source:terms.source ?? 'Estimate' }).total;
 }
 
 function labourCents(terms) {
@@ -124,5 +125,5 @@ export function acceptQuote(db,request,role,input,time) {
 // Starts the print job from the figures the price was based on.
 export function quotedPrint(db,id) {
   const terms = latestQuote(db,id)?.data.terms ?? {};
-  return Object.fromEntries(Object.keys(costFields).filter(field => terms[field] !== undefined).map(field => [field,terms[field]]));
+  return Object.fromEntries([...Object.keys(costFields),'source'].filter(field => terms[field] !== undefined).map(field => [field,terms[field]]));
 }

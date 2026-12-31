@@ -92,7 +92,7 @@ export function accountSecurity(db,address) {
   const passkeysOf = accountId => db.prepare('SELECT * FROM passkeys WHERE account_id=? ORDER BY created_at,id').all(accountId);
   const accountById = id => db.prepare('SELECT a.id,a.role,a.username,EXISTS(SELECT 1 FROM requester_identities WHERE account_id=a.id) AS requester FROM accounts a WHERE a.id=?').get(id);
   function requireConfirmed(req,cookie) {
-    const session = db.prepare('SELECT confirmed FROM sessions WHERE digest=?').get(tokenHash(req,cookie));
+    const session = db.prepare('SELECT confirmed FROM sessions WHERE digest=? AND expires>?').get(tokenHash(req,cookie),Date.now());
     if (session?.confirmed > Date.now() - confirmTime) return;
     const error = new HttpError(403,'Confirm it is you first.');
     error.confirm = true;
@@ -100,6 +100,7 @@ export function accountSecurity(db,address) {
   }
 
   return {
+    requireConfirmed,
     offered:() => Boolean(siteName() && db.prepare('SELECT 1 FROM passkeys LIMIT 1').get()),
     signInOptions:(res,cookie) => askFor(res,cookie,'sign-in'),
     async passkeySignIn(req,res,cookie,input) {

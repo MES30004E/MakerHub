@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, dateLabel, errorText, patch, post, workshopUrl, type Session } from './api';
+import { GoogleButton } from './google-sign-in';
 import { Feedback, Modal } from './ui';
 
 type Providers = { configured:boolean; available:boolean; email:boolean; signup:boolean; google:boolean; apple:boolean };
@@ -99,7 +100,7 @@ export function RequesterLogin({ invite, failed, resume, close, signed }: {
         {active && invite && providers?.signup && <button className="text-action" disabled={busy} onClick={() => change('sign-up')}>Create account</button>}
         {active && invite && <button className="text-action" disabled={busy} onClick={() => change('verify')}>Enter verification code</button>}
         {active && <button className="text-action" disabled={busy} onClick={() => change('recover')}>Forgot password</button>}
-        {providers?.google && <button className="button" disabled={busy} onClick={() => void continueWith('google')}>Continue with Google</button>}
+        {providers?.google && <GoogleButton disabled={busy} onClick={() => void continueWith('google')} />}
         {providers?.apple && <button className="button" disabled={busy} onClick={() => void continueWith('apple')}>Continue with Apple</button>}
       </> : <button className="text-action" disabled={busy} onClick={() => change('sign-in')}>Back to requester sign-in</button>}
       <button className="text-action" disabled={busy} onClick={close}>Local workshop sign-in</button>

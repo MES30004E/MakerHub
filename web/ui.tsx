@@ -81,14 +81,17 @@ export function FieldControl({ field, values, change, disabled }: { field: Field
   </div>;
 }
 
-export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel', close, before, children, footer }: {
-  fields: Field[]; initial?: Values; save: (values: Values) => Promise<void>; submit?: string; cancel?: string; close?: () => void;
+export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel', more = 'More details', close, before, children, footer }: {
+  fields: Field[]; initial?: Values; save: (values: Values) => Promise<void>; submit?: string; cancel?: string; more?: string; close?: () => void;
   before?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode; children?: (pending: boolean) => ReactNode; footer?: (values: Values, change: (key: string, value: Values[string]) => void, pending: boolean) => ReactNode;
 }) {
   const [values, setValues] = useState(() => startingValues(fields,undefined,initial));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  // The button is below the message on a long form, so bring the message to the person.
+  useEffect(() => { if (error) form.current?.querySelector('[role=alert]')?.scrollIntoView({ block:'center' }); },[error]);
   const advanced = fields.filter(field => field.advanced);
   function change(key: string, value: Values[string]) { setValues(old => ({ ...old, [key]: value })); }
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -101,11 +104,11 @@ export function Form({ fields, initial, save, submit = 'Save', cancel = 'Cancel'
     finally { saving.current = false; setPending(false); }
   }
   const control = (field: Field) => <FieldControl key={field.key + field.label} field={field} values={values} change={change} disabled={pending} />;
-  return <form onSubmit={onSubmit} className="editor">
+  return <form ref={form} onSubmit={onSubmit} className="editor">
     <Feedback error={error} />
     {before?.(values,change,pending)}
     <div className="form-grid">{fields.filter(field => !field.advanced && (!field.visible || field.visible(values))).map(control)}</div>
-    {advanced.length > 0 && <details className="form-more"><summary>More details <ChevronDown size={15} /></summary><div className="form-grid">{advanced.map(control)}</div></details>}
+    {advanced.length > 0 && <details className="form-more"><summary>{more} <ChevronDown size={15} /></summary><div className="form-grid">{advanced.map(control)}</div></details>}
     {children?.(pending)}
     {footer?.(values,change,pending)}
     <div className="form-actions">{close && <button type="button" className="button" onClick={close} disabled={pending}>{cancel}</button>}<button className="button primary" disabled={pending}>{pending ? 'Saving…' : submit}</button></div>

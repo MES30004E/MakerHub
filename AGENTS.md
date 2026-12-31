@@ -7,7 +7,7 @@ Shared rules for every coding agent (Codex, Claude Code and others). `CLAUDE.md`
 - Read the current section of [the handover](docs/HANDOVER.md) first, then [the roadmap](docs/ROADMAP.md). Open [the feature matrix](docs/FEATURE_MATRIX.md), [architecture](docs/ARCHITECTURE.md) or [security notes](docs/SECURITY.md) when the task needs them.
 - Check the branch, recent commits and working tree before editing, and preserve uncommitted work. One agent edits a checkout at a time; use a separate worktree for parallel work.
 - If packages are missing, compare `npm ls --depth=0` with the lockfile before treating failures as code faults.
-- Work on the latest approved task. Commit only when authorised.
+- Work on the latest approved task. At each verified checkpoint, commit the reviewed project changes and push the working branch to its upstream. The owner has authorised these checkpoint pushes. Merging, tagging a release and deploying still require approval.
 
 ## Rules
 

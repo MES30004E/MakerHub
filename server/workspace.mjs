@@ -65,7 +65,7 @@ function dividePurchase(db,id,{ quantity,estimatedSgd,actualSgd }) {
 
 function projectRecord(db, kind, row) {
   const record = { ...JSON.parse(row.data), id: row.id, updatedAt: row.updated_at };
-  if (kind === 'projects') return { ...record,subassemblyQuantity:record.subassemblyQuantity ?? 1 };
+  if (kind === 'projects') return { ...record,subassemblyQuantity:record.subassemblyQuantity ?? 1,onshape:record.onshape ?? [] };
   if (kind === 'inventory') {
     const reserved = reservedStock(db, row.id);
     const spoolCostPerGram = record.spoolNominalGrams && typeof record.spoolPurchaseSgd === 'number' ?

@@ -34,6 +34,9 @@ function mappedRow(schema, mapping, input) {
     } else if (key === 'supports') {
       if (!/^(true|false)$/i.test(value)) throw new HttpError(400, 'Supports must be true or false.');
       row[key] = value.toLowerCase() === 'true';
+    } else if (key === 'onshape') {
+      try { row[key] = JSON.parse(value); }
+      catch { throw new HttpError(400, 'Onshape links must be copied from a MakerHub export.'); }
     } else row[key] = value;
   }
   return row;
@@ -138,6 +141,6 @@ export function exportCsv(db, kind) {
   };
   const fields = ['id', ...Object.keys(schemas[kind].shape).filter(field => !['initial','coverFileId'].includes(field)), ...exportFields[kind]];
   const rows = listRecords(db, kind).map(row =>
-    fields.map(field => relations.has(field) ? row[field] ?? '' : field === 'shares' ? row.shares.length ? JSON.stringify(row.shares) : '' : row[field]));
+    fields.map(field => relations.has(field) ? row[field] ?? '' : ['shares','onshape'].includes(field) ? row[field].length ? JSON.stringify(row[field]) : '' : row[field]));
   return Papa.unparse({ fields, data: rows }, { escapeFormulae });
 }

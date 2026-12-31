@@ -7,7 +7,8 @@ import { colourOf } from './ui';
 const layers = 16;
 
 /** An object being printed. Its solid layers show how much is done; the rest stays faint. */
-export function BuildPicture({ category = '',drawing = suggestDrawing('',category),done = 0,total = 0 }: { category?: string; drawing?: DrawingName; done?: number; total?: number }) {
+/** `colours` prints the object in those filaments, from the plate up. One without a known colour keeps the page's colour. */
+export function BuildPicture({ category = '',drawing = suggestDrawing('',category),done = 0,total = 0,colours }: { category?: string; drawing?: DrawingName; done?: number; total?: number; colours?: (string | undefined)[] }) {
   const id = useId().replace(/\W/g,'');
   const { path,nozzle } = drawings[drawing];
   // Rounding must not show started work as nothing or unfinished work as complete.
@@ -18,8 +19,9 @@ export function BuildPicture({ category = '',drawing = suggestDrawing('',categor
     <rect className="build-plate" x="22" y="84.6" width="116" height="3" rx="1.5" />
     <g clipPath={`url(#${id})`}>
       <rect className="build-rest" x="0" y="20" width="160" height="64" />
-      <g className="build-done" data-layers={solid}>{Array.from({ length:solid },(_,index) => <rect key={index} x="0" y={80.5 - index * 4} width="160" height="3.5" style={{ animationDelay:index * 28 + 'ms' }} />)}</g>
+      <g className="build-done" data-layers={solid}>{Array.from({ length:solid },(_,index) => <rect key={index} x="0" y={80.5 - index * 4} width="160" height="3.5" style={{ animationDelay:index * 28 + 'ms',fill:colours?.[Math.floor(index / layers * colours.length)] }} />)}</g>
     </g>
+    {colours && <path className="build-outline" d={path} />}
     {solid > 0 && solid < layers && <g className="build-nozzle" transform={`translate(${nozzle} ${top - 1})`}><path d="M-5 -14H5V-6L1.5 -1H-1.5L-5 -6Z" /></g>}
   </svg>;
 }

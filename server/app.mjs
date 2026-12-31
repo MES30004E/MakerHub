@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { openWorkspace, atomic } from './db.mjs';
 import { HttpError, validate, referenceId } from './domain.mjs';
 import { accountSecurity } from './account-security.mjs';
+import { serverStatus } from './server-status.mjs';
+import { ownerGoogle, ownerGoogleConfig } from './owner-google.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
@@ -80,7 +82,7 @@ function serveStatic(req, res, path, directory) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), photos = photoSearch(), trustProxy = false }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), photos = photoSearch(), trustProxy = false, backupDirectory = null }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -101,6 +103,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   const throttle = requestLimit();
   const signInAttempts = signInLock();
   const security = accountSecurity(registry,() => publicUrl);
+  const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
   let uploads = 0;
   let guestUploads = 0;
 
@@ -182,8 +185,22 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const cookie = cookieSettings(publicUrl.origin,secure);
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
-      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered() };
+      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered() };
       return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
+    }
+    if (kind === 'google' && !action) {
+      const visitor = clientKey(req,trustProxy);
+      throttle('login:' + visitor,24);
+      if (key === 'callback' && method === 'GET') {
+        const location = await googleSignIn.callback(req,res,cookie,url.searchParams);
+        res.writeHead(303,{ Location:location });
+        return res.end();
+      }
+      if (key === 'finish' && method === 'POST') {
+        await parseJson(req,8192);
+        return json(res,200,googleSignIn.finish(req,res,cookie));
+      }
+      throw new HttpError(404,'Endpoint not found.');
     }
     if (kind === 'requester-auth' && !action) {
       if (!key && method === 'GET') {
@@ -253,6 +270,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       const visitor = clientKey(req,trustProxy);
       throttle('login:' + visitor,24);
       const input = await parseJson(req,32_768);
+      if (key === 'google') return json(res,200,googleSignIn.beginSignIn(req,res,cookie,input));
       if (key === 'passkey-options') return json(res,200,await security.signInOptions(res,cookie));
       if (key === 'passkey') return json(res,200,sessionView(await security.passkeySignIn(req,res,cookie,input)));
       if (key === 'recovery') return json(res,200,sessionView(await countGuesses(visitor,() => security.recover(req,res,cookie,input))));
@@ -279,26 +297,36 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }
     if (kind === 'security') {
       if (account.requester) throw new HttpError(403,'Requester accounts manage sign-in with their own provider.');
-      if (method === 'GET' && !key) return json(res,200,security.overview(account));
+      const overview = () => ({ ...security.overview(account),google:googleSignIn.overview(account) });
+      if (method === 'GET' && !key) return json(res,200,overview());
       if (method === 'DELETE' && key === 'passkey' && action) {
         security.removePasskey(req,cookie,account,action);
-        return json(res,200,security.overview(account));
+        return json(res,200,overview());
+      }
+      if (method === 'DELETE' && key === 'google' && !action) {
+        googleSignIn.disconnect(req,cookie,account);
+        return json(res,200,overview());
       }
       if (method !== 'POST' || !key || action) throw new HttpError(404,'Endpoint not found.');
       const visitor = clientKey(req,trustProxy);
       throttle('login:' + visitor,24);
       const input = await parseJson(req,32_768);
       assertSession();
+      if (key === 'google') {
+        const workspace = url.searchParams.get('workspace');
+        if (workspace && workshopAccess(registry,account,workspace).role !== 'owner') throw new HttpError(403,'Workspace owner access is required.');
+        return json(res,200,googleSignIn.beginLink(req,res,cookie,account,workspace));
+      }
       if (key === 'confirm-options') return json(res,200,await security.confirmOptions(res,cookie,account));
       if (key === 'passkey-options') return json(res,200,await security.addOptions(req,res,cookie,account));
-      if (key === 'recovery-codes') return json(res,201,{ codes:security.makeCodes(req,cookie,account),...security.overview(account) });
+      if (key === 'recovery-codes') return json(res,201,{ codes:security.makeCodes(req,cookie,account),...overview() });
       if (key === 'confirm') {
         const confirm = () => security.confirm(req,cookie,account,input);
         await (input.password === undefined ? confirm() : countGuesses(visitor,confirm));
       } else if (key === 'passkey') await security.addPasskey(req,cookie,account,input);
       else if (key === 'password') security.changePassword(req,cookie,account,input);
       else throw new HttpError(404,'Endpoint not found.');
-      return json(res,key === 'passkey' ? 201 : 200,security.overview(account));
+      return json(res,key === 'passkey' ? 201 : 200,overview());
     }
     if (kind === 'workspaces') {
       if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
@@ -330,6 +358,10 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (workshopAccess(registry,account,scope.id).role !== scope.role) throw new HttpError(403, 'Workspace access changed. Reopen the workspace.');
     }
     if (actor.role !== 'owner' && !['requests','files'].includes(kind)) throw new HttpError(403, 'Owner access is required.');
+    if (kind === 'server-status' && !key && method === 'GET') {
+      if (account.role !== 'owner') throw new HttpError(403,'Server status is available to server owners.');
+      return json(res,200,serverStatus(storageRoot,backupDirectory));
+    }
 
     if (kind === 'purchase-reviews' && key && ['evidence','recording'].includes(action) && method === 'POST') {
       if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');

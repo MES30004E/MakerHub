@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { Copy, Download, KeyRound } from 'lucide-react';
 import { api, ApiError, counted, dateLabel, errorText, post, type Session } from './api';
+import { openGoogle, type GoogleResult } from './google-sign-in';
 import { Feedback, Modal } from './ui';
 
 type Passkey = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
-type Security = { passkeysAvailable: boolean; passkeys: Passkey[]; recoveryCodes: number };
+
+type Security = { passkeysAvailable: boolean; passkeys: Passkey[]; recoveryCodes: number; google?: { available: boolean; email: string | null; active: boolean } };
 
 export const canUsePasskeys = browserSupportsWebAuthn;
 
@@ -96,12 +98,13 @@ function ConfirmIdentity({ username, passkeys, confirmed, close }: { username: s
   </form></Modal>;
 }
 
-type Part = 'passkeys' | 'password' | 'codes';
+type Part = 'passkeys' | 'password' | 'codes' | 'google';
 type Result = { part: Part; error?: string; message?: string };
 
-export function SignInSettings({ username }: { username: string }) {
+export function SignInSettings({ username, googleResult }: { username: string; googleResult?: GoogleResult }) {
   const [security,setSecurity] = useState<Security>();
-  const [result,setResult] = useState<Result>();
+  const [result,setResult] = useState<Result | undefined>(() => googleResult && { part:'google',error:googleResult.error,
+    message:googleResult.error ? undefined : 'Google is connected. You can use it next time you sign in.' });
   const [busy,setBusy] = useState(false);
   const [waiting,setWaiting] = useState<() => void>();
   const [asking,setAsking] = useState<string>();
@@ -114,10 +117,12 @@ export function SignInSettings({ username }: { username: string }) {
   },[]);
 
   /** Runs a change, first asking who is there when the server wants to know, then carrying on from where it stopped. */
-  async function change(part: Part,task: () => Promise<Security>,message?: string) {
+  async function change(part: Part,task: () => Promise<Security | void>,message?: string) {
     setBusy(true);setResult(undefined);
     try {
-      setSecurity(await task());setAsking(undefined);
+      const updated = await task();
+      if (updated) setSecurity(updated);
+      setAsking(undefined);
       if (message) setResult({ part,message });
     } catch (error) {
       if (error instanceof ApiError && error.confirm) setWaiting(() => () => void change(part,task,message));
@@ -133,6 +138,17 @@ export function SignInSettings({ username }: { username: string }) {
   if (!security) return <section className="panel inset">{feedback('passkeys') ?? <p role="status">Loading your sign-in settings…</p>}</section>;
 
   return <>
+    {security.google && <Part id="google-heading" title="Google" about="Use your Google account to sign in to MakerHub.">
+      {feedback('google')}
+      {security.google.email && <p className="google-email">Connected as <strong>{security.google.email}</strong></p>}
+      {security.google.email && !security.google.active && <p className="muted-text">This connection is inactive. Disconnect it before connecting again.</p>}
+      {security.google.email ? asking === 'google' ? <div className="confirm-row">
+        <p>Disconnect this Google account from MakerHub?</p>
+        <button className="button" autoFocus disabled={busy} onClick={() => setAsking(undefined)}>Keep connection</button>
+        <button className="button primary" disabled={busy} onClick={() => void change('google',() => api<Security>('security/google',{ method:'DELETE' }),'Google disconnected.')}>Disconnect</button>
+      </div> : <button className="button" disabled={busy} onClick={() => setAsking('google')}>Disconnect Google</button>
+        : <button className="button" disabled={busy} onClick={() => void change('google',() => openGoogle('security/google'))}>Connect Google</button>}
+    </Part>}
     <Part id="passkeys-heading" title="Passkeys" about="Sign in with Face ID, a fingerprint or your device’s PIN, with no password to type.">
       {feedback('passkeys')}
       {security.passkeys.length > 0 && <ul className="passkey-list">{security.passkeys.map(passkey => <li key={passkey.id}>
@@ -158,7 +174,7 @@ export function SignInSettings({ username }: { username: string }) {
       </>}
     </Part>
 
-    <Part id="password-heading" title="Password" about="Changing it signs out your other devices. Passkeys and recovery codes keep working.">
+    <Part id="password-heading" title="Password" about="Changing it signs out your other devices. Your other sign-in methods keep working.">
       {feedback('password')}
       <form className="password-form" onSubmit={event => {
         event.preventDefault();

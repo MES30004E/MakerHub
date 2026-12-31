@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { cash, counted, dateLabel, label, localToday, num, str, type Section, type WorkRecord, type Workspace } from './api';
 import { Meter, PartPicture, PrintPicture, ProjectCover, ProjectMark, Spool, StockMeter, projectTasks, spoolOf } from './pictures';
+import { ServerStatus } from './server-status';
 import { Empty, Pill } from './ui';
 
 type OverviewKind = 'projects' | 'prints' | 'tasks' | 'requests' | 'inventory';
@@ -111,6 +112,7 @@ export function Overview({ data, go, open, create }: {
         </div>}
         {sections.has('purchases') && <button className="simple-row" onClick={() => go('purchases')}><span className="row-copy"><strong>Still to buy or receive</strong></span><strong>{purchases.length}</strong></button>}
       </section>}
+      <ServerStatus />
     </div></div>
   </>;
 }

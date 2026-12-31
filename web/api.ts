@@ -4,13 +4,14 @@ export type Costs = { filament: number; electricity: number; waste: number; cons
 export type PurchasePart = { quantity: number; estimatedSgd: number | null; actualSgd: number | null };
 export type PurchaseShare = PurchasePart & { bomId: string; projectId: string };
 export type Filament = { material: string; colour: string; grams: number | null };
-export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined } & { shares?: PurchaseShare[]; spare?: PurchasePart | null; filaments?: Filament[] };
+export type WorkRecord = { id: string; [key: string]: Scalar | Costs | undefined } & { shares?: PurchaseShare[]; spare?: PurchasePart | null; filaments?: Filament[]; onshape?: OnshapeLink[] };
+export type OnshapeLink = { name: string; url: string };
 export type FoundPhoto = { id: string; title: string; creator: string; licence: string; page: string };
 export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases' | 'prints';
-export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models';
+export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models' | 'applications';
 export type Actor = { username: string; role: 'owner' | 'friend'; requester?:boolean };
 export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
-export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean; passkeys?:boolean };
+export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean; passkeys?:boolean; google?:boolean };
 
 export function apiUrl(path: string) {
   const url = new URL('/api/' + path,location.origin);
@@ -22,7 +23,7 @@ export function apiUrl(path: string) {
 export function workshopUrl(id: string) {
   return id === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace:id });
 }
-export type Settings = { brand: string; dashboard: string[]; currency: 'SGD'; labourRate?: number | null; electricityRate?: number | null; printerWatts?: number | null };
+export type Settings = { brand: string; dashboard: string[]; currency: 'SGD'; labourRate?: number | null; electricityRate?: number | null; printerWatts?: number | null; applications?: { bambuStudio: string; freecad: string } };
 export type PricedQuote = { lines: { label: string; amount: number }[]; total: number; estimatedCost?: number | null };
 type Acceptance = 'friend' | 'owner' | 'free' | null;
 export type Pricing = PricedQuote & {

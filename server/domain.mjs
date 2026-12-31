@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isOnshapeDocument } from '../shared/onshape-link.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -46,13 +47,15 @@ export const purchaseStates = ['Wishlist', 'To order', 'Ordered', 'Shipped', 'Ca
 // A drawing's name or one emoji. A name this version does not draw falls back to the automatic drawing.
 const icon = z.string().trim().max(60).default('').refine(value => /^(?:drawing:[a-z]{1,30}|\p{RGI_Emoji})?$/v.test(value),'Choose a drawing or one emoji.');
 const filament = z.strictObject({ material: status(materials), colour: small, grams: z.number().positive('Enter a weight above zero.').max(100_000).nullable().default(null) });
+const onshape = z.array(z.strictObject({ name:title,url:z.string().trim().max(2048).refine(isOnshapeDocument,'Paste the address of an Onshape document. It starts with https://cad.onshape.com/documents/.') }))
+  .max(20,'Link up to 20 Onshape documents.').refine(rows => new Set(rows.map(row => row.url)).size === rows.length,'That Onshape document is already linked.').default([]);
 export const schemas = {
   projects: z.object({
     name: title, category: status(categories), status: status(projectStates), priority: status(priorities), coverFileId: optionalId, icon,
     description: note, startDate: date, targetDate: date, goals: note, requirements: note, milestones: note,
     research: note, referenceUrl: webUrl, budget: money.default(0), testing: note, progress: note, relatedId: optionalId,
     constraints: note, technicalSpecifications: note, designDecisions: note, rejectedAlternatives: note, questions: note,
-    datasheetUrl: webUrl, wiringUrl: webUrl, subassemblyOf: optionalId, subassemblyQuantity: count.default(1),
+    datasheetUrl: webUrl, wiringUrl: webUrl, subassemblyOf: optionalId, subassemblyQuantity: count.default(1), onshape,
   }),
   tasks: z.object({
     title, projectId: uuid, status: status(['To do', 'In progress', 'Done']), priority: status(priorities),
@@ -94,7 +97,8 @@ export const schemas = {
     quantity: z.int().min(-1_000_000).max(1_000_000), note,
   }),
   settings: z.object({ brand: title, dashboard: z.array(z.enum(['projects','tasks','prints','purchases','inventory','activity','spend','requests'])).max(8), currency: z.literal('SGD').default('SGD'),
-    labourRate: money.nullable().default(null), electricityRate: money.nullable().default(null), printerWatts: z.number().min(0).max(5000).nullable().default(null) }),
+    labourRate: money.nullable().default(null), electricityRate: money.nullable().default(null), printerWatts: z.number().min(0).max(5000).nullable().default(null),
+    applications: z.strictObject({ bambuStudio: webUrl, freecad: webUrl }).prefault({}) }),
 };
 export const purchaseSharesInput = z.strictObject({
   updatedAt:z.iso.datetime(),

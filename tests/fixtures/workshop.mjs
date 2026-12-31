@@ -6,8 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { createApp, createAccount } from '../../server/app.mjs';
 
 export const password = 'synthetic-test-password-2026';
-/** Winds a workspace back past migration 017, for tests that open one from an older release. */
-export const withoutPasskeys = 'DROP TABLE passkeys; DROP TABLE recovery_codes; ALTER TABLE sessions DROP COLUMN confirmed;';
+/** Winds a workspace back past the account security migrations. */
+export const withoutAccountSecurity = 'DROP TABLE owner_google; DROP TABLE passkeys; DROP TABLE recovery_codes; ALTER TABLE sessions DROP COLUMN confirmed;';
 export const secret = () => randomBytes(32).toString('hex');
 export const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
 

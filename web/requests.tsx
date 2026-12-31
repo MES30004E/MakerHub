@@ -29,6 +29,9 @@ const stepOf: Record<string,number> = {
   Submitted:0,'Under review':1,'Awaiting clarification':1,Quoted:1,Approved:2,Queued:2,Printing:3,Completed:4,Collected:5,
 };
 
+/** The part of the way a request has come, for its picture. */
+export const requestProgress = (status: string) => ({ done:stepOf[status] === undefined ? 0 : stepOf[status] + 1,total:steps.length });
+
 /** How far a request has come. Drafts and stopped requests have no place on the line, so they show none. */
 export function RequestSteps({ status }: { status: string }) {
   const at = stepOf[status];
@@ -37,9 +40,12 @@ export function RequestSteps({ status }: { status: string }) {
     <li key={step} className={index < at ? 'is-done' : undefined} aria-current={index === at ? 'step' : undefined}><span>{step}{index < at && <span className="sr-only"> (done)</span>}</span></li>)}</ol>;
 }
 
-export function RequestMessages({ messages,requester = 'Requester' }: { messages: Message[]; requester?: string }) {
+export function RequestMessages({ messages,viewer }: { messages: Message[]; viewer: 'owner' | 'friend' }) {
   if (!messages.length) return <p className="muted-text">No messages yet.</p>;
-  return <ul className="history-list">{messages.map(message => <li key={message.id}><span><strong>{message.role === 'owner' ? 'Workshop' : requester}</strong><small>{message.message}</small></span><time>{dateLabel(message.createdAt)}</time></li>)}</ul>;
+  return <ul className="message-list">{messages.map(message => {
+    const mine = (message.role === 'owner') === (viewer === 'owner');
+    return <li key={message.id} className={mine ? 'is-mine' : undefined}><small>{mine ? 'You' : viewer === 'owner' ? 'Requester' : 'Workshop'}, <time>{dateLabel(message.createdAt)}</time></small><p>{message.message}</p></li>;
+  })}</ul>;
 }
 
 const owed = 'Money owed';
@@ -183,7 +189,7 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
       {owner && <PhotoPanel requestId={row.id} name={label(record)} owner canShare={['Completed','Collected'].includes(status)} />}
       {owner && pricing && linkedPrint && <QuoteOutcome pricing={pricing} print={linkedPrint} />}
       <RequestFacts record={record} />
-      <section><h3>Messages</h3><RequestMessages messages={current.messages} /></section>
+      <section><h3>Messages</h3><RequestMessages messages={current.messages} viewer={owner ? 'owner' : 'friend'} /></section>
       <section><h3>Attachments</h3><FileManager target="requests" id={row.id} owner={owner} canUpload={!owner && ['Draft','Submitted','Awaiting clarification'].includes(status)} /></section>
     </>}
   </div></Modal>;

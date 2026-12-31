@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { cash, dateLabel, num, post, type Pricing, type PricedQuote, type Settings, type Values, type WorkRecord } from './api';
 import { decimal, input, notes, select, type Field } from './fields';
+import { SlicerImport } from './slicer-import';
 import { Form } from './ui';
 
 const accepted = (by: Pricing['acceptedBy'],viewer: 'owner' | 'friend') =>
@@ -46,6 +47,7 @@ const quoteFields: Field[] = [
   decimal('price','Price (SGD)',{ ...cents,visible:is('base','fixed') }),
   cost('grams','Filament per copy (g)'),cost('ratePerKg','Filament price (SGD/kg)'),
   cost('minutes','Printing time per copy (minutes)'),cost('watts','Average printer power (W)'),
+  select('source','Measurement source',['Estimate','Slicer'],'Estimate'),
   cost('electricityRate','Electricity rate (SGD/kWh)'),cost('consumables','Consumables per job (SGD)'),
   cost('wastePercent','Waste allowance (%)',{ max:500 }),cost('handling','Handling per job (SGD)'),
   select('labourType','Labour or design',[{ value:'none',label:'None' },{ value:'hourly',label:'Hourly' },{ value:'flat',label:'Flat fee' }],'none',{ visible:priced }),
@@ -75,7 +77,8 @@ export function QuoteEditor({ path, pricing, settings, grams, close, send }: {
   return <section className="panel inset"><h3>{pricing ? 'New quote' : 'Prepare a quote'}</h3>
     <p className="muted-text">Production cost needs the filament weight and price. Other blank costs count as zero.</p>
     {!pricing && grams !== undefined && <p className="muted-text">The filament weight comes from the request. Check it in your slicer.</p>}
-    <Form fields={quoteFields} initial={values} close={close} submit="Check price" save={async entered => {
+    <Form fields={quoteFields} initial={values} close={close} submit="Check price"
+      before={(_values,change,pending) => <SlicerImport disabled={pending} change={change} />} save={async entered => {
       const shown = new Set(quoteFields.filter(field => !field.visible || field.visible(entered)).map(field => field.key));
       const terms = Object.fromEntries(Object.entries(entered).filter(([key,value]) => shown.has(key) && value !== undefined && value !== null));
       const data = { ...terms,previousVersion };

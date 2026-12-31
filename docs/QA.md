@@ -1,4 +1,78 @@
-# QA checklist: 0.3.0
+# MakerHub QA checklist
+
+## Slicer estimates for print jobs and quotes (0.5.0)
+
+Run the demo on a spare port and sign in as `owner`. The browser journey **owner previews sliced 3MF estimates** makes a test file and exercises both forms at desktop and phone sizes.
+
+| Step | Expected result |
+| --- | --- |
+| Open **Print queue → New print job → Import sliced 3MF**. Select an ordinary unsliced project file. | The import asks for a sliced export. Existing form entries stay in place. |
+| Choose a sliced file with several plates and select one plate or all sliced plates. | The preview lists the selected time and weight. Missing figures appear as **Unknown**. |
+| Enter how many finished copies the plates produce. | The preview divides the totals into minutes and grams per copy. |
+| Choose **Use slicer estimates** and save the print job. | The estimates appear in the existing fields and the job is marked **Slicer**. A missing figure leaves its field alone. |
+| Open a submitted print request and select **Prepare quote**. Import a sliced file, review the figures and use them. | **Check price** uses the imported estimates and the price per kilogram you enter. |
+| Send and accept the quote, then add the request to the print queue. | The queued job starts with the quoted estimates and the **Slicer** source. |
+
+### Short owner check for slicer estimates
+
+Export a sliced 3MF from Bambu Studio and try it on a draft print job. Compare the total time and filament weight in the preview to Bambu Studio. Enter the number of copies on the selected plate or plates and check the per-copy values before saving.
+
+## Request page and Applications (0.4.0 and 0.5.0)
+
+Use the demo below. Repeat the steps at desktop and phone widths, in light and dark.
+
+| Step | Expected result |
+| --- | --- |
+| In **Print requests**, create the request link and open it in a private window. | The form opens with a picture of the print beside it, or above it on a phone. |
+| Paste `https://makerworld.com/en/models/40146-robot-arm` in **Model URL**. | The name becomes "Robot arm", the picture becomes a robot and gains layers. |
+| Choose a colour button, add another filament and give it a second colour. | The picture is printed in both colours, and the list under it matches. |
+| Send the form without **Your name** or a model. | You are taken to what is missing. Nothing you typed is lost. |
+| Fill it in, open **Add a deadline, budget or notes**, then send it. | The tracking page shows the same picture, your progress and the link to keep. |
+| Send a message, then answer it as the owner. | Your own messages are on the right and the workshop's are on the left. The owner sees the reverse. |
+| As the owner, open **Applications**. Add an address to Bambu Studio. | **Open Bambu Studio** appears and opens that address in a new tab. |
+| Open a project's **Plan** tab and choose **Link a document** under **Onshape documents**. Try another site's address, then an Onshape one. | The first is refused with a reason. The second is listed here and on the **Applications** page. |
+
+## Project options and server readings (0.4.0)
+
+```sh
+npm run build
+MAKERHUB_DEMO_PORT=4187 MAKERHUB_DEMO_BACKUP=1 npm run demo
+```
+
+Open [the demo on port 4187](http://127.0.0.1:4187) and sign in as `owner` with the demo password printed in the terminal. Run the steps at desktop and phone widths. The demo makes one real backup of its synthetic workspace.
+
+| Step | Expected result |
+| --- | --- |
+| Open **Projects**. Right-click **Sensor enclosure** on desktop, or tap its **Options** button on a phone. | The menu offers **Open project**, **Edit project** and **Archive project**. It fits within the window. |
+| With the menu open, use the arrow keys, then Escape. | Focus moves between actions, and Escape returns focus to the options button. |
+| Choose **Archive project**. | The card leaves **Current projects** and MakerHub confirms that it moved to Archived. |
+| Choose **Archived** in the filter. Switch between **Cards**, **List** and **Board**. | The project is visible in each view and its options still open. |
+| Choose **Edit project** and set **Status** to **Testing**. Save, close the detail and return to **Current projects**. | **Sensor enclosure** is back. Its tasks and details are still present. |
+| Open **Overview** and find **Storage and backups**. | Available storage is measured on the demo's disk, and the latest backup has a time and age. |
+| Repeat without `MAKERHUB_DEMO_BACKUP`. Sign in as `friend` in a private window. | The owner's demo says the backup folder is unconfigured. The friend sees their own requests. |
+
+### Short owner check after installation
+
+Use the options button on your archived test project to open it from the **Archived** filter. Set the filter back to **Current projects** to put it out of view. On **Overview**, check that **Storage and backups** shows a disk reading and a recent backup after installation.
+
+## Owner Google sign-in (0.4.0)
+
+For local QA, run `npm run build` and then `MAKERHUB_GOOGLE_QA=1 MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npx playwright test -g 'the owner connects Google'`. Each browser starts its own demo on a spare port with a synthetic Google account. The test saves screenshots in the temporary browser results folder. It uses the Google account chooser's address and a simulated provider response.
+
+| Step | Expected result |
+| --- | --- |
+| Open the sign-in page before linking Google. | The workshop password form is available. |
+| Sign in as owner, then open **Settings → Sign-in → Connect Google**. Cancel at Google. | You return to the Sign-in tab with a message and can try again. |
+| Choose **Connect Google** again and complete the chooser. | The Sign-in tab confirms the connection and displays the email address. |
+| Sign out and choose **Continue with Google**, then choose an unconnected account. | The login page explains why you are still signed out. |
+| Untick **Keep me signed in on this device** and continue with the connected account. | The workshop opens with a 12-hour session. With the box ticked, the session lasts 30 days. |
+| Return to **Settings → Sign-in → Disconnect Google** and confirm. Sign out. | The Google button disappears. The password form is available. |
+
+### Short owner check for Google
+
+Google was connected and checked on the GS65 in desktop Chrome. On a phone over mobile data, check that **Continue with Google** shows the coloured G, then choose it and confirm that your workshop opens.
+
+## Payments, photos and pictures (0.3.0)
 
 This version adds payment records, photos of finished prints, your own pictures, requests with several filaments and a picture for every project. The agent walked it on 31 December 2026 in Chrome at 1440 and 390 pixels wide, with made-up records, in light and dark. The steps below and the 19 older steps from version 0.2.1 are scripted.
 

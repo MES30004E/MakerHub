@@ -8,7 +8,7 @@ Every planned feature, sorted into versions. The first version not yet released 
 2. **Build.** The agent builds and tests those features and updates the documents.
 3. **Automated checks.** Every check in [AGENTS.md](../AGENTS.md) passes.
 4. **QA.** The agent works through [the QA checklist](QA.md) in a real browser at desktop and phone sizes, looks at every screen and fixes what it finds. The owner then does the short check at the top of the checklist and reports problems.
-5. **Fix and repeat.** The agent fixes what QA found and the owner checks those parts again.
+5. **Fix and repeat.** The agent fixes what QA found, commits and pushes each verified checkpoint on the working branch, and leaves the owner a short check.
 6. **Release.** With the owner's go-ahead, the version number is raised, the work is committed, merged into `main` and tagged.
 7. **Discuss.** New ideas go into this file, the order is reviewed and the next version starts.
 
@@ -29,8 +29,8 @@ The order puts work first if it finishes something already started, is needed by
 | 0.2.0 | Buy parts for projects, and take and price requests from friends | Released locally on 30 December 2026 |
 | 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
-| 0.4.0 | Run MakerHub on the GS65, online, with real data | Online with an empty workspace since 31 December 2026; real data and a second backup place to follow |
-| 0.5.0 | Open the design and slicing tools from MakerHub | Partly needs approval |
+| 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
+| 0.5.0 | Open the design and slicing tools from MakerHub | Applications page and Onshape links are on the GS65. Slicer import is verified locally. Streaming and shared folders need approval. |
 | 0.6.0 | Let friends reach it from their own devices | Needs approval |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
@@ -57,35 +57,46 @@ The owner chose visible balances and refunds. Ideas left for later: PayNow detai
 
 ### 0.4.0: Real use on the GS65
 
-This comes before more features because the GS65 is untested, and real use shows what matters next. Until then, backups are the only protection for real data on this Mac.
+MakerHub is online on the GS65. A restore rehearsal and an off-server backup copy are still pending before moving real workshop data.
 
 1. Put MakerHub online from the GS65 over IPv6 with HTTPS, sharing the web server already there. The owner chose on 31 December 2026 to put their own sign-in online too. The app changes and [scripts](DEPLOYMENT.md#online-from-the-gs65) are built, and the owner ran them on 31 December 2026. Still to do: rehearse a restore there.
-   - The owner then asked for passkeys and a way back in after forgetting the password. Both are built into MakerHub, with a change-password form, and wait for the next `install`. Supabase is not used for the owner's sign-in: its free projects pause when quiet, its passkeys are experimental and reset emails need another provider.
+   - Passkeys, recovery codes and the change-password form are in the GS65 build. The owner confirmed passkey sign-in. The owner also sent a test request, rejected it from the workshop and saw **Rejected** on the tracker.
+   - Owner-only Google sign-in is configured on the GS65. Linking and signing in again succeeded against Google's Personal mode in desktop Chrome. A mobile-data check is pending. [Setup guide](DEPLOYMENT.md#owner-google-sign-in)
 2. Import the original private workbook. **Needs the owner's file.**
 3. Move real workshop data. **Needs approval.**
 4. A second copy of the backups away from the GS65, on the Synology NAS once it can be reached. The daily backup is part of the scripts, but it stays on the same disk. **Needs approval.**
-5. Show server storage and backup age on the dashboard, using real readings only.
+5. Show server storage and backup age on the dashboard, using real readings only. Built and verified locally. The GS65 check follows installation.
+6. Fix the default Projects view so archived projects stay out of the way. Make project actions available by right-click and from a visible options button that works by touch and keyboard. Built and verified locally.
+7. **Refurbish the friends' request page.** The owner finds it plain. Make the form and the tracking page more visual and easier to fill in. Built and verified locally: the request is drawn in its own colours as the friend fills it in, optional questions are folded away, and messages read like a chat.
 
 To settle before real data goes in: where the second copy of the backups is kept.
 
 ### 0.5.0: Workshop applications
 
-1. **Applications page.** Open Bambu Studio, FreeCAD, Onshape and Blender from MakerHub. Onshape is an external site and Blender stays on the Mac. The page can be built locally.
-2. **Onshape links.** Attach Onshape document links to a project. Investigate embedding separately. This can be built locally.
+1. **Applications page.** Open Bambu Studio, FreeCAD, Onshape and Blender from MakerHub. Built and verified locally. Onshape opens its own site. Bambu Studio and FreeCAD open at an address the owner saves, so they wait for item 3. Blender stays on the Mac and only has a reminder, because this website cannot start it.
+2. **Onshape links.** Attach Onshape document links to a project. Built and verified locally, up to 20 for each project. Showing Onshape inside MakerHub is not possible: on 1 January 2027 its site refused to be framed by other sites (`X-Frame-Options: SAMEORIGIN`).
 3. **Streaming.** Run Bambu Studio and FreeCAD on the GS65 with the [LinuxServer Bambu Studio](https://docs.linuxserver.io/images/docker-bambustudio/) and [FreeCAD](https://docs.linuxserver.io/images/docker-freecad/) containers. Keep both owner-only on the private network: the FreeCAD image has no authentication by default, and the Bambu Studio page warns that its container has privileged access to the host. P2S networking and GS65 graphics performance are untested. Start each application only when needed, to save memory and power. **Needs approval and 0.4.0.**
 4. **Shared folder.** A restricted folder between MakerHub and those applications, and NAS storage. **Needs approval and 0.4.0.**
-5. **Slicer results.** Copy print time and filament use from Bambu Studio into the print job and its quote. The figures can already be typed in; this version looks at importing them.
+5. **Slicer results.** Preview time and filament weight from a Bambu Studio sliced 3MF in the print-job and quote forms. Choose one plate or all sliced plates and enter the number of copies they produce. Confirm the per-copy figures before applying them. A queued job starts with the quote's estimates and source. Built locally with synthetic exports.
 
 ### 0.6.0: Friends online
 
-Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This version is for friends without IPv6, and for when the GS65 is off. [The portal notes](CLOUD.md) describe what guests change there.
+Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This version is for friends without IPv6 and friends who want an account. [The portal notes](CLOUD.md) describe what guests change there.
 
-1. A way in for friends without IPv6. Try Tailscale Funnel first, then the public request portal and hosted Supabase, with limits and a bot check. **Needs approval.**
+1. **A way in for friends without IPv6, at the same address.** The owner's home connection has no public IPv4 address, and the owner wants to keep the DuckDNS names. That rules out Tailscale Funnel, which [only uses `ts.net` names](https://tailscale.com/docs/features/tailscale-funnel). The choice is a small server with a public IPv4 address that passes port 443 to the GS65 over Tailscale. HTTPS stays on the GS65, so the relay cannot read traffic, and IPv6 visitors still connect directly. It can serve every site on the GS65. **Needs approval, and an account the owner creates.**
+   - First candidate: [Oracle Cloud's Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) server. It includes one public IPv4 address, up to 50 Mbps on the small shape and 10 TB out a month. It must be made in the account's home region, so choose Singapore at sign-up. Capacity can run out.
+   - Main risk: Oracle may take back free servers it counts as idle, and a quiet relay fits that description. Settle this before relying on it, and compare a cheap paid server.
+   - The relay must pass on each visitor's real address with the PROXY protocol, and Caddy must accept it only from the relay. Otherwise everyone on IPv4 shares one sign-in lock and one request limit.
+   - The GS65's DuckDNS job clears the IPv4 address on its first run. It must set the relay's address instead, for each name.
+   - The public request portal with hosted Supabase stays a later option, for when the GS65 is off.
 2. Real Google or Apple sign-in for friends who want an account. **Needs approval.**
-3. Notifications for a new request, reply or accepted quote.
-4. Make MakerHub installable on a phone's home screen.
+3. **Named accounts and existing requests.** Give the owner a named identity while preserving workshop access. Let friends attach an existing guest request to their own signed-in account using evidence they control that request, such as its current tracking link. Keep its quote, messages and status history. Agree the transfer rules before moving real requests.
+4. **My print requests.** Give each signed-in friend a list of their current and past requests with status and a way to open each one. Explore whether a short, single-use pairing code adds convenience. It must be bound to an existing verified request or account and cannot grant access by itself.
+5. **Welcome tutorial.** Offer a short, skippable tour on the first successful sign-in after account creation. Tailor it to owners and requesters and let each person restart it from Help.
+6. Notifications for a new request, reply or accepted quote.
+7. Make MakerHub installable on a phone's home screen.
 
-Any publication, paid service or public endpoint needs approval. If MakerHub takes paid orders, check GitHub Pages' limits on commercial sites before hosting the portal there.
+The owner has authorised Git pushes for verified checkpoints. Deployments, paid services and new public endpoints need approval. If MakerHub takes paid orders, check GitHub Pages' limits on commercial sites before hosting the portal there.
 
 ### 0.7.0: Stock and projects
 
@@ -104,6 +115,8 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 11. Use several spools in one print job, with stock taken from each.
 12. Register a free Openverse key for more photo searches a day. It needs an account.
 13. Make project pictures with an image generator. It needs a paid service, so the owner decides first.
+14. **Project removal and request history.** Add recoverable project removal that keeps linked stock and purchase history. Let owners clear finished, rejected or cancelled requests from the active list and reopen them from History with their messages, quotes and payment records. Keep existing tracking links working.
+15. **Record options.** Extend the project right-click menu and visible options button to other records, starting with print requests. Show the actions available for each record and its current status.
 
 ## Not in a version yet
 
