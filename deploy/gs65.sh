@@ -10,7 +10,7 @@
 #   bash deploy/gs65.sh fetch     copy the newest backup to this Mac and check that it can be restored
 #   bash deploy/gs65.sh remove    take it down; records and backups stay on the server
 # .local/gs65.env, which Git ignores, holds MAKERHUB_SERVER (user@address), MAKERHUB_SITE (name.duckdns.org)
-# and MAKERHUB_TIMEZONE (such as Asia/Singapore).
+# and MAKERHUB_TIMEZONE (such as Asia/Singapore). MAKERHUB_BACKUPS, if set, is the folder fetch keeps its copies in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command=${1:-}
@@ -21,6 +21,9 @@ case $command in preview|install|open|close|password|google|status|fetch|remove)
 if [ "$command" = fetch ] && ! node -e "import('./server/backup.mjs').catch(() => process.exit(1))" 2>/dev/null; then
   echo "STOPPED: this Mac needs Node 24 and this folder's packages to check a backup. Run npm install here first."; exit 1
 fi
+# Without that setting, beside this folder, so copies use its drive and Git never sees them.
+kept=${MAKERHUB_BACKUPS:-$(cd .. && pwd -P)/MakerHub backups}
+if [ "$command" = fetch ] && [ ! -d "$(dirname "$kept")" ]; then echo "STOPPED: $(dirname "$kept") is missing. Is its drive connected?"; exit 1; fi
 work=$(mktemp -d -t mh)
 scratch=
 connection=(-o ControlPath="$work/s" -o ControlMaster=auto -o ControlPersist=600)
@@ -50,9 +53,8 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -cf - "${files[@]}" | ssh "${conne
 ssh -t "${connection[@]}" "$MAKERHUB_SERVER" "bash makerhub-upload/server.sh $command $MAKERHUB_SITE $stamp $MAKERHUB_TIMEZONE"
 [ "$command" = fetch ] || exit 0
 
-# Beside this folder, so copies and working files use its drive, and Git never sees them.
+# Working files go beside the copies, so they use the same drive.
 umask 077
-kept="$(cd .. && pwd -P)/MakerHub backups"
 stop() { echo "STOPPED: $1. Copies fetched earlier were not touched."; exit 1; }
 mkdir -p "$kept" && chmod 700 "$kept"
 scratch=$(mktemp -d "$kept/.working.XXXXXXXX")

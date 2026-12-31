@@ -6,7 +6,7 @@
 | --- | --- |
 | On the Mac, run `bash deploy/gs65.sh fetch`. | It asks for the server password, then says when the newest backup was made, that it can be restored, and what it holds. |
 | Compare the counts with MakerHub. | They match what was there when the backup was made. |
-| Open the `MakerHub backups` folder beside the project folder. | There is a folder for that backup. Running the command again does not add a second one. |
+| Open the folder it names. | There is a folder for that backup. Running the command again does not add a second one. |
 
 ## Applications inside MakerHub and deleting projects (0.5.0)
 

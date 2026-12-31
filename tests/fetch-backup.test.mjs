@@ -107,3 +107,19 @@ test('an unfinished backup is passed over and an old one is pointed out',async t
   assert.equal(none.ok,false);
   assert.match(none.output,/no finished backup/);
 });
+
+test('copies go where the private settings say, and nowhere if that place is missing',async t => {
+  const { run,copies,at,leftovers } = await computers(t);
+  const settings = at('mac/.local/gs65.env'),chosen = at('Application Support/MakerHub/backups');
+  writeFileSync(settings,readFileSync(settings,'utf8') + "MAKERHUB_BACKUPS='" + chosen + "'\n");
+  const missing = run();
+  assert.equal(missing.ok,false);
+  assert.match(missing.output,/STOPPED: .*Application Support\/MakerHub is missing/);
+  assert.equal(existsSync(at('ssh.log')),false,'it says so before asking for a password');
+  mkdirSync(at('Application Support/MakerHub'),{ recursive:true });
+  const result = run();
+  assert.ok(result.ok,result.output);
+  assert.deepEqual(readdirSync(chosen),[newest]);
+  assert.deepEqual(copies(),[],'nothing goes in the usual place');
+  assert.deepEqual(leftovers(),[]);
+});

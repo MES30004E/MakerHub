@@ -78,7 +78,7 @@ Until [the NAS copy](plans/nas-backup.md) exists, run this on the Mac now and th
 bash deploy/gs65.sh fetch
 ```
 
-It asks for the server password like the other commands. It copies the newest finished backup, restores it into a temporary folder, opens it, says how many projects, requests, stock items and files it holds, and removes the temporary folder. Only a backup that passes is kept, in a `MakerHub backups` folder beside this project folder. The copies and the working files stay on that drive, as the owner asked, and off the Mac's internal disk. Git never sees them. It warns when the newest backup is two or more days old.
+It asks for the server password like the other commands. It copies the newest finished backup, restores it into a temporary folder, opens it, says how many projects, requests, stock items and files it holds, and removes the temporary folder. Only a backup that passes is kept, in the folder named by `MAKERHUB_BACKUPS` in `.local/gs65.env`. Without that setting it is a `MakerHub backups` folder beside this project folder. The working files go there too, so nothing large lands on the Mac's internal disk. Git never sees them. It warns when the newest backup is two or more days old.
 
 It changes nothing on the server and needs no update there first. Nothing is deleted from the Mac except an earlier copy of the same backup. The copies hold friends' names and contact details and are not encrypted, so anyone who can open the drive can read them. Remove old ones when they are not needed.
 
