@@ -15,11 +15,11 @@ const maxGuestFiles = 3;
 const maxPhotos = 10;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const allowed = new Set(['.stl','.3mf','.obj','.step','.stp','.blend','.pdf','.jpg','.jpeg','.png','.webp','.txt','.csv','.zip','.kicad_pcb','.kicad_sch','.ino','.scad']);
+const allowed = new Set(['.stl','.3mf','.obj','.step','.stp','.blend','.pdf','.jpg','.jpeg','.png','.webp','.txt','.csv','.zip','.kicad_pcb','.kicad_sch','.ino','.scad','.fcstd']);
 const model = new Set(['.stl','.3mf','.obj','.step','.stp']);
 const photo = new Set(['.jpg','.jpeg']);
 const picture = new Set(['.png','.jpg','.jpeg','.webp']);
-const modelAttachments = new Set([...model,'.blend','.scad','.png','.jpg','.jpeg','.webp']);
+const modelAttachments = new Set([...model,'.blend','.scad','.fcstd','.png','.jpg','.jpeg','.webp']);
 
 function checkTarget(db, actor, target, id) {
   referenceId(id);
@@ -86,6 +86,7 @@ function validateContent(name, bytes, target) {
     '.webp': () => text.startsWith('RIFF') && head.subarray(8, 12).toString() === 'WEBP',
     '.pdf': () => text.startsWith('%PDF-'),
     '.zip': () => head.subarray(0, 4).equals(Buffer.from('504b0304', 'hex')),
+    '.fcstd': () => head.subarray(0, 4).equals(Buffer.from('504b0304', 'hex')),
     '.3mf': () => head.subarray(0, 4).equals(Buffer.from('504b0304', 'hex')),
     '.stl': () => /^solid\s/i.test(text) || (bytes.length >= 84 && bytes.readUInt32LE(80) * 50 + 84 === bytes.length),
     '.step': () => text.startsWith('ISO-10303-21'),

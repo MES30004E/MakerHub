@@ -28,6 +28,7 @@ import { PurchaseSplit } from './purchase-split';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
 import { CsvImport, SettingsPage } from './settings';
+import { HasApplications } from './shared-files';
 import { SlicerImport } from './slicer-import';
 import { CostBreakdown, Empty, Feedback, Form, Modal, Pill } from './ui';
 import { NewWorkspace, WorkspaceAdministration, WorkspaceLinks, WorkspaceMenu } from './workshops';
@@ -208,8 +209,8 @@ function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme:
       .then(publish).catch(err => setFailure(errorText(err)))}>Sign out</button>
   </main>;
   const actor = { ...session.actor, role:workshop.role };
-  return <Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} />;
+  return <HasApplications value={Boolean(session.applications)}><Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} /></HasApplications>;
 }
 
 function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {

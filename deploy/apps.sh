@@ -57,7 +57,7 @@ start() {
     code=$(printf 'user = "makerhub:%s"\n' "$password" | curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 -K - "http://127.0.0.1:$port/" 2>/dev/null)
     if [ "$code" = 200 ]; then
       # It must also refuse someone without the password.
-      if [ "$(curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/" 2>/dev/null)" = 401 ]; then say "$app" ready; return; fi
+      if [ "$(curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/" 2>/dev/null)" = 401 ]; then share; say "$app" ready; return; fi
       "$docker" rm -f "makerhub-$app" >/dev/null 2>&1
       say "$app" "failed $name answered without a password, so it was stopped."
       return
@@ -79,6 +79,9 @@ go_back() {
   return 0
 }
 
+# MakerHub reaches the shared folder through its group. A desktop can take the folder back when it starts.
+share() { chown 1000:$reader "$exchange" && chmod 2770 "$exchange"; }
+
 settle() {
   local app=$1 state
   state=$(cat "$base/state/$app" 2>/dev/null)
@@ -95,6 +98,7 @@ settle() {
 }
 
 # Someone may change their mind while a desktop starts, so look again until nothing is left to do.
+share
 for round in 1 2 3 4 5; do
   changed=no
   if go_back bambustudio; then changed=yes; fi

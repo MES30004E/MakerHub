@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Download, Eye, File, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
+import { useContext, useEffect, useState, type FormEvent } from 'react';
+import { Download, Eye, File, RotateCcw, Search, Send, Trash2, Upload } from 'lucide-react';
 import { apiUrl, api, dateLabel, errorText, label, patch, post, uploadPath, type Attachment, type Model, type WorkRecord, type Workspace } from './api';
 import { Empty, Feedback, FileInput, Modal } from './ui';
 import { ModelPreview } from './model-preview';
+import { canShare, HasApplications, Sent, SharedPicker } from './shared-files';
 
-const supported = '.stl,.3mf,.obj,.step,.stp,.blend,.pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.zip,.kicad_pcb,.kicad_sch,.ino,.scad';
+const supported = '.stl,.3mf,.obj,.step,.stp,.blend,.pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.zip,.kicad_pcb,.kicad_sch,.ino,.scad,.fcstd';
 export const modelFormats = '.stl,.3mf,.obj,.step,.stp';
-const libraryFormats = modelFormats+',.blend,.scad,.png,.jpg,.jpeg,.webp';
+const libraryFormats = modelFormats+',.blend,.scad,.fcstd,.png,.jpg,.jpeg,.webp';
 const origins: Record<string,string> = { photos:'Shared photo',bom:'Needed part',component_specs:'Component specification' };
 const raster = /\.(png|jpe?g|webp)$/i;
 
@@ -27,6 +28,8 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
   const [trash, setTrash] = useState<Attachment>();
   const [link, setLink] = useState('');
   const [category, setCategory] = useState('projects');
+  const [sent, setSent] = useState('');
+  const hasApplications = useContext(HasApplications);
   const path = target && id ? 'files?' + new URLSearchParams({ target,id }) : 'files';
   useEffect(() => {
     const controller = new AbortController();
@@ -50,6 +53,20 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
       setFresh(value => value + 1);
       setNotice(saved.name + ' · version ' + saved.version + ' is available.');
     } catch (error) { setError(errorText(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function bring(name: string) {
+    setError('');setNotice('');setSent('');
+    const saved = await post<Attachment>('files/import',{ target:target ?? category,id:id ?? link,name });
+    setFresh(value => value + 1);
+    setNotice(saved.name + ' · version ' + saved.version + ' is available.');
+  }
+
+  async function send(row: Attachment) {
+    setBusy(true);setError('');setNotice('');setSent('');
+    try { setSent((await post<{ name: string }>('files/' + row.id + '/share')).name); }
+    catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
 
@@ -104,6 +121,7 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
   return <div className="file-manager">
     {!target && <div className="page-heading"><div><h1>Files</h1><p>Versioned attachments for your projects, parts and prints.</p></div></div>}
     <Feedback error={error}>{notice}</Feedback>
+    {sent && <Sent name={sent} />}
     {canUpload && <form className="file-upload panel" onSubmit={upload}>
       {!target && <div className="form-grid">
         <label className="field">Link to<select value={category} onChange={event => { setCategory(event.target.value);setLink(''); }}><option value="projects">Project</option><option value="inventory">Inventory part</option><option value="prints">Print job</option></select></label>
@@ -112,7 +130,9 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
       <div className="upload-controls">
         <FileInput key={key} label={target === 'requests' ? 'Choose a model file' : target === 'models' ? 'Choose a model or thumbnail' : 'Choose an attachment'} onChange={setFile} accept={target === 'requests' ? modelFormats : target === 'models' ? libraryFormats : supported} disabled={busy} />
         <button className="button primary" disabled={busy || !file || (!id && !link)}><Upload size={16} />{busy ? 'Uploading…' : 'Upload'}</button>
-      </div><small className="muted-text">Up to 20 MiB per file.</small>
+      </div>
+      {owner && <SharedPicker action="Add" disabled={busy || (!id && !link)} pick={bring} />}
+      <small className="muted-text">Up to 20 MiB per file.</small>
     </form>}
     {Boolean(files?.length) && <div className="toolbar">
       <label className="filter-search"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} aria-label="Search attachments" placeholder="Search files" /></label>
@@ -124,6 +144,7 @@ export function FileManager({ target, id, data, owner = true, canUpload = true, 
           {raster.test(row.name) && !row.deletedAt ? <img className="file-thumb" alt="" loading="lazy" src={apiUrl('files/' + row.id + '?preview=1')} /> : <File size={18} />}<span className="row-copy"><strong>{row.name}</strong><small>{!target && origins[row.target] && origins[row.target] + ' · '}Version {row.version} · {(row.size / 1024).toFixed(1)} KiB · {dateLabel(row.createdAt)}</small><small className="hash" title={row.hash}>SHA-256 {row.hash.slice(0,12)}…</small>{!!row.identicalModels?.length && <small>Identical file in {row.identicalModels.map(record => record.name).join(', ')}</small>}</span>
           <div className="inline-actions">
             {!row.deletedAt && (raster.test(row.name) || (row.target === 'models' && /\.stl$/i.test(row.name))) && <button className="icon-button" aria-label={'Preview ' + row.name} onClick={() => setPreview(row)}><Eye size={17} /></button>}
+            {owner && hasApplications && !row.deletedAt && canShare(row.name) && <button className="icon-button" aria-label={'Send ' + row.name + ' to FreeCAD and Bambu Studio'} title="Send to FreeCAD and Bambu Studio" disabled={busy} onClick={() => void send(row)}><Send size={17} /></button>}
             {!row.deletedAt && <a className="icon-button" aria-label={'Download ' + row.name} href={apiUrl('files/' + row.id)}><Download size={17} /></a>}
             {record && !row.deletedAt && raster.test(row.name) && <button className="button" disabled={busy} onClick={() => void setPicture(row)}>{record.coverFileId === row.id ? 'Remove picture' : 'Use as picture'}</button>}
             {model && !row.deletedAt && raster.test(row.name) && <button className="button" disabled={busy} onClick={() => void setModelThumbnail(row)}>{model.thumbnailId === row.id ? 'Remove thumbnail' : 'Use as thumbnail'}</button>}

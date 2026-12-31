@@ -646,6 +646,50 @@ test('a web page opened by Bambu Studio has a way back',async ({ page,desktopDem
   expect(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
+test('files go to the applications and come back without a download',async ({ page,desktopDemo },testInfo) => {
+  if (process.env.MAKERHUB_APPS_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  const capture = async (name: string) => { if (process.env.MAKERHUB_APPS_QA) await page.screenshot({ path:testInfo.outputPath(name + '.png') }); };
+  const problems: string[] = [];
+  page.on('pageerror',error => problems.push(error.message));
+  await page.goto(desktopDemo);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await navigate(page,'Projects');
+  await page.getByRole('button',{ name:/^Sensor enclosure/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{ name:'Files',exact:true }).click();
+  await dialog.getByLabel('Choose an attachment').setInputFiles({ name:'lid.stl',mimeType:'model/stl',buffer:Buffer.from('solid lid\nendsolid lid\n') });
+  await dialog.getByRole('button',{ name:'Upload',exact:true }).click();
+  await dialog.getByRole('button',{ name:'Send lid.stl to FreeCAD and Bambu Studio' }).click();
+  await expect(dialog.getByText('lid.stl is ready for your applications.')).toBeVisible();
+  await expect(dialog.getByRole('link',{ name:'Open Bambu Studio' })).toHaveAttribute('href',/#applications\?open=bambustudio$/);
+  await capture('share-sent');
+
+  // The stand-in for Bambu Studio leaves a sliced file next to it.
+  await dialog.getByRole('button',{ name:'Get from FreeCAD or Bambu Studio' }).click();
+  const saved = dialog.getByRole('region',{ name:'Files from FreeCAD or Bambu Studio' });
+  await expect(saved.getByRole('listitem')).toHaveCount(2);
+  await capture('share-list');
+  await saved.getByRole('button',{ name:'Add sliced.3mf' }).click();
+  await expect(dialog.getByText('sliced.3mf · version 1 is available.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole('button',{ name:'Close',exact:true }).click();
+
+  await navigate(page,'Print queue');
+  await page.getByRole('button',{ name:'New print job' }).click();
+  await dialog.getByText('Import sliced 3MF',{ exact:true }).click();
+  await dialog.getByRole('button',{ name:'Get from Bambu Studio' }).click();
+  await expect(dialog.getByRole('region',{ name:'Files from Bambu Studio' }).getByRole('listitem')).toHaveCount(1);
+  await dialog.getByRole('button',{ name:'Use sliced.3mf' }).click();
+  await dialog.getByLabel('Copies represented by this selection').fill('2');
+  await expect(dialog.locator('.slicer-totals').last()).toContainText('Per copy 6 g filament');
+  await capture('share-slicer');
+  await dialog.getByRole('button',{ name:'Use slicer estimates' }).click();
+  await expect(dialog.getByText('Slicer estimates copied into the form.')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('the owner links Onshape documents to a project',async ({ page }) => {
   await signIn(page,'owner');
   await navigate(page,'Applications');

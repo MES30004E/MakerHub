@@ -183,7 +183,7 @@ test('installing gives the applications their own addresses once MakerHub is onl
   const caddy = () => read('volume/sites/makerhub.caddy');
   assert.match(run('install').output,/can be opened from Applications/);
   assert.equal(existsSync(at('volume/sites/makerhub.caddy')),false,'nothing goes online by itself');
-  assert.match(read('docker.log'),/-e MAKERHUB_APPS_DIR=\/apps -v \S+\/apps\/wanted:\/apps\/wanted -v \S+\/apps\/state:\/apps\/state:ro/);
+  assert.match(read('docker.log'),/-e MAKERHUB_APPS_DIR=\/apps -v \S+\/apps\/wanted:\/apps\/wanted -v \S+\/apps\/state:\/apps\/state:ro -v \S+\/opt\/makerhub-apps\/exchange:\/apps\/shared/);
   assert.match(read('usr/local/sbin/makerhub-apps'),/^site=workshop-test\.duckdns\.org$[^]*^zone=Asia\/Singapore$/m);
   assert.match(read('etc/systemd/system/makerhub-apps.path'),/PathChanged=\S+\/opt\/makerhub\/apps\/wanted/);
   assert.ok(run('open').ok);

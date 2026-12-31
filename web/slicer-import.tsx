@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { slicedPlates } from '../shared/sliced-file.mjs';
+import { fetchShared, SharedPicker } from './shared-files';
 import { Feedback, FileInput } from './ui';
 
 type SlicedPlate = ReturnType<typeof slicedPlates>[number];
@@ -72,6 +73,7 @@ export function SlicerImport({ disabled, change }: { disabled: boolean; change: 
     <div className="slicer-import-body">
       <p className="muted-text">Choose a sliced export from Bambu Studio to fill in print time and filament weight.</p>
       <FileInput label="Choose sliced 3MF" accept=".3mf" onChange={file => void choose(file)} disabled={disabled} />
+      <SharedPicker from="Bambu Studio" only={/\.3mf$/i} action="Use" disabled={disabled} pick={async name => choose(await fetchShared(name))} />
       {pending && <p role="status">Reading slicer estimates…</p>}
       <Feedback error={error} />
       {plates.length > 0 && <>

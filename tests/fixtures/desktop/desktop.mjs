@@ -41,7 +41,7 @@ export async function fakeDesktop(password) {
 /** Stands in for the job on the server: starts and stops the desktop when MakerHub asks. */
 export async function fakeHost({ watch = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(),'makerhub-apps-'));
-  for (const folder of ['wanted','state']) mkdirSync(join(directory,folder));
+  for (const folder of ['wanted','state','shared']) mkdirSync(join(directory,folder));
   const password = 'synthetic-desktop-password';
   const desktop = await fakeDesktop(password);
   const say = (app,state) => writeFileSync(join(directory,'state',app),state + '\n');

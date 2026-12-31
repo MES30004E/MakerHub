@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { HttpError } from './domain.mjs';
 import { digest } from './files.mjs';
+import { sharedFiles } from './shared-files.mjs';
 
 // `label` goes in front of MakerHub's own address. Each application has its own, so its page cannot act as MakerHub.
 const applications = [
@@ -107,6 +108,11 @@ export function appStreams(registry,address,{ directory = null,ports = {} } = {}
   }
 
   return {
+    available:() => configured,
+    shared() {
+      if (!configured || !existsSync(join(directory,'shared'))) throw new HttpError(409,'The shared folder is not set up on this server yet.');
+      return sharedFiles(join(directory,'shared'));
+    },
     overview:() => applications.map(view),
     act,
     recheck,

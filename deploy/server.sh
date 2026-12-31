@@ -87,7 +87,7 @@ run_app() {
   if sudo test -s "$private/google.conf"; then
     runtime+=(-e MAKERHUB_GOOGLE_CONFIG=/run/makerhub/google.conf -v "$private/google.conf:/run/makerhub/google.conf:ro")
   fi
-  if sudo test -d $apps/state; then runtime+=(-e MAKERHUB_APPS_DIR=/apps -v "$apps/wanted:/apps/wanted" -v "$apps/state:/apps/state:ro"); fi
+  if sudo test -d $apps/state; then runtime+=(-e MAKERHUB_APPS_DIR=/apps -v "$apps/wanted:/apps/wanted" -v "$apps/state:/apps/state:ro" -v /opt/makerhub-apps/exchange:/apps/shared); fi
   dock rm -f makerhub >/dev/null 2>&1
   dock run -d --name makerhub --init --restart unless-stopped --network host --read-only --tmpfs /tmp --user $owner:$owner \
     --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128 --log-opt max-size=5m --log-opt max-file=2 \
@@ -133,7 +133,7 @@ applications() {
     return 1
   fi
   sudo mkdir -p $apps/wanted $apps/state /opt/makerhub-apps/exchange || return 1
-  sudo chmod 700 /opt/makerhub-apps && sudo chown 1000:1000 /opt/makerhub-apps/exchange && sudo chmod 770 /opt/makerhub-apps/exchange || return 1
+  sudo chmod 700 /opt/makerhub-apps && sudo chown 1000:$owner /opt/makerhub-apps/exchange && sudo chmod 2770 /opt/makerhub-apps/exchange || return 1
   sudo chmod 700 $apps && sudo chown $owner:$owner $apps/wanted && sudo chmod 700 $apps/wanted || return 1
   sudo chown 0:$owner $apps/state && sudo chmod 750 $apps/state || return 1
   sed -e "s/^site=SITE\$/site=$site/" -e "s|^zone=ZONE\$|zone=$zone|" "$upload/apps.sh" | put /usr/local/sbin/makerhub-apps 755 || return 1

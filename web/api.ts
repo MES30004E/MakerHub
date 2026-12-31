@@ -11,7 +11,7 @@ export type Collection = 'projects' | 'tasks' | 'inventory' | 'bom' | 'purchases
 export type Section = 'overview' | Collection | 'requests' | 'files' | 'settings' | 'purchase-assistant' | 'models' | 'applications';
 export type Actor = { username: string; role: 'owner' | 'friend'; requester?:boolean };
 export type WorkshopSummary = { id: string; name: string; role: Actor['role']; archivedAt: string | null };
-export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean; passkeys?:boolean; google?:boolean };
+export type Session = { actor: Actor | null; demo: boolean; workspaces?: WorkshopSummary[]; requesterAuth?:boolean; passkeys?:boolean; google?:boolean; applications?:boolean };
 
 export function apiUrl(path: string) {
   const url = new URL('/api/' + path,location.origin);

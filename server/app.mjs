@@ -191,7 +191,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
       if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered() };
-      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
+      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
     }
     if (kind === 'google' && !action) {
       const visitor = clientKey(req,trustProxy);
@@ -305,6 +305,13 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (kind === 'applications') {
       if (account.role !== 'owner') throw new HttpError(403,'Owner access is required.');
       if (method === 'GET' && !key) return json(res,200,streams.overview());
+      if (method === 'GET' && key === 'shared' && !action) return json(res,200,streams.shared().list());
+      if (method === 'GET' && key === 'download' && !action) {
+        const bytes = streams.shared().read(url.searchParams.get('name'),64 * 1024 * 1024);
+        res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+        res.writeHead(200,{ 'Content-Type':'application/octet-stream','Content-Length':bytes.length,'Content-Disposition':'attachment' });
+        return res.end(bytes);
+      }
       if (method === 'POST' && key && action) {
         await parseJson(req,1024);
         assertSession();
@@ -471,6 +478,18 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (method === 'GET' && key) return json(res,200,modelById(db,referenceId(key)));
       if (method === 'POST' && !key) return json(res,201,atomic(db,() => saveModel(db,input)));
       if (method === 'PATCH' && key) return json(res,200,atomic(db,() => saveModel(db,input,referenceId(key))));
+    }
+    // The applications belong to this computer's owner, who may not be the only owner of a workspace.
+    if (kind === 'files' && method === 'POST' && (key === 'import' ? !action : action === 'share')) {
+      if (account.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+      const shared = streams.shared();
+      if (key === 'import') {
+        const { target,id,name } = input;
+        const result = addFile(db,storageRoot,actor,target,id,name,shared.read(name,maxFile));
+        return json(res,result.status,result.value);
+      }
+      const { file,bytes } = download(db,storageRoot,actor,referenceId(key),false);
+      return json(res,200,shared.add(file.name,bytes));
     }
     if (kind === 'files') {
       if (method === 'GET' && !key) return json(res, 200, listFiles(db, actor, url.searchParams.get('target'), url.searchParams.get('id')));
