@@ -7,6 +7,7 @@ Use synthetic design files for the [first GS65 trial](DEPLOYMENT.md#private-bamb
 | Step | Expected result |
 | --- | --- |
 | Run `bash deploy/gs65-apps.sh freecad open`, set the desktop password if asked, and open its ready address in Chrome. | The browser asks for the desktop credentials. After sign-in as `makerhub`, FreeCAD responds to mouse and keyboard. |
+| Minimise the FreeCAD window, then click the blank stream area and press **Option+Tab** on the Mac. With a middle mouse button, also try restoring from the remote window list. | The FreeCAD window reappears in the same session with its open documents. |
 | Save the ready address under **Applications → FreeCAD** in MakerHub. | **Open FreeCAD** opens the forwarded address in a new tab on the Mac running the tunnel. |
 | Upload a synthetic STEP file through the **Files** sidebar, open it from `/config/shared` and export a mesh there. | The desktop can read and write the exchange folder. The sidebar can download the mesh to the Mac. |
 | Save your work, then press Enter in the launcher terminal. | The FreeCAD tab loses its connection and the launcher's `status` command reports that it is stopped. |
