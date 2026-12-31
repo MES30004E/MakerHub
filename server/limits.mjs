@@ -43,7 +43,7 @@ export function requestLimit() {
   };
 }
 
-export function signInLock(clock = Date.now) {
+export function signInLock(clock = Date.now,mistake = 'passwords') {
   const mistakes = new Map();
   const current = key => {
     const entry = mistakes.get(key);
@@ -55,7 +55,7 @@ export function signInLock(clock = Date.now) {
       if (!entry || entry.count < maxMistakes) return;
       const wait = Math.ceil((entry.end - clock()) / 1000);
       const minutes = Math.ceil(wait / 60);
-      const error = new HttpError(429,'Too many wrong passwords. Try again in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.'));
+      const error = new HttpError(429,'Too many wrong ' + mistake + '. Try again in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.'));
       error.retryAfter = wait;
       throw error;
     },

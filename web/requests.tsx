@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Inbox, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Archive, ArrowUpRight, Inbox, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { api, cash, dateLabel, errorText, label, num, post, str, uploadPath, type Actor, type Message, type Payments, type Pricing, type WorkRecord, type Workspace } from './api';
 import { linkDetails } from '../shared/model-link.mjs';
 import { count, input, materials, notes, select } from './fields';
@@ -8,6 +8,8 @@ import { acceptanceFields, QuoteEditor, QuoteOutcome, QuotePanel } from './quote
 import { RecordTable } from './collections';
 import { PaymentPanel } from './payments';
 import { PhotoPanel } from './photos';
+import { OptionsButton, RecordMenu, type MenuTarget } from './record-menu';
+import { DeleteRequest, isClosed } from './request-history';
 import { BuildPicture, PrintPicture, StageBar } from './pictures';
 import { FilamentList, filamentsOf, filamentText, RequestForm, weightPerCopy } from './request-form';
 import { CopyLink, Empty, ExternalLink, Feedback, Form, Modal, Pill } from './ui';
@@ -49,23 +51,61 @@ export function RequestMessages({ messages,viewer }: { messages: Message[]; view
 }
 
 const owed = 'Money owed';
+const past = 'History';
 
-export function RequestsPage({ rows, actor, open, create, share }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create?: () => void; share?: ReactNode }) {
+export function RequestsPage({ rows, actor, open, create, share, refresh }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create?: () => void; share?: ReactNode; refresh?: () => Promise<void> }) {
   const owner = actor.role === 'owner';
   const [filter, setFilter] = useState('');
-  const filtered = rows.filter(row => !filter || (filter === owed ? num(row,'due') > 0 : row.status === filter));
+  const [menu,setMenu] = useState<MenuTarget>();
+  const [deleting,setDeleting] = useState<WorkRecord>();
+  const [result,setResult] = useState<{ error?: string; message?: string }>({});
+  const [busy,setBusy] = useState(false);
+  const filterRef = useRef<HTMLSelectElement>(null);
+  const current = rows.filter(row => !row.clearedAt);
+  const cleared = rows.length - current.length;
+  const finished = owner ? current.filter(isClosed) : [];
+  // Money owed is shown wherever the request is, so clearing one never hides a debt.
+  const filtered = filter === owed ? rows.filter(row => num(row,'due') > 0) : filter === past ? rows.filter(row => row.clearedAt) : current.filter(row => !filter || row.status === filter);
+  async function move(list: WorkRecord[],step: 'clear' | 'restore') {
+    setBusy(true);setResult({});
+    try {
+      for (const row of list) await post('requests/' + row.id + '/' + step);
+      setResult({ message:(list.length === 1 ? label(list[0]) : list.length + ' requests') + (step === 'clear' ? ' moved to History.' : ' moved back to your list.') });
+    } catch (error) { setResult({ error:errorText(error) }); }
+    finally { await refresh?.();setBusy(false);filterRef.current?.focus(); }
+  }
+  function contextual(row: WorkRecord,event: MouseEvent<HTMLElement>) {
+    const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.project-options-trigger');
+    if (!anchor) return;
+    event.preventDefault();
+    setMenu({ row,anchor,point:event.clientX || event.clientY ? { x:event.clientX,y:event.clientY } : undefined });
+  }
   return <>
     <div className="page-heading"><div><h1>{owner ? 'Print requests' : 'My print requests'}</h1><p>{owner ? 'Review submissions and move approved work into the print queue.' : 'Send a model to the workshop and follow your request.'}</p></div>
       {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
     {share}
-    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">All statuses</option>{owner && <option>{owed}</option>}{[...new Set(rows.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}</select></label></div>}
-    {filtered.length ? <RecordTable rows={filtered} open={open} mark={row => <PrintPicture row={row} />} columns={[
+    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select ref={filterRef} aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">{owner ? 'Current requests' : 'All statuses'}</option>{owner && <option>{owed}</option>}{[...new Set(current.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}{owner && <option value={past}>{past} ({cleared})</option>}</select></label>
+      {finished.length > 0 && filter !== past && <button className="button" disabled={busy} onClick={() => void move(finished,'clear')}><Archive size={16} />Clear finished ({finished.length})</button>}</div>}
+    <Feedback error={result.error}>{result.message}</Feedback>
+    {menu && <RecordMenu target={menu} close={() => setMenu(undefined)} note={isClosed(menu.row) ? undefined : 'To clear or delete it, reject it or finish it first.'} items={[
+      { name:'Open request',icon:<ArrowUpRight size={16} />,run:() => open(menu.row) },
+      ...(isClosed(menu.row) ? [
+        menu.row.clearedAt ? { name:'Move back to the list',icon:<RotateCcw size={16} />,run:() => void move([menu.row],'restore') }
+          : { name:'Clear into History',icon:<Archive size={16} />,run:() => void move([menu.row],'clear') },
+        { name:'Delete request',icon:<Trash2 size={16} />,run:() => { setResult({});setDeleting(menu.row); },danger:true }] : []),
+    ]} />}
+    {deleting && <DeleteRequest row={deleting} close={() => setDeleting(undefined)} deleted={async () => {
+      await refresh?.();setDeleting(undefined);setResult({ message:label(deleting) + ' was deleted.' });filterRef.current?.focus();
+    }} />}
+    {filtered.length ? <RecordTable rows={filtered} open={open} mark={row => <PrintPicture row={row} />}
+      options={owner ? { button:row => <OptionsButton row={row} expanded={menu?.row.id === row.id} open={setMenu} />,contextual } : undefined} columns={[
       {label:'Status',render:row => { const at = stepOf[str(row,'status')];return <span className="stage"><Pill status={str(row,'status')} />{at !== undefined && <StageBar at={Math.min(at,steps.length - 1)} of={steps.length} />}</span>; }},
       {label:owner ? 'Requester' : 'Material',render:row => owner ? <>{str(row,'requester') || '—'}{row.guest && <small className="guest-tag">Guest</small>}</> : [...new Set(filamentsOf(row).map(({ material }) => material))].join(', ') || '—'},
       {label:'Copies',render:row => num(row,'copies')},
       {label:'Quote',render:row => typeof row.quote === 'number' ? <>{cash(row.quote)}{num(row,'due') > 0 && <small className="owed">{cash(num(row,'due'))} to pay</small>}</> : '—'},
       {label:'Deadline',render:row => dateLabel(str(row,'deadline'))},
-    ]} /> : <section className="panel"><Empty picture={!filter && <BuildPicture category="3D printing" />} action={!owner && !filter && <button className="button" onClick={create}>Start a request</button>}>{filter === owed ? 'Nobody owes you anything.' : filter ? 'No requests match this status.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
+    ]} /> : <section className="panel"><Empty picture={!filter && <BuildPicture category="3D printing" />} action={!owner && !filter ? <button className="button" onClick={create}>Start a request</button>
+      : !filter && cleared > 0 ? <button className="button" onClick={() => setFilter(past)}>View History</button> : undefined}>{filter === owed ? 'Nobody owes you anything.' : filter === past ? 'Nothing in History yet. Clear a finished request to move it here.' : filter ? 'No requests match this status.' : cleared ? 'No current requests.' : owner ? 'No requests yet. They appear here as soon as a friend sends one.' : 'No requests yet.'}</Empty></section>}
   </>;
 }
 
@@ -110,6 +150,7 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
   const [action,setAction] = useState<'review' | 'convert' | 'message' | 'cancel' | 'link' | 'quote' | 'accept'>();
   const [busy,setBusy] = useState(false);
   const [tracking,setTracking] = useState('');
+  const [deleting,setDeleting] = useState(false);
   const owner = actor.role === 'owner';
   const base = 'requests/' + row.id;
   useEffect(() => {
@@ -151,6 +192,8 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
   return <Modal onClose={close} title={label(record)} wide><div className="detail-body">
     <Feedback error={error} />
     {!current && !error && <p className="loading" role="status">Loading request…</p>}
+    {current?.clearedAt && <p className="muted-text">This request is in History.</p>}
+    {deleting && <DeleteRequest row={record} close={() => setDeleting(false)} deleted={async () => { await refresh();close(); }} />}
     <div className="detail-top"><Pill status={status} />{owner && str(record,'requester') && <span>Requested by {str(record,'requester')}{record.guest && <small className="guest-tag">Guest</small>}</span>}</div>
     <RequestSteps status={status} />
     {current && <>
@@ -164,6 +207,8 @@ export function RequestView({ row, actor, data, close, refresh, printOpened }: {
         {!owner && status === 'Draft' && <button className="button primary" disabled={busy} onClick={() => void press('submit')}>Submit draft</button>}
         {!owner && ['Draft','Submitted','Under review','Awaiting clarification','Quoted'].includes(status) && <button className="button" onClick={() => setAction('cancel')}>Cancel request</button>}
         {!['Draft','Collected','Cancelled','Rejected'].includes(status) && <button className="button" onClick={() => setAction('message')}>Add message</button>}
+        {owner && isClosed(record) && <><button className="button" disabled={busy} onClick={() => void press(current.clearedAt ? 'restore' : 'clear')}>{current.clearedAt ? 'Move back to the list' : 'Clear into History'}</button>
+          <button className="button" disabled={busy} onClick={() => setDeleting(true)}>Delete request</button></>}
       </div>
       {action === 'review' && <section className="panel inset"><h3>Update review</h3><Form fields={[
         select('status','New status',choices,choices[0]), notes('message','Message'),

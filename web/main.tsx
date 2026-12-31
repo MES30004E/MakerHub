@@ -345,7 +345,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
             create('prints',{ name:model.name,modelId:model.id,modelUrl:model.sourceUrl,licence:model.licence })} />}
           {section === 'files' && <FileManager data={data} />}
           {section === 'applications' && <Applications data={data} openProject={row => open('projects',row)} openModels={() => go('models')} />}
-          {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} share={<RequestLink workshopId={workshop.id} />} />}
+          {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} refresh={refresh} share={<RequestLink workshopId={workshop.id} />} />}
           {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} googleResult={googleResult?.link ? googleResult : undefined} />}
             access={<WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />} />}
         </>}

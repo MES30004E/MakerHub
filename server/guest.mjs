@@ -2,16 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError, uuid, validate } from './domain.mjs';
 import { digest } from './files.mjs';
+import { followRequest, followedRequest, guestAccount, guestKey as secret, lostLink } from './guest-people.mjs';
 import { personal, workshopAccess } from './workshops.mjs';
 import { addRequest, requestDetail } from './workspace.mjs';
 
-const guestAccount = '00000000-0000-4000-8000-000000000001';
 const dailyRequests = 30;
-const secret = z.string().regex(/^[a-f0-9]{64}$/);
 const submission = z.object({
   guestName:z.string().trim().min(1,'Enter your name.').max(80),
   contact:z.string().trim().max(240).default(''),
-  clientRequestId:uuid,trackingKey:secret,
+  clientRequestId:uuid,trackingKey:secret,deviceKey:secret.optional(),
 });
 const newSecret = () => randomBytes(32).toString('hex');
 const guestActor = requestId => ({ id:guestAccount,role:'friend',requestId });
@@ -43,8 +42,6 @@ export function linkedWorkshop(registry,key) {
   return row;
 }
 
-const lostLink = 'This tracking link is not valid. Ask the workshop for a new one.';
-
 export function trackedWorkshop(registry,id) {
   const row = registry.prepare('SELECT id,name FROM workshops WHERE id=? AND archived_at IS NULL').get(id);
   if (!row) throw new HttpError(404,lostLink);
@@ -57,13 +54,16 @@ export function trackedGuest(db,key) {
   return guestActor(row.request_id);
 }
 
+/** Opens a request from the list on a device, which holds its own key instead of the tracking link. */
+export const listedGuest = (db,key,requestId) => guestActor(followedRequest(db,key,requestId));
+
 export function guestDetail(db,actor) {
   const active = db.prepare('SELECT id,name,size FROM files WHERE target=? AND target_id=? AND deleted_at IS NULL ORDER BY created_at,version');
   return { ...requestDetail(db,actor,actor.requestId),files:active.all('requests',actor.requestId),photos:active.all('photos',actor.requestId) };
 }
 
 export function submitGuest(db,input) {
-  const { guestName,contact,clientRequestId:id,trackingKey } = validate(submission,input);
+  const { guestName,contact,clientRequestId:id,trackingKey,deviceKey } = validate(submission,input);
   const hash = digest(trackingKey);
   const actor = guestActor(id);
   const prior = db.prepare('SELECT digest,name,contact FROM guest_requests WHERE request_id=?').get(id);
@@ -79,6 +79,7 @@ export function submitGuest(db,input) {
   }
   addRequest(db,actor,input);
   if (!prior) db.prepare('INSERT INTO guest_requests VALUES (?,?,?,?)').run(id,hash,guestName,contact);
+  if (deviceKey) followRequest(db,deviceKey,id);
   return guestDetail(db,actor);
 }
 

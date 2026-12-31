@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { File, RefreshCw } from 'lucide-react';
+import { ArrowLeft, File, ListChecks, RefreshCw } from 'lucide-react';
 import { api, errorText, label, str, type Message, type Payments, type Pricing, type WorkRecord } from './api';
 import { input, notes } from './fields';
 import { modelFormats } from './files';
+import { deviceKey, MyRequests, newKey, nextStep, rememberDevice, rememberForm, workspaceSearch } from './my-requests';
 import { PaymentPanel } from './payments';
 import { GuestPhotos } from './photos';
 import { suggestDrawing } from './drawings';
@@ -13,75 +14,61 @@ import { RequestFacts, RequestMessages, requestProgress, RequestSteps } from './
 import { colourOf, CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
 type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; payments?:Payments; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[]; photos?:{ id:string;name:string;size:number }[] };
-type Route = { page:'request' | 'track'; key:string };
+type Route = { page:'request' | 'track' | 'mine'; key:string; request:string };
 
 export function guestRoute(): Route | null {
   const [page,query] = location.hash.slice(1).split('?');
-  return page === 'request' || page === 'track' ? { page,key:new URLSearchParams(query).get('key') ?? '' } : null;
+  const params = new URLSearchParams(query);
+  return page === 'request' || page === 'track' || page === 'mine' ? { page,key:params.get('key') ?? '',request:params.get('request') ?? '' } : null;
 }
 
-const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),byte => byte.toString(16).padStart(2,'0')).join('');
 const guestFields = [
   input('guestName','Your name',{ required:true }),
   input('contact','Contact details',{ help:'Optional. An email address or a Telegram or WhatsApp name.' }),
 ];
-const nextStep: Record<string,string> = {
-  Draft:'The workshop cannot see this request yet. Add a model file, then send it.',
-  Submitted:'The workshop has your request and will review it.',
-  'Under review':'The workshop is looking at your request.',
-  'Awaiting clarification':'The workshop has a question. Reply below.',
-  Quoted:'The workshop has sent a price. Accept it to go ahead, or reply below to change something.',
-  Approved:'Your request is approved and waiting to join the print queue.',
-  Queued:'Your print is in the queue.',
-  Printing:'Your print is in progress.',
-  Completed:'Your print is finished. Arrange collection with the workshop.',
-  Rejected:'The workshop cannot take this request.',
-};
-
 const nextSteps = [
-  ['You get a private link','Keep it. It shows your request and any messages.'],
+  ['It is saved in My requests','See all your prints there on this device, or add a PIN for another one.'],
   ['The workshop checks it','You see a price or a question on that page.'],
   ['It gets printed','Nothing is printed until the workshop approves it.'],
 ];
-
-async function sendFile(key:string,file:File) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
-  await api('guest/files?' + new URLSearchParams({ name:file.name }),{ method:'POST',file,guestKey:key });
-}
 
 export function GuestPage({ route,moved }: { route:Route; moved:() => void }) {
   const [notice,setNotice] = useState<{ error?:string; message?:string }>({});
   return <div className="guest-page">{route.page === 'request'
     ? <GuestForm link={route.key} sent={(key,workspace,error) => {
-      const search = workspace === 'personal' ? '' : '?' + new URLSearchParams({ workspace });
       setNotice(error ? { error } : { message:'Request sent.' });
-      history.replaceState(null,'','/' + search + '#track?key=' + key);
+      history.replaceState(null,'',workspaceSearch(workspace) + '#track?key=' + key);
       moved();
     }} />
-    : <GuestTracking key={route.key} link={route.key} notice={notice} />}</div>;
+    : route.page === 'mine' && (!route.request || !deviceKey()) ? <MyRequests link={route.key} />
+      : <GuestTracking key={route.key + route.request} link={route.request ? deviceKey() : route.key} request={route.request} notice={route.request ? {} : notice} />}</div>;
 }
 
 function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:string,error?:string) => void }) {
   const [workshop,setWorkshop] = useState<string>();
+  const [workspaceId,setWorkspaceId] = useState('personal');
   const [error,setError] = useState('');
   const attempt = useRef<{ payload:string; clientRequestId:string; trackingKey:string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    api<{ workshop:string }>('guest/form',{ guestKey:link,signal:controller.signal }).then(result => setWorkshop(result.workshop))
+    api<{ workshop:string; workspace:string }>('guest/form',{ guestKey:link,signal:controller.signal }).then(result => { rememberForm(link,result.workspace);setWorkspaceId(result.workspace);setWorkshop(result.workshop); })
       .catch(failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   },[link]);
   if (!workshop) return <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section>;
   return <section className="panel guest-form">
-    <header><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account.</p></header>
+    <header><div><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account.</p></div>
+      <a className="button" href={workspaceSearch(workspaceId) + '#mine?key=' + link}><ListChecks size={16} />My requests</a></header>
     <RequestForm preview people={guestFields} submit="Send request" save={async (values,file) => {
       const data = { ...values,uploadExpected:Boolean(file) };
       const payload = JSON.stringify(data);
       // Keeping the same ID and key makes a retry after a lost response return the first request.
       if (attempt.current?.payload !== payload) attempt.current = { payload,clientRequestId:crypto.randomUUID(),trackingKey:newKey() };
       const { clientRequestId,trackingKey } = attempt.current;
-      const saved = await api<GuestRequest>('guest/requests',{ method:'POST',guestKey:link,data:{ ...data,clientRequestId,trackingKey } });
+      const list = deviceKey(workspaceId) || newKey();
+      const saved = await api<GuestRequest>('guest/requests',{ method:'POST',guestKey:link,data:{ ...data,clientRequestId,trackingKey,deviceKey:list } });
       const workspace = saved.workspace ?? 'personal';
+      rememberDevice(list,workspace);
       if (!file) { sent(trackingKey,workspace);return; }
       try {
         const query = '?' + new URLSearchParams({ name:file.name,workspace });
@@ -94,26 +81,44 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
   </section>;
 }
 
-function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; message?:string } }) {
+function GuestTracking({ link,request,notice }: { link:string; request:string; notice:{ error?:string; message?:string } }) {
+  // From the list, this browser's own key opens the request. From a tracking link, the link does.
+  const at = useCallback((step:string,query:Record<string,string> = {}) => {
+    const params = new URLSearchParams({ ...query,...(request && { request }) });
+    return 'guest/' + step + (params.size ? '?' + params : '');
+  },[request]);
+  const [listed,setListed] = useState(false);
   const [record,setRecord] = useState<GuestRequest>();
   const [feedback,setFeedback] = useState(notice);
   const [busy,setBusy] = useState(false);
   const [confirming,setConfirming] = useState(false);
   const [file,setFile] = useState<File | null>(null);
   const [version,setVersion] = useState(0);
-  const load = useCallback((signal?:AbortSignal) => api<GuestRequest>('guest/request',{ guestKey:link,signal }).then(setRecord),[link]);
+  const load = useCallback((signal?:AbortSignal) => api<GuestRequest>(at('request'),{ guestKey:link,signal }).then(setRecord),[link,at]);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal).catch(failure => { if (!controller.signal.aborted) setFeedback({ error:errorText(failure) }); });
     return () => controller.abort();
   },[load]);
+  const id = record?.id;
+  useEffect(() => {
+    const key = deviceKey();
+    if (request || !id || !key) return;
+    let current = true;
+    api<{ requests:WorkRecord[] }>('guest/mine',{ guestKey:key }).then(list => { if (current) setListed(list.requests.some(row => row.id === id)); }).catch(() => undefined);
+    return () => { current = false; };
+  },[request,id]);
   async function run(action:() => Promise<string>) {
     setBusy(true);setFeedback({});
     try { const message = await action();setFeedback({ message }); }
     catch (failure) { setFeedback({ error:errorText(failure) }); }
     finally { setBusy(false); }
   }
-  const act = async (step:string,data:unknown = {}) => setRecord(await api<GuestRequest>('guest/' + step,{ method:'POST',data,guestKey:link }));
+  const act = async (step:string,data:unknown = {}) => setRecord(await api<GuestRequest>(at(step),{ method:'POST',data,guestKey:link }));
+  async function sendFile(file:File) {
+    if (file.size > 20 * 1024 * 1024) throw new Error('Choose a model file smaller than 20 MiB.');
+    await api(at('files',{ name:file.name }),{ method:'POST',file,guestKey:link });
+  }
   if (!record) return <section className="panel inset"><h1>Your print request</h1>{feedback.error ? <Feedback error={feedback.error} /> : <p role="status">Loading your request…</p>}</section>;
   const status = str(record,'status');
   const open = !['Draft','Collected','Cancelled','Rejected'].includes(status);
@@ -124,10 +129,11 @@ function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; m
       : <p className="muted-text">No files attached.</p>}
     {canAttach && <form className="upload-controls" onSubmit={event => {
       event.preventDefault();
-      if (file) void run(async () => { await sendFile(link,file);setFile(null);setVersion(value => value + 1);await load();return file.name + ' added.'; });
+      if (file) void run(async () => { await sendFile(file);setFile(null);setVersion(value => value + 1);await load();return file.name + ' added.'; });
     }}><FileInput key={version} label="Add a model file" onChange={setFile} accept={modelFormats} disabled={busy} /><button className="button" disabled={busy || !file}>Upload</button></form>}
   </section>;
   return <section className="panel guest-track">
+    {(request || listed) && <a className="track-back" href="#mine"><ArrowLeft size={16} />My requests</a>}
     <header className="track-hero">
       <div className="track-copy"><p>Print request to {record.workshop}</p><h1>{label(record)}</h1>
         <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
@@ -136,10 +142,16 @@ function GuestTracking({ link,notice }: { link:string; notice:{ error?:string; m
     </header>
     <div className="track-top"><RequestSteps status={status} />
       <Feedback error={feedback.error}>{feedback.message}</Feedback>
-      <section className="track-link"><div><h2>Keep this link</h2><p>It is the only way back to this request. Anyone with the link can see and reply to it.</p></div><CopyLink label="Tracking link" value={location.href} /></section></div>
+      {!request && <section className="track-link"><div><h2>{listed ? 'Saved in My requests' : 'Keep track of it'}</h2>
+        <p>{listed ? 'You can find it there on this device. This link also opens it. Anyone with the link can see and reply to it.' : 'Save it here to see all your prints together, or keep this link. Anyone with the link can see and reply to it.'}</p>
+        {!listed && <button className="button primary" disabled={busy} onClick={() => void run(async () => {
+          const key = deviceKey() || newKey();
+          await api('guest/follow',{ method:'POST',guestKey:key,data:{ trackingKey:link } });
+          rememberDevice(key);setListed(true);return 'Saved to My requests on this device.';
+        })}><ListChecks size={16} />Save to My requests</button>}</div><CopyLink label="Tracking link" value={location.href} /></section>}</div>
     <div className="track-body">
       <div className="track-main">
-        {record.photos && <GuestPhotos photos={record.photos} name={label(record)} guestKey={link} />}
+        {record.photos && <GuestPhotos photos={record.photos} name={label(record)} guestKey={link} request={request} />}
         {record.pricing && <QuotePanel pricing={record.pricing} viewer="friend" busy={busy} accept={status === 'Quoted'
           ? () => void run(async () => {
             try { await act('accept',{ version:record.pricing?.version }); }

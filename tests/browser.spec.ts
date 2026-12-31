@@ -547,6 +547,145 @@ test('the request page draws the print a friend describes and follows it',async 
   } finally { await context.close(); }
 });
 
+test('a friend sees all their prints together and opens them on another phone with a PIN',async ({ page,browser },testInfo) => {
+  const capture = async (view: Page,name: string) => { if (process.env.MAKERHUB_LIST_QA) await view.screenshot({ path:testInfo.outputPath('list-' + name + '.png'),fullPage:true }); };
+  const errors: string[] = [];
+  await signIn(page,'owner');
+  const origin = demoOrigin(),headers = { Origin:origin };
+  const { link } = await (await page.request.post(origin + '/api/workspaces/personal/guest-link',{ data:{ enabled:true },headers })).json();
+  const use = { ...testInfo.project.use,...(process.env.MAKERHUB_LIST_QA === 'dark' && { colorScheme:'dark' as const }) };
+  const laptop = await browser.newContext(use),phone = await browser.newContext(use);
+  try {
+    const friend = await laptop.newPage();
+    friend.on('pageerror',error => errors.push(error.message));
+    const send = async (name: string,colour: string) => {
+      await friend.goto(link);
+      await friend.reload();
+      await friend.getByLabel('Request name').fill(name);
+      await friend.getByLabel('Model URL').fill('https://example.test/' + encodeURIComponent(name));
+      await friend.getByRole('button',{ name:colour,exact:true }).click();
+      await friend.getByLabel('Your name').fill('Sam');
+      await friend.getByRole('button',{ name:'Send request' }).click();
+      await expect(friend.getByText('Request sent.')).toBeVisible();
+      return friend.getByLabel('Tracking link').inputValue();
+    };
+    const boat = await send('Toy boat','Blue');
+    await expect(friend.getByRole('heading',{ name:'Saved in My requests' })).toBeVisible();
+    await capture(friend,'sent');
+    await send('Robot arm','Red');
+    const rows = (await (await page.request.get(origin + '/api/requests')).json()) as { id: string; name: string }[];
+    const review = async (name: string,data: object) => expect((await page.request.post(origin + '/api/requests/' + rows.find(row => row.name === name)!.id + '/review',{ data,headers })).ok()).toBe(true);
+    await review('Toy boat',{ status:'Awaiting clarification',message:'Which size?' });
+
+    await friend.getByRole('link',{ name:'My requests' }).click();
+    const needs = friend.getByRole('region',{ name:'Needs you' });
+    await expect(needs).toContainText('Toy boat');
+    await expect(needs).toContainText('The workshop has a question for you.');
+    await expect(friend.getByRole('region',{ name:'On the way' })).toContainText('Robot arm');
+    await capture(friend,'mine');
+    expect(await friend.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(friend.viewportSize()!.width);
+    await needs.getByRole('link').click();
+    await friend.getByRole('textbox',{ name:/^Message/ }).fill('The small one');
+    await friend.getByRole('button',{ name:'Send message' }).click();
+    await expect(friend.getByText('Message sent.')).toBeVisible();
+    await expect(friend.getByLabel('Tracking link')).toHaveCount(0);
+    await friend.getByRole('link',{ name:'My requests' }).click();
+    await friend.getByRole('button',{ name:'Choose a PIN' }).click();
+    await friend.getByLabel('Your name').fill('Sam');
+    await friend.getByLabel('6-digit PIN').fill('123456');
+    await friend.getByRole('button',{ name:'Save PIN' }).click();
+    await expect(friend.getByRole('alert')).toHaveText('Choose a PIN that is harder to guess.');
+    await friend.getByLabel('6-digit PIN').fill('493817');
+    await capture(friend,'pin');
+    await friend.getByRole('button',{ name:'Save PIN' }).click();
+    await expect(friend.getByText('PIN saved.')).toBeVisible();
+
+    const other = await phone.newPage();
+    other.on('pageerror',error => errors.push(error.message));
+    await other.goto(link);
+    await other.getByRole('link',{ name:'My requests' }).click();
+    // The request form has a name box too, so wait until this page has replaced it.
+    await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
+    await other.getByLabel('Your name').fill('sam');
+    await other.getByLabel('6-digit PIN').fill('493818');
+    await other.getByRole('button',{ name:'Show my requests' }).click();
+    await expect(other.getByRole('alert')).toContainText('do not match');
+    await capture(other,'sign-in');
+    await other.getByLabel('6-digit PIN').fill('493817');
+    await other.getByRole('button',{ name:'Show my requests' }).click();
+    await expect(other.getByRole('listitem').filter({ hasText:'Robot arm' })).toBeVisible();
+    await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
+    await other.getByRole('link',{ name:'Robot arm' }).click();
+    await expect(other.getByRole('heading',{ name:'Robot arm' })).toBeVisible();
+    const saved = other.url();
+    await other.getByRole('link',{ name:'My requests' }).click();
+    await other.getByRole('button',{ name:'Forget on this device' }).click();
+    await other.getByRole('button',{ name:'Forget on this device' }).click();
+    await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
+    // A page saved from the list asks for the PIN again once this device has forgotten it.
+    await other.goto(saved);
+    await other.reload();
+    await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
+
+    // An older link still works by itself, and can be added to the list.
+    await other.goto(boat);
+    await expect(other.getByRole('heading',{ name:'Toy boat' })).toBeVisible();
+    await other.getByRole('button',{ name:'Save to My requests' }).click();
+    await expect(other.getByRole('heading',{ name:'Saved in My requests' })).toBeVisible();
+    await other.getByRole('link',{ name:'My requests' }).click();
+    await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
+    await expect(other.getByText('Robot arm')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await laptop.close();await phone.close(); }
+});
+
+test('the owner clears finished requests into History and deletes one',async ({ page },testInfo) => {
+  const capture = async (name: string) => { if (process.env.MAKERHUB_LIST_QA) await page.screenshot({ path:testInfo.outputPath('owner-' + name + '.png') }); };
+  if (process.env.MAKERHUB_LIST_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  await signIn(page,'owner');
+  const origin = demoOrigin(),headers = { Origin:origin };
+  const post = async (path: string,data: object,key?: string) => { const reply = await page.request.post(origin + '/api/' + path,{ data,headers:{ ...headers,...(key && { 'X-Guest-Key':key }) } });expect(reply.ok()).toBe(true);return reply.json(); };
+  const { link } = await post('workspaces/personal/guest-link',{ enabled:true });
+  const key = new URLSearchParams(new URL(link).hash.split('?')[1]).get('key')!;
+  for (const [index,name] of ['Woven basket','Broken clip'].entries()) {
+    const clientRequestId = crypto.randomUUID();
+    await post('guest/requests',{ guestName:'Test',name,modelUrl:'https://example.test/' + index,clientRequestId,trackingKey:String(index).repeat(64) },key);
+    await post('requests/' + clientRequestId + '/review',{ status:'Rejected' });
+  }
+  await page.reload();
+  await navigate(page,'Print requests');
+  const row = (name: string) => page.getByRole('row',{ name:new RegExp(name) });
+  const options = (name: string) => page.getByRole('button',{ name:'Options for ' + name });
+  await options('Headphone stand bracket').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Open request']);
+  await expect(page.getByText('To clear or delete it, reject it or finish it first.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  if (testInfo.project.name === 'desktop') await row('Woven basket').click({ button:'right' });
+  else await options('Woven basket').click();
+  await capture('menu');
+  await page.getByRole('menuitem',{ name:'Clear into History' }).click();
+  await expect(page.getByText('Woven basket moved to History.')).toBeVisible();
+  await expect(row('Woven basket')).toHaveCount(0);
+  await page.getByRole('button',{ name:'Clear finished (1)' }).click();
+  await expect(page.getByText('Broken clip moved to History.')).toBeVisible();
+  await page.getByLabel('Filter requests').selectOption('History');
+  await expect(row('Broken clip')).toBeVisible();
+  await capture('history');
+  await options('Broken clip').click();
+  await page.getByRole('menuitem',{ name:'Move back to the list' }).click();
+  await expect(row('Broken clip')).toHaveCount(0);
+  await page.getByRole('button',{ name:'Woven basket',exact:true }).click();
+  await page.getByRole('dialog',{ name:'Woven basket',exact:true }).getByRole('button',{ name:'Delete request' }).click();
+  const confirm = page.getByRole('dialog',{ name:'Delete Woven basket?' });
+  await expect(confirm.getByRole('button',{ name:'Keep request' })).toBeFocused();
+  await capture('delete');
+  await confirm.getByRole('button',{ name:'Delete request' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Nothing in History yet.')).toBeVisible();
+  await page.getByLabel('Filter requests').selectOption('');
+  await expect(row('Broken clip')).toBeVisible();
+});
+
 test('the owner deletes an archived project after seeing what goes with it',async ({ page }) => {
   await signIn(page,'owner');
   const origin = demoOrigin(),headers = { Origin:origin };
@@ -1238,7 +1377,7 @@ test('requester upload and owner approval stay in separate sessions', async ({ p
     expect((await page.request.get('/api/inventory')).status()).toBe(403);
     await signIn(owner,'owner');
     await navigate(owner,'Print requests');
-    await owner.getByRole('button',{ name }).click();
+    await owner.getByRole('button',{ name,exact:true }).click();
     await owner.getByRole('button',{ name:'Update review' }).click();
     await owner.getByLabel('New status').selectOption('Approved');
     await owner.getByRole('button',{ name:'Save review' }).click();

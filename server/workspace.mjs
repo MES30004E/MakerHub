@@ -464,7 +464,8 @@ export function receive(db, id) {
 function requestView(row, actor) {
   return { ...JSON.parse(row.data), id: row.id, status: row.status, quote: row.quote,
     createdAt: row.created_at, submittedAt: row.submitted_at, updatedAt: row.updated_at,
-    ...(actor.role === 'owner' ? row.guest_name === null ? { requester: row.username } : { requester: row.guest_name, contact: row.guest_contact, guest: true } : {}) };
+    ...(actor.role === 'owner' ? row.guest_name === null ? { requester: row.username } : { requester: row.guest_name, contact: row.guest_contact, guest: true } : {}),
+    ...(actor.role === 'owner' && { clearedAt: row.cleared_at }) };
 }
 
 const requestRows = `SELECT r.*,a.username,g.name AS guest_name,g.contact AS guest_contact FROM requests r
@@ -519,6 +520,25 @@ const reviewTransitions = {
   Completed: ['Collected'],
 };
 
+const closedRequests = ['Collected','Rejected','Cancelled'];
+
+/** Deletes a closed request for good. Returns the hashes its files used, so their contents can go once this is saved. */
+export function deleteRequest(db, actor, id, updatedAt) {
+  const row = visibleRequest(db, actor, id);
+  if (row.updated_at !== updatedAt) throw new HttpError(409, 'This request has changed. Open it again before deleting.');
+  if (!closedRequests.includes(row.status)) throw new HttpError(409, 'Finish, reject or cancel this request before deleting it.');
+  if (db.prepare('SELECT 1 FROM request_payments WHERE request_id=?').get(id)) {
+    throw new HttpError(409, 'This request has payment records, so it cannot be deleted. Clear it into History instead.');
+  }
+  const files = "target IN ('requests','photos') AND target_id=?";
+  const hashes = db.prepare('SELECT DISTINCT hash FROM files WHERE ' + files).all(id).map(file => file.hash);
+  db.prepare('DELETE FROM files WHERE ' + files).run(id);
+  db.prepare('DELETE FROM messages WHERE request_id=?').run(id);
+  db.prepare('UPDATE prints SET request_id=NULL WHERE request_id=?').run(id);
+  db.prepare('DELETE FROM requests WHERE id=?').run(id);
+  return hashes;
+}
+
 export function requestAction(db, actor, id, action, input) {
   const row = visibleRequest(db, actor, id);
   if (action === 'message') {
@@ -553,6 +573,12 @@ export function requestAction(db, actor, id, action, input) {
   }
   if (action === 'payment' || action === 'remove-payment') {
     (action === 'payment' ? recordPayment : removePayment)(db, row, input, now());
+    return { status: 200, value: requestDetail(db, actor, id) };
+  }
+  if (action === 'clear' || action === 'restore') {
+    if (!closedRequests.includes(row.status)) throw new HttpError(409, 'Finish, reject or cancel this request before clearing it.');
+    // The requester sees when something changed, and this is only the owner tidying up.
+    db.prepare('UPDATE requests SET cleared_at=? WHERE id=?').run(action === 'clear' ? row.cleared_at ?? now() : null, id);
     return { status: 200, value: requestDetail(db, actor, id) };
   }
   if (action === 'review') {

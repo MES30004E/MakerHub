@@ -10,10 +10,11 @@ import { appStreams } from './app-stream.mjs';
 import { serverStatus } from './server-status.mjs';
 import { ownerGoogle, ownerGoogleConfig } from './owner-google.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession, tokenHash } from './auth.mjs';
-import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
+import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, deleteRequest, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
-import { guestDetail, linkedWorkshop, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
+import { addToPerson, checkPin, followRequest, forgetDevice, guestKey, myRequests, setPin } from './guest-people.mjs';
+import { guestDetail, linkedWorkshop, listedGuest, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
 import { clientKey, requestLimit, signInLock } from './limits.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
 import { setSpecificationPicture, componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
@@ -104,6 +105,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }),{ ocr,vision,interval:ocrInterval,visionRetryMs });
   const throttle = requestLimit();
   const signInAttempts = signInLock();
+  const pinAttempts = signInLock(Date.now,'PINs');
   const security = accountSecurity(registry,() => publicUrl);
   const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
   const streams = appStreams(registry,() => publicUrl,apps);
@@ -116,7 +118,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     throttle('guest:' + address,120);
     const { method } = req;
     const key = req.headers['x-guest-key'];
-    if (step === 'form' && method === 'GET') return json(res,200,{ workshop:linkedWorkshop(registry,key).name });
+    if (step === 'form' && method === 'GET') { const { id,name } = linkedWorkshop(registry,key);return json(res,200,{ workshop:name,workspace:id }); }
     if (step === 'requests' && method === 'POST') {
       linkedWorkshop(registry,key);
       throttle('guest-new:' + address,6);
@@ -125,12 +127,33 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       const { db } = stores.get(workshop.id);
       return json(res,201,{ ...atomic(db,() => submitGuest(db,input)),workspace:workshop.id });
     }
+    if (step === 'sign-in' && method === 'POST') {
+      throttle('guest-pin:' + address,10);
+      const input = await parseJson(req,4096);
+      const workshop = linkedWorkshop(registry,key);
+      const { db } = stores.get(workshop.id);
+      const person = checkPin(db,input,pinAttempts,address,workshop.id);
+      return json(res,200,{ ...atomic(db,() => addToPerson(db,person)),workshop:workshop.name,workspace:workshop.id });
+    }
     const scopes = url.searchParams.getAll('workspace');
     if (scopes.length > 1) throw new HttpError(400,'Choose one workspace.');
+    const place = () => { const workshop = trackedWorkshop(registry,scopes[0] ?? personal);return { ...stores.get(workshop.id),workshop }; };
+    // These use the key of a device, which opens only the requests on its own list.
+    if (step === 'mine' && method === 'GET') { const { db,workshop } = place();return json(res,200,{ ...myRequests(db,key),workshop:workshop.name }); }
+    if (['follow','pin','forget'].includes(step) && method === 'POST') {
+      throttle('guest-list:' + address,30);
+      const input = await parseJson(req,4096);
+      const { db,workshop } = place();
+      if (step === 'forget') return json(res,200,atomic(db,() => forgetDevice(db,key)));
+      if (step === 'pin') return json(res,200,{ ...atomic(db,() => setPin(db,key,input)),workshop:workshop.name });
+      if (!guestKey.safeParse(key).success) throw new HttpError(404,'This device could not be remembered.');
+      const { requestId } = trackedGuest(db,input.trackingKey);
+      return json(res,200,{ ...atomic(db,() => { followRequest(db,key,requestId);return myRequests(db,key); }),workshop:workshop.name });
+    }
+    const listed = url.searchParams.get('request');
     const open = () => {
-      const workshop = trackedWorkshop(registry,scopes[0] ?? personal);
-      const store = stores.get(workshop.id);
-      return { ...store,workshop,actor:trackedGuest(store.db,key) };
+      const { workshop,...store } = place();
+      return { ...store,workshop,actor:listed ? listedGuest(store.db,key,referenceId(listed)) : trackedGuest(store.db,key) };
     };
     const { db,root:storageRoot,workshop,actor } = open();
     if (step === 'request' && method === 'GET') return json(res,200,{ ...guestDetail(db,actor),workshop:workshop.name });
@@ -511,6 +534,13 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return addRequest(db,actor,input);
       }));
       if (key && method === 'GET' && !action) return json(res, 200, requestDetail(db, actor, referenceId(key)));
+      if (key && method === 'DELETE' && !action) {
+        if (actor.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+        const id = referenceId(key),updatedAt = url.searchParams.get('updatedAt');
+        if (!updatedAt) throw new HttpError(400,'Say which version of the request to delete.');
+        dropBlobs(db,storageRoot,atomic(db,() => deleteRequest(db,actor,id,updatedAt)));
+        return json(res,200,{ id });
+      }
       if (key && action === 'guest-link' && method === 'POST') {
         if (actor.role !== 'owner') throw new HttpError(403,'Owner access is required.');
         return json(res,200,renewTracking(db,referenceId(key),scope.id,publicUrl));

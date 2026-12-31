@@ -52,7 +52,7 @@ export function Overview({ data, go, open, create }: {
     ...data.projects.map(row => ({ row, kind:'projects' as const, text:'Project updated' })),
     ...data.tasks.map(row => ({ row, kind:'tasks' as const, text:'Task updated' })),
     ...data.prints.map(row => ({ row, kind:'prints' as const, text:'Print job updated' })),
-    ...data.requests.map(row => ({ row, kind:'requests' as const, text:'Request ' + str(row,'status').toLowerCase() })),
+    ...data.requests.filter(row => !row.clearedAt).map(row => ({ row, kind:'requests' as const, text:'Request ' + str(row,'status').toLowerCase() })),
   ].sort((a,b) => str(b.row,'updatedAt').localeCompare(str(a.row,'updatedAt'))).slice(0,3);
 
   return <>

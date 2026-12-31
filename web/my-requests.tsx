@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { api, ApiError, cash, errorText, label, num, str, type WorkRecord } from './api';
+import { suggestDrawing } from './drawings';
+import { BuildPicture } from './pictures';
+import { filamentsOf } from './request-form';
+import { requestProgress, RequestSteps } from './requests';
+import { colourOf, Feedback, Pill } from './ui';
+
+type Mine = { workshop: string; workspace?: string; name: string | null; pin: boolean; requests: WorkRecord[] };
+
+export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),byte => byte.toString(16).padStart(2,'0')).join('');
+
+// This browser holds one key for its list of requests, and the link it last used to send one.
+const slot = (name: 'list' | 'form',workspace?: string) => 'makerhub-requests-' + name + ':' + (workspace ?? new URLSearchParams(location.search).get('workspace') ?? 'personal');
+const read = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
+const write = (key: string,value: string) => { try { if (value) localStorage.setItem(key,value); else localStorage.removeItem(key); } catch { /* The tracking link still works without storage. */ } };
+export const deviceKey = (workspace?: string) => read(slot('list',workspace));
+export const rememberDevice = (key: string,workspace?: string) => write(slot('list',workspace),key);
+export const rememberForm = (link: string,workspace?: string) => write(slot('form',workspace),link);
+export const workspaceSearch = (workspace: string) => workspace === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace });
+
+/** What a friend should know or do next, in the fewest words. */
+export const nextStep: Record<string,string> = {
+  Draft:'The workshop cannot see this request yet. Add a model file, then send it.',
+  Submitted:'The workshop has your request and will review it.',
+  'Under review':'The workshop is looking at your request.',
+  'Awaiting clarification':'The workshop has a question. Reply below.',
+  Quoted:'The workshop has sent a price. Accept it to go ahead, or reply below to change something.',
+  Approved:'Your request is approved and waiting to join the print queue.',
+  Queued:'Your print is in the queue.',
+  Printing:'Your print is in progress.',
+  Completed:'Your print is finished. Arrange collection with the workshop.',
+  Rejected:'The workshop cannot take this request.',
+};
+const brief: Record<string,string> = {
+  Draft:'Not sent yet. Open it to finish.','Awaiting clarification':'The workshop has a question for you.',Quoted:'There is a price for you to accept.',
+  Completed:'Ready to collect.',Collected:'Collected.',Cancelled:'You cancelled this.',
+};
+const groups = [
+  { title:'Needs you',statuses:['Awaiting clarification','Quoted','Draft'] },
+  { title:'On the way',statuses:['Completed','Printing','Queued','Approved','Under review','Submitted'] },
+  { title:'Finished',statuses:['Collected','Rejected','Cancelled'] },
+];
+
+function PinForm({ submit,help,name = '',send,close }: { submit: string; help?: string; name?: string; send: (name: string,pin: string) => Promise<void>; close?: () => void }) {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setBusy(true);setError('');
+    // The API names the field first. Both fields are right here, so the advice alone is enough.
+    send(String(values.get('name')),String(values.get('pin'))).catch(failure => setError(errorText(failure).replace(/^\w+ — /,''))).finally(() => setBusy(false));
+  }
+  return <form className="pin-form" onSubmit={save} onChange={() => setError('')}>
+    <Feedback error={error} />
+    <label className="field">Your name<input name="name" required maxLength={80} autoComplete="name" defaultValue={name} /></label>
+    <label className="field">6-digit PIN<input name="pin" required inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} autoComplete="off" title="Six digits" /></label>
+    <button className="button primary" disabled={busy}>{submit}</button>{close && <button type="button" className="button" disabled={busy} onClick={close}>Cancel</button>}
+    {help && <small>{help}</small>}
+  </form>;
+}
+
+function RequestCard({ row }: { row: WorkRecord }) {
+  const status = str(row,'status');
+  return <li><a href={'#mine?request=' + row.id}>
+    <span className={'my-request-picture' + (requestProgress(status).done ? '' : ' is-stopped')}><BuildPicture drawing={suggestDrawing(label(row),'3D printing')} {...requestProgress(status)} colours={filamentsOf(row).map(({ colour }) => colourOf(colour))} /></span>
+    <span className="my-request-copy"><strong>{label(row)}</strong><Pill status={status} />
+      <span>{brief[status] ?? nextStep[status]}</span>
+      {typeof row.quote === 'number' && <small>{cash(row.quote)}{num(row,'due') > 0 && num(row,'due') !== row.quote ? ', ' + cash(num(row,'due')) + ' still to pay' : ''}</small>}
+      <RequestSteps status={status} /></span>
+    <ArrowRight size={18} /></a></li>;
+}
+
+export function MyRequests({ link }: { link: string }) {
+  const [key,setKey] = useState(deviceKey);
+  const [mine,setMine] = useState<Mine>();
+  const [feedback,setFeedback] = useState<{ error?: string; message?: string }>({});
+  const [panel,setPanel] = useState<'pin' | 'forget'>();
+  const [busy,setBusy] = useState(false);
+  const form = link || read(slot('form'));
+  const latest = useRef(0);
+  const load = useCallback(async () => {
+    if (!key) return;
+    const turn = ++latest.current;
+    try { const list = await api<Mine>('guest/mine',{ guestKey:key });if (turn === latest.current) setMine(list); }
+    catch (failure) {
+      if (turn !== latest.current) return;
+      if (failure instanceof ApiError && failure.status === 404) { rememberDevice('');setKey('');setMine(undefined); }
+      else setFeedback({ error:errorText(failure) });
+    }
+  },[key]);
+  useEffect(() => {
+    void load();
+    const again = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = setInterval(again,60_000);
+    document.addEventListener('visibilitychange',again);
+    return () => { latest.current += 1;clearInterval(timer);document.removeEventListener('visibilitychange',again); };
+  },[load]);
+
+  if (!key) return <section className="panel my-requests">
+    <header><div><h1>My requests</h1><p>{form ? 'See every print you asked for, on any device.' : 'Nothing is saved on this device yet.'}</p></div></header>
+    {form ? <div className="my-requests-start"><section><h2>I have a PIN</h2>
+      <PinForm submit="Show my requests" send={async (name,pin) => {
+        const next = newKey(),list = await api<Mine>('guest/sign-in',{ method:'POST',guestKey:form,data:{ name,pin,deviceKey:next } });
+        rememberDevice(next,list.workspace);rememberForm(form,list.workspace);setMine(list);setKey(next);
+      }} /></section>
+      <section><h2>No PIN yet</h2><p>Requests you send from this device appear here by themselves. For an earlier one, open its tracking link and choose <strong>Save to My requests</strong>.</p>
+        <a className="button" href={'#request?key=' + form}><Plus size={16} />Request a print</a></section></div>
+      : <div className="my-requests-start"><section><p>Open the request link the workshop sent you, then choose <strong>My requests</strong>. If you have a tracking link, open it and choose <strong>Save to My requests</strong>.</p></section></div>}
+  </section>;
+  return <section className="panel my-requests">
+    <header><div><h1>My requests</h1>{mine && <p>{mine.name ? mine.name + ', here' : 'Here'} is everything you asked {mine.workshop} to print.</p>}</div>
+      <div className="inline-actions"><button className="button" disabled={busy} onClick={() => { setBusy(true);setFeedback({});void load().finally(() => setBusy(false)); }}><RefreshCw size={15} />Refresh</button>
+        {form && <a className="button primary" href={'#request?key=' + form}><Plus size={16} />New request</a>}</div></header>
+    <Feedback error={feedback.error}>{feedback.message}</Feedback>
+    {!mine && !feedback.error && <p className="loading" role="status">Loading your requests…</p>}
+    {mine && groups.map(({ title,statuses }) => {
+      const rows = mine.requests.filter(row => statuses.includes(str(row,'status')));
+      return rows.length > 0 && <section key={title} aria-label={title}><h2>{title}</h2><ul className="my-request-list">{rows.map(row => <RequestCard key={row.id} row={row} />)}</ul></section>;
+    })}
+    {mine && !mine.requests.length && <p className="loading">No requests here yet.</p>}
+    {mine && <footer>
+      <h2>On another phone or computer</h2>
+      {panel === 'pin' ? <PinForm submit="Save PIN" name={mine.name ?? ''} help="Do not reuse the PIN for your bank card or phone." close={() => setPanel(undefined)} send={async (name,pin) => {
+        setMine(await api<Mine>('guest/pin',{ method:'POST',guestKey:key,data:{ name,pin } }));setPanel(undefined);setFeedback({ message:'PIN saved. Use it with your name on your other devices.' });
+      }} />
+        : panel === 'forget' ? <><p>{mine.pin ? 'This device will forget your requests. Your name and PIN bring them back.' : 'This device will forget your requests. Without a PIN, only your tracking links bring them back.'}</p>
+          <div className="inline-actions"><button className="button" disabled={busy} onClick={() => setPanel(undefined)}>Keep them here</button>
+            <button className="button primary" disabled={busy} onClick={() => { setBusy(true);setFeedback({});
+              api('guest/forget',{ method:'POST',guestKey:key,data:{} }).then(() => { rememberDevice('');setMine(undefined);setPanel(undefined);setKey(''); })
+                .catch(failure => setFeedback({ error:errorText(failure) })).finally(() => setBusy(false)); }}>Forget on this device</button></div></>
+          : <><p>{mine.pin ? <>Open the workshop’s request link there, choose <strong>My requests</strong>, and enter <strong>{mine.name}</strong> and your PIN.</> : 'Choose a PIN to see this list on your other devices too. You do not need an account.'}</p>
+            <div className="inline-actions"><button className="button" onClick={() => { setFeedback({});setPanel('pin'); }}>{mine.pin ? 'Change PIN' : 'Choose a PIN'}</button>
+              <button className="button" onClick={() => { setFeedback({});setPanel('forget'); }}>Forget on this device</button></div></>}
+    </footer>}
+  </section>;
+}

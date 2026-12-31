@@ -31,7 +31,7 @@ The order puts work first if it finishes something already started, is needed by
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
 | 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
 | 0.5.0 | Open the design and slicing tools from MakerHub | The owner has FreeCAD and Bambu Studio working inside the page. Files move between them and MakerHub. NAS access and the P2S connection are pending. |
-| 0.6.0 | Let friends reach it from their own devices | Needs approval |
+| 0.6.0 | Let friends reach it from their own devices | A friend's list of requests with a PIN is built. The rest needs approval. |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
 ### 0.2.0: Parts, requests and quotes
@@ -91,7 +91,7 @@ Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This ve
    - The public request portal with hosted Supabase stays a later option, for when the GS65 is off.
 2. Real Google or Apple sign-in for friends who want an account. **Needs approval.**
 3. **Named accounts and existing requests.** Give the owner a named identity while preserving workshop access. Let friends attach an existing guest request to their own signed-in account using evidence they control that request, such as its current tracking link. Keep its quote, messages and status history. Agree the transfer rules before moving real requests.
-4. **My print requests.** Give each signed-in friend a list of their current and past requests with status and a way to open each one. Explore whether a short, single-use pairing code adds convenience. It must be bound to an existing verified request or account and cannot grant access by itself.
+4. **My requests.** Built, brought forward at the owner's request, and waiting for a server update. A friend sees all their prints in one list on the device they sent them from, and can add an older one from its tracking link. A name and a six-digit PIN open the same list on another device, starting from the workshop's request link. No account is needed. Item 3 can later attach this list to an account.
 5. **Welcome tutorial.** Offer a short, skippable tour on the first successful sign-in after account creation. Tailor it to owners and requesters and let each person restart it from Help.
 6. Notifications for a new request, reply or accepted quote.
 7. Make MakerHub installable on a phone's home screen.
@@ -115,8 +115,8 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 11. Use several spools in one print job, with stock taken from each.
 12. Register a free Openverse key for more photo searches a day. It needs an account.
 13. Make project pictures with an image generator. It needs a paid service, so the owner decides first.
-14. **Project removal and request history.** Deleting a project is built, brought forward from this version at the owner's request. Let owners clear finished, rejected or cancelled requests from the active list and reopen them from History with their messages, quotes and payment records. Keep existing tracking links working.
-15. **Record options.** Extend the project right-click menu and visible options button to other records, starting with print requests. Show the actions available for each record and its current status.
+14. **Project removal and request history.** Deleting a project is built, brought forward from this version at the owner's request. Clearing requests into History, moving them back and deleting them is built too, and waiting for a server update. A cleared request keeps its messages, quotes, payments and tracking link. A request with payment records can be cleared but not deleted.
+15. **Record options.** Print requests now have the same right-click menu and options button as projects (`web/record-menu.tsx`). Extend it to the other lists.
 
 ## Not in a version yet
 

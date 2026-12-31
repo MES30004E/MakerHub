@@ -17,6 +17,8 @@ function encodePassword(password) {
   return salt + ':' + hashPassword(password, salt).toString('hex');
 }
 
+export const hashPin = encodePassword;
+
 export function createAccount(db, username, role, password) {
   validate(z.enum(['owner','friend']), role);
   validate(name, username);

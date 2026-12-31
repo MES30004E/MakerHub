@@ -3,7 +3,8 @@ import { ArrowDown, Download, FileSpreadsheet, LayoutGrid, List, Columns3, Plus,
 import { apiUrl, api, cash, dateLabel, errorText, exactCash, label, num, patch, post, str, type Collection, type StockLine, type Values, type WorkRecord, type Workspace } from './api';
 import { fields, labels, projectStates, singular } from './fields';
 import { PanelTitle, ProjectCard } from './overview';
-import { DeleteProject, ProjectActions, ProjectOptionsButton, type ProjectMenuTarget } from './project-actions';
+import { DeleteProject, ProjectActions } from './project-actions';
+import { OptionsButton, type MenuTarget } from './record-menu';
 import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectMark, Spool, StageBar, StockMeter, spoolOf } from './pictures';
 import { ActionMenu, Empty, ExternalLink, Feedback, Pill } from './ui';
 
@@ -22,7 +23,7 @@ export function CollectionPage({ kind, data, create, open, edit, refresh, import
   const usualSort = kind === 'tasks' ? 'Due date' : 'Recent';
   const [sort, setSort] = useState(params.get('sort') ?? usualSort);
   const [history, setHistory] = useState(false);
-  const [menu,setMenu] = useState<ProjectMenuTarget>();
+  const [menu,setMenu] = useState<MenuTarget>();
   const [deleting,setDeleting] = useState<WorkRecord>();
   const [deleted,setDeleted] = useState('');
   const [archiveResult,setArchiveResult] = useState<{ error?: string; projectId?: string; message?: string }>();
@@ -72,7 +73,7 @@ export function CollectionPage({ kind, data, create, open, edit, refresh, import
     const point = event.clientX || event.clientY ? { x:event.clientX,y:event.clientY } : undefined;
     setMenu({ row,anchor,point });
   }
-  const projectButton = (row: WorkRecord) => <ProjectOptionsButton row={row} expanded={menu?.row.id === row.id} open={setMenu} />;
+  const projectButton = (row: WorkRecord) => <OptionsButton row={row} expanded={menu?.row.id === row.id} open={setMenu} />;
   const projectTile = (row: WorkRecord) => <div key={row.id} className="project-tile" onContextMenu={event => projectContext(row,event)}>
     <ProjectCard row={row} data={data} onClick={() => open(kind,row)} />{projectButton(row)}
   </div>;

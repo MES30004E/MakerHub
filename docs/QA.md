@@ -1,5 +1,24 @@
 # MakerHub QA checklist
 
+## Clearing requests and My requests (0.6.0 and 0.7.0)
+
+Run the demo on a spare port and use two browsers, or a normal and a private window, as two friends' devices.
+
+| Step | Expected result |
+| --- | --- |
+| As the owner, open **Print requests** and right-click a rejected request, or choose its **•••** button. | The menu has **Open request**, **Clear into History** and **Delete request**. |
+| Open the menu on a request that is still open. | It only offers **Open request** and says to reject or finish it first. |
+| Choose **Clear into History**, then pick **History** in the filter. | The request leaves the list and is in History with everything it held. Its tracking link still works. |
+| Choose **Move back to the list**. | It is back among the current requests. |
+| Choose **Clear finished**. | Every collected, rejected or cancelled request moves to History. Money still owed stays under **Money owed**. |
+| Choose **Delete request**. | The warning names the request, and **Keep request** is already selected. After confirming, its tracking link no longer opens. |
+| Try to delete a request that has a payment recorded. | MakerHub refuses, says why, and the request can still be cleared. |
+| As a friend, send two requests from the same browser, then choose **My requests**. | Both are there with their picture, status and progress. One the workshop asked about is first, under **Needs you**. |
+| Choose **Choose a PIN**, enter a name and `123456`. | It asks for a PIN that is harder to guess. Another PIN is saved. |
+| In the other browser, open the workshop's request link, choose **My requests**, and enter that name and PIN. | The same two requests appear. A wrong PIN says the name and PIN do not match. |
+| Choose **Forget on this device** and confirm. | The list is gone from that browser and stays on the other one. |
+| Open an older tracking link and choose **Save to My requests**. | That request joins the list on this device. |
+
 ## Backup copy on the Mac and practice restore (0.4.0)
 
 | Step | Expected result |

@@ -56,24 +56,24 @@ export function PhotoPanel({ requestId,name,owner,canShare = false }: { requestI
   </section>;
 }
 
-function GuestPhoto({ id,alt,guestKey }: { id: string; alt: string; guestKey: string }) {
+function GuestPhoto({ id,alt,guestKey,request }: { id: string; alt: string; guestKey: string; request: string }) {
   const [url,setUrl] = useState('');
   const [error,setError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let address = '';
     // The key goes in a header, which an image address cannot carry, so the photo is fetched first.
-    fetch(apiUrl('guest/photo?' + new URLSearchParams({ id })),{ headers:{ 'X-Guest-Key':guestKey },signal:controller.signal,cache:'no-store' })
+    fetch(apiUrl('guest/photo?' + new URLSearchParams({ id,...(request && { request }) })),{ headers:{ 'X-Guest-Key':guestKey },signal:controller.signal,cache:'no-store' })
       .then(response => { if (!response.ok) throw new Error('Unavailable');return response.blob(); })
       .then(blob => { if (controller.signal.aborted) return;address = URL.createObjectURL(blob);setUrl(address); })
       .catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => { controller.abort();if (address) URL.revokeObjectURL(address); };
-  },[id,guestKey]);
+  },[id,guestKey,request]);
   return url ? <img alt={alt} src={url} /> : <span className="photo-wait">{error ? 'This photo could not be loaded.' : 'Loading photo…'}</span>;
 }
 
-export function GuestPhotos({ photos,name,guestKey }: { photos: Shared[]; name: string; guestKey: string }) {
+export function GuestPhotos({ photos,name,guestKey,request }: { photos: Shared[]; name: string; guestKey: string; request: string }) {
   if (!photos.length) return null;
   return <section className="panel inset" aria-label="Photos"><h2>Photos of your print</h2>
-    <PhotoGrid photos={photos} name={name} source={(photo,alt) => <GuestPhoto id={photo.id} alt={alt} guestKey={guestKey} />} /></section>;
+    <PhotoGrid photos={photos} name={name} source={(photo,alt) => <GuestPhoto id={photo.id} alt={alt} guestKey={guestKey} request={request} />} /></section>;
 }
