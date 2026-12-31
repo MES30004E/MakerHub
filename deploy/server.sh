@@ -147,6 +147,7 @@ Requires=docker.service
 Type=oneshot
 ExecStart=/usr/local/sbin/makerhub-apps
 LogLevelMax=notice
+SyslogLevel=notice
 Y
   put /etc/systemd/system/makerhub-apps.path 644 <<Y
 [Unit]
@@ -459,7 +460,16 @@ status() {
   elif answers web; then echo "online with a trusted certificate: https://$site"
   else echo "NOT WORKING; run close"; fi
   echo "points at: $(sudo cat /var/lib/makerhub/address 2>/dev/null || echo 'not set')"
-  if sudo test -d $apps/state; then echo "== Applications"; for app in freecad bambustudio; do echo "$app: $(sudo cat $apps/state/$app 2>/dev/null || echo stopped)"; done; fi
+  if sudo test -d $apps/state; then
+    echo "== Applications"
+    for app in freecad bambustudio; do
+      echo "$app: $(sudo test -e $apps/wanted/$app && echo 'asked for' || echo 'not asked for'), $(sudo cat $apps/state/$app 2>/dev/null || echo stopped)"
+      dock ps -a -f name="^makerhub-$app\$" --format '  container: {{.Status}}'
+      dock logs --tail 12 makerhub-$app 2>&1 | grep -v 'No such container' | cut -c1-200 | sed 's/^/  /'
+    done
+    echo "the job that starts them: $(systemctl is-active makerhub-apps.path), last messages:"
+    sudo journalctl -q --no-pager -n 8 -o cat -u makerhub-apps.service | cut -c1-200 | sed 's/^/  /'
+  fi
   echo "== Newest backups"; sudo ls -1 $store/backups 2>/dev/null | sort | tail -3
   echo "== Problems reported"; dock logs --tail 200 makerhub 2>&1 | grep -v 'listening at' | tail -5 | cut -c1-200
 }

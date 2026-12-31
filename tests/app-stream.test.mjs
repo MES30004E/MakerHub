@@ -60,6 +60,20 @@ test('starting and stopping only leaves a request for the server to act on',asyn
   assert.equal((await act('start',app.owner,'blender')).status,404);
 });
 
+test('going back to Bambu Studio asks for its web browser to be closed',async t => {
+  const { host,app,act } = await streaming(t);
+  assert.equal((await act('return',app.owner,'bambustudio')).status,409,'nothing to go back to');
+  await act('start',app.owner,'bambustudio');
+  host.say('bambustudio','ready');
+  assert.equal((await act('return',await app.signIn('friend'),'bambustudio')).status,403);
+  assert.equal(host.wanted('bambustudio.return'),false);
+  assert.equal((await act('return',app.owner,'bambustudio')).value.state,'ready');
+  assert.equal(host.wanted('bambustudio.return'),true);
+  await act('start');
+  host.say('freecad','ready');
+  assert.equal((await act('return')).status,404,'FreeCAD has no web browser');
+});
+
 test('only the signed-in owner can reach the desktop',async t => {
   const { host,app,visit,socket,act,enter,at } = await streaming(t);
   await act('start');

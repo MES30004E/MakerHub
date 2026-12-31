@@ -86,6 +86,19 @@ test('a desktop that lets anyone in is stopped at once',t => {
   assert.equal(running('bambustudio'),false);
 });
 
+test('going back closes the web browser once and leaves Bambu Studio running',t => {
+  const { run,want,state,running,starts,read } = job(t);
+  const closed = () => read('docker.log').split('\n').filter(line => line.startsWith('exec '));
+  want('bambustudio');
+  run();
+  want('bambustudio.return');
+  run();
+  assert.deepEqual(closed(),['exec makerhub-bambustudio pkill firefox']);
+  run();
+  assert.equal(closed().length,1,'a request is answered once');
+  assert.deepEqual([state('bambustudio'),running('bambustudio'),starts().length],['ready',true,1]);
+});
+
 test('stopping during a download is respected',t => {
   const { run,want,state,starts } = job(t);
   want('freecad');

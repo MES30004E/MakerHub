@@ -14,6 +14,7 @@ The browser journeys use a stand-in for FreeCAD. The real one runs only on the G
 | Sign out in one tab while FreeCAD is open in another. | The stream ends within a few seconds. |
 | Choose **Stop** and confirm. | The warning says unsaved work will be lost. FreeCAD shows as **Not running**. |
 | Open Bambu Studio and open a file FreeCAD saved in `/config/shared`. | It opens at its own address, with the same bar. |
+| Follow a link inside Bambu Studio, then choose **Close web page** in the bar. | Firefox closes and Bambu Studio is back as you left it. |
 | In **Projects**, open a project's options and choose **Delete project**. | The warning lists what goes and what stays. **Keep project** is already selected. |
 | Confirm. | The project, its tasks and its parts list are gone. Its purchases, print jobs and stock history are still there, and reserved stock is available again. |
 

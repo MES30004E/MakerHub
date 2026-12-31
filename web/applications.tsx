@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowUpRight, Link2, Maximize, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Link2, Maximize, Undo2, X } from 'lucide-react';
 import { api, errorText, label, patch, post, type DesktopApp, type OnshapeLink, type WorkRecord, type Workspace } from './api';
 import { drawings, type DrawingName } from './drawings';
 import { input } from './fields';
 import { BuildPicture } from './pictures';
 import { Empty, ExternalLink, Feedback, Form, Modal, Pill } from './ui';
 
-const served: Record<string,{ drawing: DrawingName; use: string }> = {
+const served: Record<string,{ drawing: DrawingName; use: string; browser?: boolean }> = {
   freecad:{ drawing:'gear',use:'Design parts with exact sizes.' },
-  bambustudio:{ drawing:'boat',use:'Slice models, send prints and watch the printer.' },
+  bambustudio:{ drawing:'boat',use:'Slice models, send prints and watch the printer.',browser:true },
 };
 const opened = () => new URLSearchParams(location.hash.split('?')[1]).get('open') ?? '';
 
@@ -51,12 +51,17 @@ function StopDesktop({ name,close,stop }: { name: string; close: () => void; sto
 }
 
 /** Fills the window with one application. Leaving does not stop it, so work carries on where it was. */
-function Desktop({ app,start,leave,stop }: { app: DesktopApp; start: () => void; leave: () => void; stop: () => void }) {
+function Desktop({ app,start,leave,stop,problem }: { app: DesktopApp; start: () => void; leave: () => void; stop: () => void; problem: string }) {
   const [address,setAddress] = useState('');
   const [error,setError] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const [returning,setReturning] = useState(false);
   const { id,state } = app;
+  function goBack() {
+    setReturning(true);setError('');
+    post('applications/' + id + '/return').catch(failure => setError(errorText(failure))).finally(() => setTimeout(() => { setReturning(false);frame.current?.focus(); },1500));
+  }
   useEffect(() => {
     if (state !== 'ready') { setAddress('');return; }
     let current = true;
@@ -66,11 +71,13 @@ function Desktop({ app,start,leave,stop }: { app: DesktopApp; start: () => void;
   },[id,state]);
   return <div className="desktop" ref={area}>
     <header><button className="button" onClick={leave}><ArrowLeft size={16} /> MakerHub</button><h1>{app.name}</h1>
-      <div>{address && <button className="button" aria-label="Full screen" title="Full screen" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : area.current?.requestFullscreen())}><Maximize size={16} /></button>}
+      <div>{address && served[id].browser && <button className="button" aria-label="Close web page" title={'Close Firefox and go back to ' + app.name} disabled={returning} onClick={goBack}><Undo2 size={16} /><span>Close web page</span></button>}
+        {address && <button className="button" aria-label="Full screen" title="Full screen" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : area.current?.requestFullscreen())}><Maximize size={16} /></button>}
         {['ready','starting'].includes(state) && <button className="button" onClick={stop}>Stop</button>}</div></header>
+    {address && error && <Feedback error={error} />}
     {address ? <iframe ref={frame} title={app.name} src={address} allow="autoplay; clipboard-read; clipboard-write; fullscreen" onLoad={() => frame.current?.focus()} />
       : <div className="desktop-wait"><BuildPicture drawing={served[id].drawing} done={state === 'ready' ? 3 : 1} total={4} />
-        <Feedback error={error || (state === 'failed' ? app.problem : '')} />
+        <Feedback error={error || problem || (state === 'failed' ? app.problem : '')} />
         {state === 'starting' && <p role="status">Starting {app.name}. The first time takes a few minutes, because it has to be downloaded.</p>}
         {state === 'ready' && !error && <p role="status">Opening {app.name}…</p>}
         {state === 'stopping' && <p role="status">Stopping {app.name}…</p>}
@@ -93,11 +100,12 @@ export function Applications({ data,openProject,openModels }: { data: Workspace;
   const start = (id: string) => { setProblem('');act(id,'start').catch(failure => setProblem(errorText(failure))); };
   const show = (id: string) => { location.hash = 'applications' + (id && '?open=' + id); };
   const current = apps?.find(app => app.id === shown);
+  const confirm = stopping && <StopDesktop name={stopping.name} close={() => setStopping(undefined)} stop={async () => { await act(stopping.id,'stop');show(''); }} />;
+  if (current) return <><Desktop app={current} start={() => start(current.id)} leave={() => show('')} stop={() => setStopping(current)} problem={problem || error} />{confirm}</>;
   return <>
     <div className="page-heading"><div><h1>Applications</h1><p>The tools you design and slice with.</p></div></div>
     <Feedback error={problem || error} />
-    {current && <Desktop app={current} start={() => start(current.id)} leave={() => show('')} stop={() => setStopping(current)} />}
-    {stopping && <StopDesktop name={stopping.name} close={() => setStopping(undefined)} stop={async () => { await act(stopping.id,'stop');show(''); }} />}
+    {confirm}
     <div className="application-grid">
       {apps?.map(app => <Application key={app.id} name={app.name} {...served[app.id]}>
         {app.state === 'unavailable' ? <p className="muted-text">This runs on your home server. Update MakerHub there to set it up.</p>

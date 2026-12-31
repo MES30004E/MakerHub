@@ -65,8 +65,18 @@ start() {
     sleep 1; tries=$((tries + 1))
   done
   wanted "$app" || return
+  echo "$name last answered $code. Its last messages:"
+  "$docker" logs --tail 20 "makerhub-$app" 2>&1 | cut -c1-200
   "$docker" rm -f "makerhub-$app" >/dev/null 2>&1
   say "$app" "failed $name did not answer in time."
+}
+
+# Links in Bambu Studio open Firefox in front of it, and a locked window cannot be closed or moved aside.
+go_back() {
+  [ -e "$base/wanted/$1.return" ] || return 1
+  rm -f "$base/wanted/$1.return"
+  if running "$1"; then "$docker" exec "makerhub-$1" pkill firefox >/dev/null 2>&1; fi
+  return 0
 }
 
 settle() {
@@ -87,6 +97,7 @@ settle() {
 # Someone may change their mind while a desktop starts, so look again until nothing is left to do.
 for round in 1 2 3 4 5; do
   changed=no
+  if go_back bambustudio; then changed=yes; fi
   for app in freecad bambustudio; do if settle "$app"; then changed=yes; fi; done
   if [ $changed = no ]; then break; fi
 done

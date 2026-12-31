@@ -34,7 +34,8 @@ export async function fakeDesktop(password) {
     socket.write(Buffer.concat([Buffer.from([0x81,text.length]),text]));
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-  return { port:server.address().port,seen,sockets,close:() => new Promise(resolve => { for (const socket of sockets) socket.destroy();server.closeAllConnections();server.close(resolve); }) };
+  const frame = text => Buffer.concat([Buffer.from([0x81,text.length]),Buffer.from(text)]);
+  return { say:text => { for (const socket of sockets) socket.write(frame(text)); },port:server.address().port,seen,sockets,close:() => new Promise(resolve => { for (const socket of sockets) socket.destroy();server.closeAllConnections();server.close(resolve); }) };
 }
 
 /** Stands in for the job on the server: starts and stops the desktop when MakerHub asks. */
@@ -46,11 +47,15 @@ export async function fakeHost({ watch = false } = {}) {
   const say = (app,state) => writeFileSync(join(directory,'state',app),state + '\n');
   for (const app of ['freecad','bambustudio']) { say(app,'stopped');writeFileSync(join(directory,'state',app + '.password'),password + '\n'); }
   const wanted = app => existsSync(join(directory,'wanted',app));
-  let before = false;
+  const before = {};
   const timer = watch && setInterval(() => {
-    const now = wanted('freecad');
-    if (now !== before) { say('freecad',now ? 'starting' : 'stopped');if (now) setTimeout(() => { if (wanted('freecad')) say('freecad','ready'); },700); }
-    before = now;
+    for (const app of ['freecad','bambustudio']) {
+      const now = wanted(app);
+      if (now !== Boolean(before[app])) { say(app,now ? 'starting' : 'stopped');if (now) setTimeout(() => { if (wanted(app)) say(app,'ready'); },700); }
+      before[app] = now;
+    }
+    // The stand-in shows the web page Bambu Studio opened until someone goes back.
+    if (wanted('bambustudio.return')) { rmSync(join(directory,'wanted','bambustudio.return'));desktop.say('Back in the app'); }
   },100);
   return { directory,desktop,say,wanted,ports:{ freecad:desktop.port,bambustudio:desktop.port },
     remove:() => rmSync(directory,{ recursive:true,force:true }),

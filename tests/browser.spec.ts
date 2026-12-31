@@ -599,6 +599,7 @@ test('the owner opens FreeCAD inside MakerHub and only they can stop it',async (
   const stream = page.frameLocator('iframe[title=FreeCAD]');
   await expect(stream.getByText('Streaming')).toBeVisible();
   await capture('apps-open');
+  await expect(page.getByRole('button',{ name:'Close web page' })).toHaveCount(0);
   const box = await page.locator('iframe').boundingBox(),size = page.viewportSize()!;
   expect(box!.width).toBe(size.width);
   expect(box!.y + box!.height).toBe(size.height);
@@ -622,6 +623,27 @@ test('the owner opens FreeCAD inside MakerHub and only they can stop it',async (
   await dialog.getByRole('button',{ name:'Stop FreeCAD' }).click();
   await expect(card).toContainText('Not running');
   expect(problems).toEqual([]);
+});
+
+test('a web page opened by Bambu Studio has a way back',async ({ page,desktopDemo }) => {
+  if (process.env.MAKERHUB_APPS_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  await page.goto(desktopDemo);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await navigate(page,'Applications');
+  await page.getByRole('region',{ name:'Bambu Studio' }).getByRole('button',{ name:'Open Bambu Studio' }).click();
+  const stream = page.frameLocator('iframe[title="Bambu Studio"]');
+  await expect(stream.getByText('Streaming')).toBeVisible();
+  const back = page.getByRole('button',{ name:'Close web page' });
+  await expect(back).toHaveAttribute('title','Close Firefox and go back to Bambu Studio');
+  if (process.env.MAKERHUB_APPS_QA) await page.screenshot({ path:test.info().outputPath('bambu-open.png') });
+  await back.click();
+  await expect(stream.getByText('Back in the app')).toBeVisible();
+  await expect(back).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const { x,width } = (await page.getByRole('button',{ name:'Stop',exact:true }).boundingBox())!;
+  expect(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
 test('the owner links Onshape documents to a project',async ({ page }) => {

@@ -16,14 +16,15 @@ const freePort = () => new Promise(resolve => { const probe = createServer().lis
 // Stand-ins for the server's programs. They keep their state in the folder named by T.
 const programs = {
     sudo:'case $1 in -v|-k) exit 0 ;; esac; exec "$@"',
-    chown:'exit 0',sleep:'exit 0',getent:'exit 2',ss:'exit 0',journalctl:'exit 0',
+    chown:'exit 0',sleep:'exit 0',getent:'exit 2',ss:'exit 0',
     ufw:'echo "Status: active"',
-    systemctl:'case "$*" in "start makerhub-duckdns.service") [ -z "${FAIL_ADDRESS:-}" ] && echo 2001:db8::1 > $T/var/lib/makerhub/address ;; esac',
+    journalctl:'echo "job message"',systemctl:'case "$*" in "start makerhub-duckdns.service") [ -z "${FAIL_ADDRESS:-}" ] && echo 2001:db8::1 > $T/var/lib/makerhub/address ;; esac',
     docker:`echo "$*" >> $T/docker.log
 case "$1" in
   ps) name=$(echo "$*" | sed 's/.*\\^\\(.*\\)\\$.*/\\1/'); [ -e "$T/running/$name" ] && echo id; exit 0 ;;
   volume) echo $T/volume ;;
   inspect) echo caddy:test ;;
+  logs) echo "container message" ;;
   build) [ -z "\${FAIL_BUILD:-}" ] ;;
   stop) rm -f "$T/running/$2" ;;
   rm) rm -f "$T/running/$3" ;;
@@ -203,6 +204,20 @@ test('installing gives the applications their own addresses once MakerHub is onl
   assert.ok(run('remove').ok);
   assert.equal(existsSync(at('usr/local/sbin/makerhub-apps')),false);
   assert.ok(existsSync(at('opt/makerhub-apps/exchange')),'design files are kept');
+});
+
+test('status says what the applications are doing and why one failed',t => {
+  const { at,run,read } = server(t);
+  assert.ok(run('install').ok);
+  assert.match(read('etc/systemd/system/makerhub-apps.service'),/^SyslogLevel=notice$/m,'the job\'s own messages are kept');
+  writeFileSync(at('opt/makerhub/apps/state/freecad'),'failed FreeCAD did not answer in time.\n');
+  writeFileSync(at('opt/makerhub/apps/wanted/freecad'),'');
+  const { ok,output } = run('status');
+  assert.ok(ok,output);
+  assert.match(output,/freecad: asked for, failed FreeCAD did not answer in time\./);
+  assert.match(output,/bambustudio: not asked for, stopped/);
+  assert.match(output,/job message/);
+  assert.match(output,/container message/);
 });
 
 test('an open Terminal session is not cut off by the update',t => {

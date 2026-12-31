@@ -8,7 +8,7 @@ import { digest } from './files.mjs';
 // `label` goes in front of MakerHub's own address. Each application has its own, so its page cannot act as MakerHub.
 const applications = [
   { id:'freecad',name:'FreeCAD',label:'freecad',port:4242 },
-  { id:'bambustudio',name:'Bambu Studio',label:'bambu',port:4241 },
+  { id:'bambustudio',name:'Bambu Studio',label:'bambu',port:4241,browser:true },
 ];
 const enterPath = '/makerhub-open';
 const passes = 100;
@@ -56,12 +56,16 @@ export function appStreams(registry,address,{ directory = null,ports = {} } = {}
 
   function act(id,step,session) {
     const app = applications.find(row => row.id === id);
-    if (!app || !['start','stop','open'].includes(step)) throw new HttpError(404,'Endpoint not found.');
+    if (!app || !['start','stop','open',...(app.browser ? ['return'] : [])].includes(step)) throw new HttpError(404,'Endpoint not found.');
     if (!configured) throw new HttpError(409,'Applications are not set up on this server yet.');
     if (step === 'stop' || (step === 'start' && view(app).state === 'failed')) rmSync(wantedFile(app),{ force:true });
     if (step === 'start' && !existsSync(wantedFile(app))) writeFileSync(wantedFile(app),'');
-    if (step !== 'open') return view(app);
+    if (['start','stop'].includes(step)) return view(app);
     if (view(app).state !== 'ready') throw new HttpError(409,app.name + ' is not ready yet.');
+    if (step === 'return') {
+      writeFileSync(wantedFile(app) + '.return','');
+      return view(app);
+    }
     sweep();
     const ticket = randomBytes(32).toString('hex');
     tickets.set(digest(ticket),{ app:id,session,expires:Date.now() + 60_000 });
