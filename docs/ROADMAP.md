@@ -64,7 +64,7 @@ MakerHub is online on the GS65. A restore rehearsal and an off-server backup cop
    - Owner-only Google sign-in is configured on the GS65. Linking and signing in again succeeded against Google's Personal mode in desktop Chrome. A mobile-data check is pending. [Setup guide](DEPLOYMENT.md#owner-google-sign-in)
 2. Import the original private workbook. **Needs the owner's file.**
 3. Move real workshop data. **Needs approval.**
-4. A second copy of the backups away from the GS65, on the Synology NAS once it can be reached. The daily backup is part of the scripts, but it stays on the same disk. The owner confirmed on 1 January 2027 that the NAS is on the same network. [The plan](plans/nas-backup.md) is written. **Needs approval.**
+4. A second copy of the backups away from the GS65, on the Synology NAS once it can be reached. The daily backup is part of the scripts, but it stays on the same disk. The owner confirmed on 1 January 2027 that the NAS is on the same network. [The plan](plans/nas-backup.md) is on hold until someone with administrator access to the NAS, believed to be a DS223j, can prepare it. **Needs approval.**
 5. Show server storage and backup age on the dashboard, using real readings only. Installed on the GS65. The owner's check of the values is pending.
 6. Fix the default Projects view so archived projects stay out of the way. Make project actions available by right-click and from a visible options button that works by touch and keyboard. Installed on the GS65.
 7. **Refurbish the friends' request page.** Make the form and the tracking page more visual and easier to fill in. Installed on the GS65. The request is drawn in its own colours as the friend fills it in, optional questions are folded away, and messages read like a chat.
