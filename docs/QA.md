@@ -7,7 +7,7 @@ The browser journeys use a stand-in for FreeCAD. The real one runs only on the G
 | Step | Expected result |
 | --- | --- |
 | As the owner, open **Applications** and choose **Open FreeCAD**. | MakerHub says it is starting. FreeCAD then fills the window under a bar with **MakerHub**, **Full screen** and **Stop**. No password or certificate warning appears. |
-| In FreeCAD, look at the title bar, double-click it, and try **File → Exit**. | There are no buttons to close or shrink the window. FreeCAD comes back after it exits. |
+| In FreeCAD, look for a way to close or shrink the window, then try **File → Exit**. | The window has no title bar, so there is nothing to close or shrink it with. FreeCAD comes back after it exits. |
 | Open **File → Open** and the **Files** sidebar. | The file picker opens at its normal size and can be cancelled. Files can be uploaded to and downloaded from `/config/shared`. |
 | Go back to MakerHub, then open FreeCAD again. | The same work is still there. |
 | Copy the FreeCAD address into a private window. | It asks you to sign in to MakerHub. |
@@ -17,6 +17,7 @@ The browser journeys use a stand-in for FreeCAD. The real one runs only on the G
 | In a project's **Files** tab, upload an STL and choose the send button next to it. Open Bambu Studio from the message. | The message says where the file is. Bambu Studio finds it in `/config/shared`. |
 | Slice it, export the sliced 3MF to `/config/shared`, then start a print job and choose **Import sliced 3MF → Get from Bambu Studio**. | The file is listed with the time it was saved. Its print time and filament fill in without a download. |
 | Save a design in FreeCAD to `/config/shared`, then choose **Get from FreeCAD or Bambu Studio** in the project's **Files** tab. | It is attached. Adding it again after another save makes version 2. |
+| After an update, stop and open Bambu Studio. Choose **Create new project**, then the add-model button. | The tip window has a close button. The file window shows its **Open** and **Cancel** buttons and lists **MakerHub files**. |
 | Follow a link inside Bambu Studio, then choose **Close web page** in the bar. | Firefox closes and Bambu Studio is back as you left it. |
 | In **Projects**, open a project's options and choose **Delete project**. | The warning lists what goes and what stays. **Keep project** is already selected. |
 | Confirm. | The project, its tasks and its parts list are gone. Its purchases, print jobs and stock history are still there, and reserved stock is available again. |

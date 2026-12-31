@@ -23,6 +23,25 @@ settings() {
   esac
 }
 
+# Rules for the window manager; the first that matches a window is used. A window that belongs to another one is a dialog.
+# The main window has no title bar, so nothing there can close it, while pop-ups keep theirs with a close button.
+# Bambu Studio's file windows open taller than a laptop screen, which hides their buttons, so they get a size that fits.
+window_rules() {
+  local title
+  echo '<?xml version="1.0"?>'
+  echo '<openbox_config><applications>'
+  echo '<application class="*firefox*"><layer>normal</layer></application>'
+  for title in 'Choose one *' 'Choose a directory' 'Save * as:' 'Select * file:' 'Select profile to load:'; do
+    echo "<application type=\"dialog\" title=\"$title\"><size><width>960</width><height>520</height></size></application>"
+  done
+  echo '<application type="normal"><decor>no</decor></application>'
+  echo '</applications></openbox_config>'
+}
+# Puts the shared folder in the list of places in the file windows.
+list_shared_folder() {
+  "$docker" exec --user 1000:1000 "makerhub-$1" sh -c 'places=/config/.config/gtk-3.0/bookmarks; line="file:///config/shared MakerHub files"; mkdir -p "${places%/*}" && touch "$places" && { grep -qxF "$line" "$places" || echo "$line" >> "$places"; }' >/dev/null 2>&1
+}
+
 start() {
   local app=$1 password memory code tries
   settings "$app"
@@ -35,13 +54,14 @@ start() {
   (umask 077; printf '%s' "$password" > "$base/$app.secret") && chown 1000:1000 "$base/$app.secret" && chmod 400 "$base/$app.secret"
   memory=$(awk '/^MemTotal/ { print int($2 * 0.6) }' /proc/meminfo)
   "$docker" rm -f "makerhub-$app" >/dev/null 2>&1
-  # The window has no buttons, menus or shortcuts that close or shrink it, always fills the stream, and comes back if the application quits.
+  window_rules > "$base/windows.xml" && chmod 644 "$base/windows.xml"
+  # The main window always fills the stream, has no way to close or shrink it, and comes back if the application quits.
   if ! "$docker" run -d --name "makerhub-$app" --restart unless-stopped \
     --publish "127.0.0.1:$port:3000/tcp" --shm-size 1g --memory "${memory}k" --pids-limit 2048 \
     --security-opt no-new-privileges=true --log-opt max-size=5m --log-opt max-file=2 \
     --env PUID=1000 --env PGID=1000 --env "TZ=$zone" --env "TITLE=$name" \
     --env HARDEN_DESKTOP=true --env HARDEN_OPENBOX=true \
-    --env 'SELKIES_DESKTOP=false|locked' --env 'SELKIES_WM_MAXIMIZE=true|locked' --env SELKIES_WM_BUTTONS=none \
+    --env 'SELKIES_DESKTOP=false|locked' --env 'SELKIES_WM_MAXIMIZE=true|locked' --env SELKIES_WM_BUTTONS=close \
     --env SELKIES_WM_MENUS=false --env SELKIES_WM_KEYBINDS=false --env SELKIES_APP_RESTART=true \
     --env SELKIES_ENABLE_SHARING=false --env SELKIES_UI_SIDEBAR_SHOW_FILES=true \
     --env SELKIES_FILE_TRANSFERS=upload,download --env SELKIES_FILE_MANAGER_PATH=/config/shared \
@@ -49,6 +69,7 @@ start() {
     --env CUSTOM_USER=makerhub --env SELKIES_BASIC_AUTH_USER=makerhub --env SELKIES_ENABLE_BASIC_AUTH=true \
     --env SELKIES_BASIC_AUTH_PASSWORD_FILE=/run/secrets/stream-password \
     --mount "type=bind,src=$base/$app.secret,dst=/run/secrets/stream-password,readonly" \
+    --mount "type=bind,src=$base/windows.xml,dst=/etc/xdg/labwc/rc.xml,readonly" \
     --mount "type=volume,src=makerhub-$app-config,dst=/config" --mount "type=bind,src=$exchange,dst=/config/shared" \
     "$image" >/dev/null; then say "$app" "failed $name could not be started."; return; fi
 
@@ -57,7 +78,7 @@ start() {
     code=$(printf 'user = "makerhub:%s"\n' "$password" | curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 -K - "http://127.0.0.1:$port/" 2>/dev/null)
     if [ "$code" = 200 ]; then
       # It must also refuse someone without the password.
-      if [ "$(curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/" 2>/dev/null)" = 401 ]; then share; say "$app" ready; return; fi
+      if [ "$(curl --disable --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$port/" 2>/dev/null)" = 401 ]; then share; list_shared_folder "$app"; say "$app" ready; return; fi
       "$docker" rm -f "makerhub-$app" >/dev/null 2>&1
       say "$app" "failed $name answered without a password, so it was stopped."
       return

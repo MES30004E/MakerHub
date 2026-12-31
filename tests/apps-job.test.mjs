@@ -45,7 +45,7 @@ test('FreeCAD starts locked open, private and only when asked',t => {
   run();
   assert.deepEqual([state('freecad'),running('freecad'),running('bambustudio')],['ready',true,false]);
   const [start] = starts();
-  for (const lock of ['HARDEN_DESKTOP=true','HARDEN_OPENBOX=true','SELKIES_DESKTOP=false|locked','SELKIES_WM_MAXIMIZE=true|locked','SELKIES_WM_BUTTONS=none','SELKIES_WM_MENUS=false','SELKIES_WM_KEYBINDS=false','SELKIES_APP_RESTART=true','SELKIES_ENABLE_SHARING=false']) assert.ok(start.includes('--env ' + lock + ' '),lock);
+  for (const lock of ['HARDEN_DESKTOP=true','HARDEN_OPENBOX=true','SELKIES_DESKTOP=false|locked','SELKIES_WM_MAXIMIZE=true|locked','SELKIES_WM_BUTTONS=close','SELKIES_WM_MENUS=false','SELKIES_WM_KEYBINDS=false','SELKIES_APP_RESTART=true','SELKIES_ENABLE_SHARING=false']) assert.ok(start.includes('--env ' + lock + ' '),lock);
   assert.match(start,/--publish 127\.0\.0\.1:4242:3000\/tcp/);
   assert.equal(start.match(/--publish/g).length,1);
   assert.match(start,/--restart unless-stopped/);
@@ -63,6 +63,42 @@ test('FreeCAD starts locked open, private and only when asked',t => {
   drop('freecad');
   run();
   assert.deepEqual([state('freecad'),running('freecad'),state('freecad.password')],['stopped',false,'']);
+});
+
+test('only the main window loses its title bar, and file windows fit a laptop screen',t => {
+  const { run,want,starts,read } = job(t);
+  want('freecad');want('bambustudio');
+  run();
+  assert.equal(starts().length,2);
+  for (const start of starts()) assert.match(start,/type=bind,src=\S+\/opt\/makerhub\/apps\/windows\.xml,dst=\/etc\/xdg\/labwc\/rc\.xml,readonly /);
+  const rules = [...read('opt/makerhub/apps/windows.xml').matchAll(/<application ([^>]*)>(.*?)<\/application>/g)].map(([,match,effect]) => ({ match:Object.fromEntries([...match.matchAll(/(\w+)="([^"]*)"/g)].map(([,key,value]) => [key,value])),effect }));
+  // The first rule that matches wins, as in the window manager.
+  const ruleFor = window => rules.find(({ match }) => Object.entries(match).every(([key,glob]) => new RegExp('^' + glob.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*') + '$','i').test(window[key])))?.effect ?? '';
+  const bambu = { class:'BambuStudio',name:'BambuStudio' };
+  assert.match(ruleFor({ ...bambu,type:'normal',title:'Untitled' }),/<decor>no<\/decor>/);
+  assert.match(ruleFor({ class:'org.freecad.FreeCAD',name:'freecad',type:'normal',title:'FreeCAD 1.1' }),/<decor>no<\/decor>/);
+  assert.doesNotMatch(ruleFor({ ...bambu,type:'dialog',title:'Parameter recommendation' }),/decor|size/,'a pop-up keeps its close button and its size');
+  assert.doesNotMatch(ruleFor({ class:'firefox',name:'firefox',type:'normal',title:'Bambu Lab Wiki' }),/decor/);
+  for (const title of ['Choose one or more files (3mf/step/stl/svg/obj/amf/gltf/glb/fbx):','Choose one file (3mf):','Choose a directory','Save Sliced file as:','Save G-code file as:','Select a G-code file:','Select profile to load:']) {
+    const [,width,height] = /<size><width>(\d+)<\/width><height>(\d+)<\/height><\/size>/.exec(ruleFor({ ...bambu,type:'dialog',title })) ?? [];
+    assert.ok(Number(width) <= 1000 && Number(height) <= 540,title);
+  }
+});
+
+test('the shared folder is listed in the file windows',t => {
+  const { run,want,read } = job(t);
+  want('bambustudio');
+  run();
+  const [added,...others] = read('docker.log').split('\n').filter(line => line.startsWith('exec '));
+  assert.equal(others.length,0);
+  assert.match(added,/^exec --user 1000:1000 makerhub-bambustudio sh -c /);
+  // The same command run on a stand-in home adds the folder once and keeps what is there.
+  const home = join(tmpdir(),'makerhub-home-' + process.pid),command = added.slice(added.indexOf('sh -c ') + 6).replaceAll('/config/.config',home);
+  t.after(() => rmSync(home,{ recursive:true,force:true }));
+  mkdirSync(join(home,'gtk-3.0'),{ recursive:true });
+  writeFileSync(join(home,'gtk-3.0/bookmarks'),'file:///config/Desktop\n');
+  for (let time = 0;time < 2;time++) assert.equal(spawnSync('sh',['-c',command]).status,0);
+  assert.equal(readFileSync(join(home,'gtk-3.0/bookmarks'),'utf8'),'file:///config/Desktop\nfile:///config/shared MakerHub files\n');
 });
 
 test('a problem is reported once and tried again only when asked',t => {
@@ -88,7 +124,7 @@ test('a desktop that lets anyone in is stopped at once',t => {
 
 test('going back closes the web browser once and leaves Bambu Studio running',t => {
   const { run,want,state,running,starts,read } = job(t);
-  const closed = () => read('docker.log').split('\n').filter(line => line.startsWith('exec '));
+  const closed = () => read('docker.log').split('\n').filter(line => line.startsWith('exec makerhub'));
   want('bambustudio');
   run();
   want('bambustudio.return');
