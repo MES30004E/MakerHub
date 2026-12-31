@@ -23,7 +23,8 @@ ok=yes
 
 stop() { echo "STOPPED: $*"; ok=no; }
 fail() { echo "STOPPED: $*"; sudo -k; exit 1; }
-put() { sudo tee "$1" >/dev/null && sudo chmod "$2" "$1"; }
+# Swaps the whole file in at once, because a job may read it at any moment.
+put() { sudo tee "$1.new" >/dev/null && sudo chmod "$2" "$1.new" && sudo mv -f "$1.new" "$1"; }
 dock() { sudo "$docker" "$@"; }
 running() { [ -n "$(dock ps -q -f name="^$1\$")" ]; }
 current_image() { sudo cat $base/image 2>/dev/null; }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, cpSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -204,6 +204,19 @@ test('installing gives the applications their own addresses once MakerHub is onl
   assert.ok(run('remove').ok);
   assert.equal(existsSync(at('usr/local/sbin/makerhub-apps')),false);
   assert.ok(existsSync(at('opt/makerhub-apps/exchange')),'design files are kept');
+});
+
+test('an update never leaves a running job with half a script',t => {
+  const { at,run } = server(t);
+  assert.ok(run('install').ok);
+  const job = at('usr/local/sbin/makerhub-apps'),before = statSync(job).ino;
+  const reading = openSync(job,'r');
+  t.after(() => closeSync(reading));
+  assert.ok(run('install',{},'2').ok);
+  assert.notEqual(statSync(job).ino,before,'the new script takes its place in one step');
+  assert.equal(fstatSync(reading).size,statSync(job).size,'a job that has it open keeps a whole copy');
+  assert.equal(statSync(job).mode & 0o777,0o755);
+  assert.deepEqual(readdirSync(at('usr/local/sbin')).filter(name => name.includes('.new')),[]);
 });
 
 test('status says what the applications are doing and why one failed',t => {
