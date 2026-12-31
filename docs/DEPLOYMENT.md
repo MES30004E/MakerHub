@@ -70,6 +70,14 @@ If you switch to a new Google client ID, sign in with your MakerHub password or 
 
 An IPv6 connection is needed, as for the rest of the site. GPU acceleration, direct NAS access and the connection to the P2S still need their own checks.
 
+### Practise a restore on the GS65
+
+```bash
+bash deploy/gs65.sh rehearse
+```
+
+This proves that a backup works on the server itself. It restores the newest finished backup into a temporary folder with the installed MakerHub version, starts a second MakerHub from it, checks that it answers and still asks for a sign-in, counts what it holds, and removes it all. The second MakerHub has no network and no port, and the live records are never connected to it. The live site keeps running. It needs no update first.
+
 ### A copy of the newest backup on the Mac
 
 Until [the NAS copy](plans/nas-backup.md) exists, run this on the Mac now and then, and before anything risky:

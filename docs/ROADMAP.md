@@ -57,9 +57,9 @@ The owner chose visible balances and refunds. Ideas left for later: PayNow detai
 
 ### 0.4.0: Real use on the GS65
 
-MakerHub is online on the GS65. A restore rehearsal and an off-server backup copy are still pending before moving real workshop data.
+MakerHub is online on the GS65. The owner fetched a first backup copy to the Mac on 1 January 2027, and it restored there. `gs65.sh rehearse` practises a restore on the GS65 and is waiting for its first run. An automatic off-server copy is still pending.
 
-1. Put MakerHub online from the GS65 over IPv6 with HTTPS, sharing the web server already there. The owner chose on 31 December 2026 to put their own sign-in online too. The app changes and [scripts](DEPLOYMENT.md#online-from-the-gs65) are built, and the owner ran them on 31 December 2026. Still to do: rehearse a restore there.
+1. Put MakerHub online from the GS65 over IPv6 with HTTPS, sharing the web server already there. The owner chose on 31 December 2026 to put their own sign-in online too. The app changes and [scripts](DEPLOYMENT.md#online-from-the-gs65) are built, and the owner ran them on 31 December 2026. Still to do: run [the practice restore](DEPLOYMENT.md#practise-a-restore-on-the-gs65) there.
    - Passkeys, recovery codes and the change-password form are in the GS65 build. The owner confirmed passkey sign-in. The owner also sent a test request, rejected it from the workshop and saw **Rejected** on the tracker.
    - Owner-only Google sign-in is configured on the GS65. Linking and signing in again succeeded against Google's Personal mode in desktop Chrome. A mobile-data check is pending. [Setup guide](DEPLOYMENT.md#owner-google-sign-in)
 2. Import the original private workbook. **Needs the owner's file.**

@@ -475,13 +475,18 @@ status() {
   echo "== Problems reported"; dock logs --tail 200 makerhub 2>&1 | grep -v 'listening at' | tail -5 | cut -c1-200
 }
 
+# Prints the time and name of the newest finished backup.
+# Only a finished backup has a manifest, and the time inside it is the one clock all backups share.
+newest_backup() {
+  sudo find $store/backups -mindepth 2 -maxdepth 2 -name manifest.json -exec grep -H -m1 '"createdAt"' {} + 2>/dev/null |
+    sed -nE 's#^.*/backups/((daily|before)-[0-9-]+)/manifest\.json:.*"createdAt": "([0-9TZ:.-]+)".*$#\3 \1#p' | sort | tail -n 1
+}
+
 # Leaves one readable copy of the newest finished backup for the Mac to collect. The Mac removes it afterwards.
 fetch() {
   local newest
   sudo -v || exit 1
-  # Only a finished backup has a manifest, and the time inside it is the one clock all backups share.
-  newest=$(sudo find $store/backups -mindepth 2 -maxdepth 2 -name manifest.json -exec grep -H -m1 '"createdAt"' {} + 2>/dev/null |
-    sed -nE 's#^.*/backups/((daily|before)-[0-9-]+)/manifest\.json:.*"createdAt": "([0-9TZ:.-]+)".*$#\3 \1#p' | sort | tail -n 1)
+  newest=$(newest_backup)
   [ -n "$newest" ] || fail "there is no finished backup on the server yet"
   if ! (umask 077; rm -f "$upload/backup.tar"; sudo tar -C $store/backups -cf - "${newest#* }" > "$upload/backup.tar"); then
     rm -f "$upload/backup.tar"
@@ -489,9 +494,69 @@ fetch() {
   fi
 }
 
+clear_rehearsal() {
+  dock rm -f makerhub-rehearsal >/dev/null 2>&1
+  sudo find $base -mindepth 1 -maxdepth 1 -type d -name 'rehearsal.*' -exec rm -rf {} +
+}
+# Runs inside the practice MakerHub: waits for it, checks that it guards its records, and counts them.
+rehearsal_check() { cat <<'Y'
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+const answer = path => fetch('http://127.0.0.1:4178' + path).then(reply => reply.status,() => 0);
+for (let tries = 0;await answer('/api/health') !== 200;tries++) {
+  if (tries >= 60) process.exit(1);
+  await new Promise(done => setTimeout(done,500));
+}
+if (await answer('/api/projects') !== 401) process.exit(1);
+const workshops = '/rehearsal/data/workshops';
+const roots = ['/rehearsal/data/',...(existsSync(workshops) ? readdirSync(workshops).map(id => workshops + '/' + id + '/') : [])];
+const count = table => roots.reduce((sum,root) => {
+  const db = new DatabaseSync(root + 'makerhub.sqlite',{ readOnly:true });
+  try { return sum + db.prepare('SELECT count(*) AS total FROM ' + table).get().total; } finally { db.close(); }
+},0);
+const [projects,requests,stock,files] = [['projects','project'],['requests','print request'],['inventory','stock item'],['files','attached file']]
+  .map(([table,name]) => { const total = count(table);return total + ' ' + name + (total === 1 ? '' : 's'); });
+const { createdAt } = JSON.parse(readFileSync('/rehearsal/data/restored-from.json','utf8'));
+console.log('Backup made ' + new Date(createdAt).toLocaleString('en-GB',{ dateStyle:'long',timeStyle:'short' }) + '. It holds ' + projects + ', ' + requests + ', ' + stock + ' and ' + files + '.');
+Y
+}
+
+# Restores the newest backup into a temporary folder and starts a second MakerHub from it.
+# Neither container has a network, a port or the live records, so nothing can reach it and it can change nothing.
+rehearse() {
+  local newest image room safe
+  sudo -v || exit 1
+  image=$(current_image)
+  [ -n "$image" ] || fail "MakerHub is not installed"
+  newest=$(newest_backup)
+  [ -n "$newest" ] || fail "there is no finished backup on the server yet"
+  clear_rehearsal
+  # Clears up after an interruption too. A failure clears up first, while sudo is still open.
+  trap clear_rehearsal EXIT
+  give_up() { clear_rehearsal; trap - EXIT; fail "$1. Your live records were not touched"; }
+  room=$(sudo mktemp -d $base/rehearsal.XXXXXXXX) || give_up "the temporary folder could not be made"
+  sudo chown $owner:$owner "$room" && sudo chmod 700 "$room" || give_up "the temporary folder could not be prepared"
+  safe=(--network none --read-only --tmpfs /tmp --user $owner:$owner --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128)
+  echo "== Restoring ${newest#* } into a temporary folder"
+  dock run --rm "${safe[@]}" -v "$store/backups/${newest#* }:/backup:ro" -v "$room:/rehearsal" "$image" \
+    node server/admin.mjs restore /backup /rehearsal/data || give_up "the backup could not be restored"
+  echo "== Starting a separate MakerHub from it"
+  dock run -d --name makerhub-rehearsal --init "${safe[@]}" -e MAKERHUB_DATA_DIR=/rehearsal/data -e MAKERHUB_HOST=127.0.0.1 -e MAKERHUB_PORT=4178 -e "TZ=$zone" \
+    -v "$room:/rehearsal" "$image" >/dev/null
+  if ! rehearsal_check | dock exec -i makerhub-rehearsal node --input-type=module -; then
+    dock logs --tail 10 makerhub-rehearsal 2>&1 | cut -c1-300
+    give_up "MakerHub did not start from the restored backup"
+  fi
+  clear_rehearsal
+  trap - EXIT
+  echo "== Practice restore passed. The temporary copy was removed."
+  if answers local; then echo "Your live MakerHub is running as before."; else echo "WARNING: your live MakerHub is not answering. Run status."; fi
+}
+
 remove() {
   close_site
   dock rm -f makerhub makerhub-freecad makerhub-bambustudio >/dev/null 2>&1
+  clear_rehearsal
   sudo systemctl disable --now --quiet makerhub-duckdns.timer makerhub-backup.timer makerhub-apps.path makerhub-apps.timer 2>/dev/null
   sudo rm -rf $apps
   sudo rm -f /etc/systemd/system/makerhub-apps.service /etc/systemd/system/makerhub-apps.path /etc/systemd/system/makerhub-apps.timer /usr/local/sbin/makerhub-apps
@@ -504,8 +569,8 @@ remove() {
 
 case $site in *[!a-z0-9.-]*|'') echo "STOPPED: the web address is missing"; exit 1 ;; *.duckdns.org) ;; *) echo "STOPPED: use a duckdns.org address"; exit 1 ;; esac
 case $command in
-  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; fetch) fetch ;; remove) remove ;;
-  *) echo "Commands: preview, install, open, close, password, google, status, fetch, remove"; exit 1 ;;
+  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; fetch) fetch ;; rehearse) rehearse ;; remove) remove ;;
+  *) echo "Commands: preview, install, open, close, password, google, status, fetch, rehearse, remove"; exit 1 ;;
 esac
 result=$?
 sudo -k

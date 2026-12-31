@@ -8,13 +8,14 @@
 #   bash deploy/gs65.sh google    save your Google client settings for the next install
 #   bash deploy/gs65.sh status    show what is running
 #   bash deploy/gs65.sh fetch     copy the newest backup to this Mac and check that it can be restored
+#   bash deploy/gs65.sh rehearse  practise a restore on the server, without touching the live records
 #   bash deploy/gs65.sh remove    take it down; records and backups stay on the server
 # .local/gs65.env, which Git ignores, holds MAKERHUB_SERVER (user@address), MAKERHUB_SITE (name.duckdns.org)
 # and MAKERHUB_TIMEZONE (such as Asia/Singapore). MAKERHUB_BACKUPS, if set, is the folder fetch keeps its copies in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command=${1:-}
-case $command in preview|install|open|close|password|google|status|fetch|remove) ;; *) sed -n '2,13s/^# \{0,1\}//p' deploy/gs65.sh; exit 1 ;; esac
+case $command in preview|install|open|close|password|google|status|fetch|rehearse|remove) ;; *) sed -n '2,14s/^# \{0,1\}//p' deploy/gs65.sh; exit 1 ;; esac
 [ -f .local/gs65.env ] || { echo "STOPPED: .local/gs65.env is missing."; exit 1; }
 . .local/gs65.env
 : "${MAKERHUB_SERVER:?is missing from .local/gs65.env}" "${MAKERHUB_SITE:?is missing from .local/gs65.env}" "${MAKERHUB_TIMEZONE:?is missing from .local/gs65.env}"

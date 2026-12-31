@@ -1,9 +1,10 @@
 # MakerHub QA checklist
 
-## Backup copy on the Mac (0.4.0)
+## Backup copy on the Mac and practice restore (0.4.0)
 
 | Step | Expected result |
 | --- | --- |
+| Run `bash deploy/gs65.sh rehearse`. | It restores the newest backup, starts a separate MakerHub, says what the backup holds, and ends with **Practice restore passed**. The live site stays up throughout. |
 | On the Mac, run `bash deploy/gs65.sh fetch`. | It asks for the server password, then says when the newest backup was made, that it can be restored, and what it holds. |
 | Compare the counts with MakerHub. | They match what was there when the backup was made. |
 | Open the folder it names. | There is a folder for that backup. Running the command again does not add a second one. |
