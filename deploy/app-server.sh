@@ -10,6 +10,7 @@ fail() {
 app=${1:-}
 action=${2:-}
 zone=${3:-}
+session_options=(--env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false)
 case $app in
   bambustudio)
     title="Bambu Studio"
@@ -20,6 +21,7 @@ case $app in
     title=FreeCAD
     port=4242
     image=ghcr.io/linuxserver/freecad@sha256:4f7776fa83d08be2d787ca1e9772e707980c93c7426102473f435bda11cffa44
+    session_options+=(--env 'SELKIES_DESKTOP=false|locked' --env 'SELKIES_WM_MAXIMIZE=true|locked')
     ;;
   *) fail "Choose bambustudio or freecad." ;;
 esac
@@ -128,7 +130,7 @@ session_id=$(docker run --detach --rm --name "$name" --label "$label" \
   --network bridge --publish "$binding:3001/tcp" --shm-size 1g \
   --security-opt no-new-privileges=true \
   --env PUID=1000 --env PGID=1000 --env "TZ=$zone" \
-  --env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false \
+  "${session_options[@]}" \
   --env SELKIES_UI_SIDEBAR_SHOW_FILES=true --env SELKIES_FILE_TRANSFERS=upload,download \
   --env SELKIES_FILE_MANAGER_PATH=/config/shared --env "SELKIES_ALLOWED_ORIGINS=https://$binding" \
   --env CUSTOM_USER=makerhub --env SELKIES_BASIC_AUTH_USER=makerhub --env SELKIES_ENABLE_BASIC_AUTH=true \

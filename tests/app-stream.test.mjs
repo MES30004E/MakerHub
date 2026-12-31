@@ -102,6 +102,7 @@ test('desktop opens on loopback, uses a password file, shares only the exchange 
   assert.match(launches, /src=\S+\/private\/freecad\.session\.\w+,dst=\/run\/secrets\/stream-password,readonly/);
   assert.doesNotMatch(launches, /--env FILE__PASSWORD=/);
   assert.match(launches, /--env HARDEN_DESKTOP=true --env SELKIES_ENABLE_SHARING=false/);
+  assert.match(launches, /--env SELKIES_DESKTOP=false\|locked --env SELKIES_WM_MAXIMIZE=true\|locked/);
   assert.match(launches, /SELKIES_FILE_MANAGER_PATH=\/config\/shared/);
   assert.match(launches, /src=\S+\/files\/exchange,dst=\/config\/shared/);
   assert.match(launches, /ghcr\.io\/linuxserver\/freecad@sha256:[0-9a-f]{64}/);
@@ -115,6 +116,14 @@ test('desktop opens on loopback, uses a password file, shares only the exchange 
   assert.deepEqual(readdirSync(join(root, 'private')).sort(), ['freecad.lock', 'freecad.password']);
   assert.equal(run('open', { input: '\n' }).status, 0);
   assert.equal(readFileSync(secret, 'utf8'), password + '\n');
+});
+
+test('Bambu Studio keeps its standard window controls', t => {
+  const { run, log } = server(t);
+  const result = run('open', { input: firstRun, PUBLISHED_BINDING: '127.0.0.1:4241' }, 'bambustudio');
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Bambu Studio is ready/);
+  assert.doesNotMatch(log(), /SELKIES_DESKTOP=|SELKIES_WM_MAXIMIZE=/);
 });
 
 test('startup refuses old Docker and unsupported Bambu Studio platforms before writing a password', t => {
