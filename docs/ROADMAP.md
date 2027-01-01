@@ -91,7 +91,7 @@ Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This ve
    - The public request portal with hosted Supabase stays a later option, for when the GS65 is off.
 2. Real Google or Apple sign-in for friends who want an account. **Needs approval.**
 3. **Named accounts and existing requests.** Give the owner a named identity while preserving workshop access. Let friends attach an existing guest request to their own signed-in account using evidence they control that request, such as its current tracking link. Keep its quote, messages and status history. Agree the transfer rules before moving real requests.
-4. **My requests.** Built, brought forward at the owner's request, and waiting for a server update. A friend sees all their prints in one list on the device they sent them from, and can add an older one from its tracking link. A name and a six-digit PIN open the same list on another device, starting from the workshop's request link. No account is needed. Item 3 can later attach this list to an account.
+4. **My requests.** Built, brought forward at the owner's request, and installed on the GS65. A friend sees all their prints in one list on the device they sent them from, and can add an older one from its tracking link. A name and a six-digit PIN open the same list on another device, starting from the workshop's request link. No account is needed. Item 3 can later attach this list to an account.
 5. **Welcome tutorial.** Offer a short, skippable tour on the first successful sign-in after account creation. Tailor it to owners and requesters and let each person restart it from Help.
 6. Notifications for a new request, reply or accepted quote.
 7. Make MakerHub installable on a phone's home screen.
@@ -115,7 +115,7 @@ Can be built and tested locally. Any item can move earlier if it becomes useful 
 11. Use several spools in one print job, with stock taken from each.
 12. Register a free Openverse key for more photo searches a day. It needs an account.
 13. Make project pictures with an image generator. It needs a paid service, so the owner decides first.
-14. **Project removal and request history.** Deleting a project is built, brought forward from this version at the owner's request. Clearing requests into History, moving them back and deleting them is built too, and waiting for a server update. A cleared request keeps its messages, quotes, payments and tracking link. A request with payment records can be cleared but not deleted.
+14. **Project removal and request history.** Deleting a project is built, brought forward from this version at the owner's request. Clearing requests into History, moving them back and deleting them is built too, and installed on the GS65. A cleared request keeps its messages, quotes, payments and tracking link. A request with payment records can be cleared but not deleted.
 15. **Record options.** Print requests now have the same right-click menu and options button as projects (`web/record-menu.tsx`). Extend it to the other lists.
 
 ## Not in a version yet
