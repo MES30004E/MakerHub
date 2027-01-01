@@ -212,12 +212,14 @@ test('security settings need a signed-in account from the same site',async t => 
   assert.equal((await api('security/password',{ cookie:owner,data:{ password:fresh },headers:{ Origin:'https://example.test' } })).status,403);
 });
 
-test('the last-resort password command also clears passkeys and recovery codes',async t => {
+test('the last-resort password command clears the account’s backup sign-in methods',async t => {
   const { root,db,addPasskey,makeCodes,signIn } = await open(t);
   await addPasskey();
   await makeCodes();
   await makeCodes(await signIn('friend'));
+  db.exec("INSERT INTO recovery_emails SELECT id,username || '@example.test',id FROM accounts WHERE username IN ('owner','friend')");
   execFileSync(process.execPath,['server/admin.mjs','password','owner'],{ env:{ ...process.env,MAKERHUB_DATA_DIR:root } });
   const left = table => db.prepare('SELECT count(*) AS total FROM ' + table).get().total;
   assert.deepEqual([left('passkeys'),left('recovery_codes')],[0,8],'only the friend keeps theirs');
+  assert.deepEqual(db.prepare('SELECT email FROM recovery_emails').all().map(row => row.email),['friend@example.test']);
 });

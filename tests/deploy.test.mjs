@@ -137,6 +137,25 @@ test('Google configuration stays in a private file and is mounted on every insta
   assert.doesNotMatch(configured.output + dockerLog,/synthetic-test-secret/);
 });
 
+test('recovery mail credentials stay in a private file mounted read-only',t => {
+  const { at,read,run } = server(t);
+  const sender = 'makerhub@example.test';
+  const password = 'synthetic-smtp-secret';
+  const path = at('etc/makerhub/recovery-mail.conf');
+  const configured = run('mail',{},'1',`\n\n${sender}\n${password}\n\n`);
+  assert.ok(configured.ok,configured.output);
+  const saved = `smtp.gmail.com\n465\n${sender}\n${password}\n${sender}\n`;
+  assert.equal(read('etc/makerhub/recovery-mail.conf'),saved);
+  assert.equal(statSync(path).mode & 0o777,0o640);
+  assert.equal(run('mail',{},'1',`smtp.example.test\n25\n${sender}\n${password}\n\n`).ok,false);
+  assert.equal(read('etc/makerhub/recovery-mail.conf'),saved);
+  assert.ok(run('install').ok);
+  const docker = read('docker.log');
+  assert.match(docker,/MAKERHUB_SMTP_CONFIG=\/run\/makerhub\/recovery-mail\.conf/);
+  assert.match(docker,/recovery-mail\.conf:\/run\/makerhub\/recovery-mail\.conf:ro/);
+  assert.ok(!(configured.output + docker).includes(password));
+});
+
 test('a problem while opening leaves the other site as it was',t => {
   const { run,caddyfile,at } = server(t);
   assert.ok(run('install').ok);

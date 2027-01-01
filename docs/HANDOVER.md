@@ -2,6 +2,12 @@
 
 ## Current state — 1 January 2027
 
+The recovery email checkpoint is on `feat/payment-handover` after `8da448b`. A local MakerHub account can verify a recovery address in **Settings → Sign-in**. The public recovery form sends the username and a one-use password reset link to the verified address. Unlinked addresses receive the same on-screen reply. Recovery-code sign-in remains available. The flow uses SMTP and migration `020_recovery_email.sql` stores verified addresses. Verification codes and reset links expire after 20 minutes. Resetting a password ends all sessions for that account.
+
+Full verification passed lint, types, the build, 207 server tests and 94 Chrome tests. The recovery settings, request form and reset page were checked at 1440 and 390 pixels using isolated synthetic inboxes. The GS65 still serves guest tracking build `20270101205511`. Live mail delivery needs sender credentials via `bash deploy/gs65.sh mail`, an approved install and an inbox check. [Recovery email setup](DEPLOYMENT.md#recovery-email), [recovery QA](QA.md#account-recovery-email-060)
+
+### Guest tracking deployment
+
 The guest tracking checkpoint is `8c76990` on `feat/payment-handover`. The print request form puts **My requests** beside the theme toggle, clear of the preview. `/request` accepts the existing username and six-digit PIN directly on a fresh browser. Secondary workshops keep their workspace query. Previously issued tracking and PIN sign-in links are supported. Existing guests can sign in at `/request` after submissions are turned off. There is no schema change. The owner’s preference for proportionate security is in [AGENTS.md](../AGENTS.md).
 
 The full verification suite passed lint, types, the build, 204 server tests and 92 browser tests. The request form and PIN flow were checked in Chrome at 1440 and 390 pixels with synthetic data. The GS65 was updated on 1 January 2027 to build `20270101205511`. Live asset names matched the verified build, the health check answered, and the projects API and both application addresses required sign-in. A fresh Chrome session showed the username and PIN fields at `/request`. The live check with an existing guest PIN remains for the owner. [Tracking QA](QA.md#short-owner-check-for-tracking)

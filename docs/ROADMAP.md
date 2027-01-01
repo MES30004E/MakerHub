@@ -95,6 +95,7 @@ Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This ve
 5. **Welcome tutorial.** Offer a short, skippable tour on the first successful sign-in after account creation. Tailor it to owners and requesters and let each person restart it from Help.
 6. Notifications for a new request, reply or accepted quote.
 7. Make MakerHub installable on a phone's home screen.
+8. **Recovery email.** Local username/password accounts can verify a recovery address and receive their username and a one-use password reset link. Standard SMTP lets the workshop choose its sender. Live delivery needs sender setup and deployment approval.
 
 The owner has authorised Git pushes for verified checkpoints. Deployments, paid services and new public endpoints need approval. If MakerHub takes paid orders, check GitHub Pages' limits on commercial sites before hosting the portal there.
 

@@ -17,7 +17,7 @@ import { GuestPage, guestRoute } from './guest';
 import { GoogleButton, GoogleReturn, googleReturn, openGoogle, type GoogleResult } from './google-sign-in';
 import { ModelLibrary } from './model-library';
 import { Overview, spentOn } from './overview';
-import { ForgotPassword, SignInSettings, canUsePasskeys, usePasskey } from './account-security';
+import { ForgotPassword, ResetEmailPassword, SignInSettings, canUsePasskeys, usePasskey } from './account-security';
 import { BuildPicture, Meter, PartPicture, PrintPicture, ProjectCover, RecordPicture, Spool, projectTasks, spoolOf } from './pictures';
 import { PictureEditor } from './picture-editor';
 import { RequestLink } from './request-link';
@@ -77,7 +77,7 @@ function PublicHeader({ theme, toggleTheme, requestsHref }: { theme: string; tog
   </div></div>;
 }
 
-function Login({ demo, requesterAuth, passkeys, google, googleError, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; google?:boolean; googleError?:string; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
+function Login({ demo, requesterAuth, passkeys, google, emailRecovery, googleError, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; google?:boolean; emailRecovery?:boolean; googleError?:string; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
   const [error,setError] = useState(googleError ?? '');
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const invite = params.get('invite') ?? undefined;
@@ -102,7 +102,7 @@ function Login({ demo, requesterAuth, passkeys, google, googleError, signed, the
       {requester ? <RequesterLogin invite={invite} failed={params.has('error')} resume={params.get('resume') === '1'} signed={signed} close={() => {
         history.replaceState(null,'',location.pathname+location.search);
         setRequester(false);
-      }} /> : forgot ? <ForgotPassword username={username} remember={remember} signed={signed} close={() => setForgot(false)} />
+      }} /> : forgot ? <ForgotPassword username={username} remember={remember} emailRecovery={emailRecovery} signed={signed} close={() => setForgot(false)} />
         : <section className="login-form panel"><h2>Sign in</h2><p>Use your workshop account.</p>{demo && <div className="demo-banner">Local demo · synthetic records and isolated test accounts.</div>}
         <form onSubmit={event => {
           event.preventDefault();
@@ -115,7 +115,7 @@ function Login({ demo, requesterAuth, passkeys, google, googleError, signed, the
           {passkeys && canUsePasskeys() && <button type="button" className="button" disabled={busy} onClick={() => void signIn(() => usePasskey<Session>('session/passkey',{ remember }))}><KeyRound size={16} />Sign in with a passkey</button>}
           {google && <GoogleButton disabled={busy} onClick={() => void signIn(() => openGoogle('session/google',{ remember }))} />}
         </form>
-        <button className="text-action" onClick={() => setForgot(true)}>Forgot your password?</button>
+        <button className="text-action" onClick={() => setForgot(true)}>{emailRecovery ? 'Forgot your username or password?' : 'Forgot your password?'}</button>
         {requesterAuth && <button className="text-action requester-switch" onClick={() => setRequester(true)}>Requester account</button>}
         <p className="login-help">Want something printed? Open the request link the workshop sent you. You do not need an account.</p>
       </section>}
@@ -139,6 +139,7 @@ async function loadWorkspace(signal?: AbortSignal): Promise<Workspace> {
 function Root() {
   const [theme,setTheme] = useState(() => loadPreference('makerhub-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [guest,setGuest] = useState(guestRoute);
+  const [emailReset,setEmailReset] = useState(emailResetToken);
   const [google,setGoogle] = useState(googleReturn);
   const [googleResult,setGoogleResult] = useState<GoogleResult>();
   const finishGoogle = useCallback((result: GoogleResult) => {
@@ -151,16 +152,24 @@ function Root() {
     savePreference('makerhub-theme',theme);
   }, [theme]);
   useEffect(() => {
-    const change = () => setGuest(guestRoute());
+    const change = () => { setGuest(guestRoute());setEmailReset(emailResetToken()); };
     window.addEventListener('hashchange',change);
     return () => window.removeEventListener('hashchange',change);
   },[]);
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
+  if (emailReset !== null) return <main className="login-page"><PublicHeader theme={theme} toggleTheme={toggleTheme} />
+    <div className="email-reset"><ResetEmailPassword token={emailReset} close={() => { history.replaceState(null,'','/');setEmailReset(null); }} /></div>
+  </main>;
   if (google) return <main className="shell-loading"><Brand /><GoogleReturn result={google} done={finishGoogle} /></main>;
   if (guest) return <main className="login-page">
     <GuestPage route={guest} moved={() => setGuest(guestRoute())} header={requestsHref => <PublicHeader theme={theme} toggleTheme={toggleTheme} requestsHref={requestsHref} />} />
   </main>;
   return <App theme={theme} toggleTheme={toggleTheme} googleResult={googleResult} />;
+}
+
+function emailResetToken() {
+  const [page,query] = location.hash.slice(1).split('?');
+  return page === 'reset-email' ? new URLSearchParams(query).get('token') ?? '' : null;
 }
 
 function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme: () => void; googleResult?:GoogleResult }) {
@@ -202,7 +211,7 @@ function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme:
     };
   },[recheck]);
   if (!session) return <main className="shell-loading"><Brand /><Feedback error={failure} />{failure ? <button className="button" onClick={() => recheck(true)}>Try again</button> : <p role="status">Connecting to the workshop…</p>}</main>;
-  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} passkeys={session.passkeys} google={session.google} googleError={googleResult?.error} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
+  if (!session.actor) return <Login demo={session.demo} requesterAuth={session.requesterAuth} passkeys={session.passkeys} google={session.google} emailRecovery={session.emailRecovery} googleError={googleResult?.error} signed={publish} theme={theme} toggleTheme={toggleTheme} />;
   const workspaces = session.workspaces ?? [];
   const active = new URLSearchParams(location.search).get('workspace') ?? 'personal';
   const workshop = workspaces.find(item => item.id === active && !item.archivedAt);

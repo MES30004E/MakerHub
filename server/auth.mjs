@@ -37,7 +37,7 @@ export function replacePassword(db, username, password) {
   const account = db.prepare("SELECT id FROM accounts WHERE username=? AND password<>'!'").get(username);
   if (!account) throw new Error('No account has that username.');
   setPassword(db, account.id, password);
-  for (const table of ['sessions','passkeys','recovery_codes','owner_google']) db.prepare('DELETE FROM ' + table + ' WHERE account_id=?').run(account.id);
+  for (const table of ['sessions','passkeys','recovery_codes','owner_google','recovery_emails']) db.prepare('DELETE FROM ' + table + ' WHERE account_id=?').run(account.id);
 }
 
 export function cookieSettings(origin, secure) {

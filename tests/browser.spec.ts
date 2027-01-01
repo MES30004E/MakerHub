@@ -288,6 +288,47 @@ test('the owner connects Google, signs in across sites and disconnects it',async
   await expect(googleButton).toHaveCount(0);
 });
 
+test('a verified recovery email returns the username and resets the password',async ({ page,mailDemo },info) => {
+  const capture = (name: string) => process.env.MAKERHUB_EMAIL_QA ? page.screenshot({ path:info.outputPath('email-' + name + '.png') }) : Promise.resolve();
+  await page.goto(mailDemo.origin);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(demoPassword);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await navigate(page,'Settings');
+  await page.getByRole('button',{ name:'Sign-in',exact:true }).click();
+  const recovery = page.getByRole('region',{ name:'Recovery email' });
+  await recovery.getByRole('button',{ name:'Add recovery email' }).click();
+  await recovery.getByLabel('Email address').fill('owner@example.test');
+  await recovery.getByRole('button',{ name:'Send verification code' }).click();
+  await expect(recovery.getByLabel('Verification code')).toBeVisible();
+  const [verification] = await mailDemo.mail();
+  await capture('verify');
+  await recovery.getByLabel('Verification code').fill(verification.text.match(/^\d{8}$/m)![0]);
+  await recovery.getByRole('button',{ name:'Verify email' }).click();
+  await expect(recovery).toContainText('Recovery email verified.');
+  await page.getByRole('button',{ name:'Sign out' }).click();
+  await page.getByRole('button',{ name:'Forgot your username or password?' }).click();
+  await capture('request');
+  await page.getByLabel('Recovery email').fill('owner@example.test');
+  await page.getByRole('button',{ name:'Send recovery email' }).click();
+  await expect(page.getByRole('status')).toContainText('If this address is linked');
+  await expect.poll(async () => (await mailDemo.mail()).length).toBe(2);
+  const recoveryLink = (await mailDemo.mail())[1].text.match(/^https?:\/\/\S+$/m)![0];
+  await page.goto(recoveryLink);
+  await expect(page.getByRole('heading',{ name:'Reset your password' })).toBeVisible();
+  await capture('reset');
+  const password = 'synthetic-email-recovery-password';
+  await page.getByLabel('New password').fill(password);
+  await page.getByRole('button',{ name:'Set new password' }).click();
+  await expect(page.getByRole('status')).toContainText('Sign in as owner');
+  await expect(page).toHaveURL(mailDemo.origin + '/');
+  await page.getByRole('button',{ name:'Back to sign in' }).click();
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Sign out' })).toBeVisible();
+});
+
 test('signs in with a passkey, changes the password and gets back in with a recovery code',async ({ page,namedDemo }) => {
   const device = await page.context().newCDPSession(page);
   await device.send('WebAuthn.enable');

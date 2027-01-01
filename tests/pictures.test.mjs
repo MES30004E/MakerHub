@@ -109,7 +109,7 @@ test('existing attachments and their trash state survive the upgrade',async t =>
     db.exec(withoutAccountSecurity + 'DROP TABLE request_payments; PRAGMA user_version=15');
     db.close();
   });
-  assert.equal(app.db.prepare('PRAGMA user_version').get().user_version,19);
+  assert.equal(app.db.prepare('PRAGMA user_version').get().user_version,20);
   assert.deepEqual([await list('projects',project.id),await list('inventory',part.id)],before);
   const open = await fetch(app.origin + '/api/files/' + kept.id,{ headers:{ Cookie:app.owner,Connection:'close' } });
   assert.equal(await open.text(),'%PDF-1.7');

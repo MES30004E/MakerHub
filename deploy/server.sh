@@ -88,6 +88,9 @@ run_app() {
   if sudo test -s "$private/google.conf"; then
     runtime+=(-e MAKERHUB_GOOGLE_CONFIG=/run/makerhub/google.conf -v "$private/google.conf:/run/makerhub/google.conf:ro")
   fi
+  if sudo test -s "$private/recovery-mail.conf"; then
+    runtime+=(-e MAKERHUB_SMTP_CONFIG=/run/makerhub/recovery-mail.conf -v "$private/recovery-mail.conf:/run/makerhub/recovery-mail.conf:ro")
+  fi
   if sudo test -d $apps/state; then runtime+=(-e MAKERHUB_APPS_DIR=/apps -v "$apps/wanted:/apps/wanted" -v "$apps/state:/apps/state:ro" -v /opt/makerhub-apps/exchange:/apps/shared); fi
   dock rm -f makerhub >/dev/null 2>&1
   dock run -d --name makerhub --init --restart unless-stopped --network host --read-only --tmpfs /tmp --user $owner:$owner \
@@ -452,6 +455,30 @@ google_config() {
   echo "== Google settings saved. Run install to use them."
 }
 
+mail_config() {
+  local host port user password from temporary
+  sudo -v || exit 1
+  IFS= read -r -p 'SMTP server [smtp.gmail.com]: ' host || fail "the SMTP server was not entered"
+  IFS= read -r -p 'SMTP port [465]: ' port || fail "the SMTP port was not entered"
+  IFS= read -r -p 'SMTP username or Gmail address: ' user || fail "the SMTP username was not entered"
+  IFS= read -rs -p 'SMTP password or Gmail app password: ' password || fail "the SMTP password was not entered"
+  echo
+  IFS= read -r -p 'From email address [same as username]: ' from || fail "the sender was not entered"
+  host=${host:-smtp.gmail.com}
+  port=${port:-465}
+  from=${from:-$user}
+  [[ $host =~ ^[A-Za-z0-9.-]{1,253}$ && $port =~ ^(465|587)$ ]] || fail "use a valid SMTP hostname and port 465 or 587"
+  [[ -n $user && ${#user} -le 254 && -n $password && ${#password} -le 512 && $from =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ && ${#from} -le 254 && "$user$password" != *$'\r'* ]] || fail "check the SMTP username, password and sender address"
+  sudo install -d -m 700 "$private" || fail "the settings folder could not be created"
+  temporary=$(sudo mktemp "$private/recovery-mail.XXXXXXXX") || fail "the settings file could not be created"
+  if ! { printf '%s\n' "$host" "$port" "$user" "$password" "$from" | sudo tee "$temporary" >/dev/null &&
+         sudo chown "0:$owner" "$temporary" && sudo chmod 640 "$temporary" && sudo mv -f "$temporary" "$private/recovery-mail.conf"; }; then
+    sudo rm -f "$temporary"
+    fail "the SMTP settings could not be saved"
+  fi
+  echo "== SMTP settings saved. Run install to enable recovery email."
+}
+
 status() {
   sudo -v || exit 1
   echo "== MakerHub"; dock ps -a -f name='^makerhub$' --format '{{.Image}} {{.Status}}'
@@ -561,7 +588,7 @@ remove() {
   sudo rm -rf $apps
   sudo rm -f /etc/systemd/system/makerhub-apps.service /etc/systemd/system/makerhub-apps.path /etc/systemd/system/makerhub-apps.timer /usr/local/sbin/makerhub-apps
   sudo rm -f /etc/systemd/system/makerhub-duckdns.service /etc/systemd/system/makerhub-duckdns.timer /etc/systemd/system/makerhub-backup.service \
-    /etc/systemd/system/makerhub-backup.timer /usr/local/sbin/makerhub-duckdns /usr/local/sbin/makerhub-backup $private/duckdns-token "$private/google.conf" /var/lib/makerhub/address
+    /etc/systemd/system/makerhub-backup.timer /usr/local/sbin/makerhub-duckdns /usr/local/sbin/makerhub-backup $private/duckdns-token "$private/google.conf" "$private/recovery-mail.conf" /var/lib/makerhub/address
   sudo rmdir $private /var/lib/makerhub 2>/dev/null
   sudo systemctl daemon-reload
   echo "== Removed. Your records and backups were kept in $store. FreeCAD and Bambu Studio files were kept in /opt/makerhub-apps and their Docker volumes"
@@ -569,8 +596,8 @@ remove() {
 
 case $site in *[!a-z0-9.-]*|'') echo "STOPPED: the web address is missing"; exit 1 ;; *.duckdns.org) ;; *) echo "STOPPED: use a duckdns.org address"; exit 1 ;; esac
 case $command in
-  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; status) status ;; fetch) fetch ;; rehearse) rehearse ;; remove) remove ;;
-  *) echo "Commands: preview, install, open, close, password, google, status, fetch, rehearse, remove"; exit 1 ;;
+  preview) preview ;; install) install_app ;; open) open_site ;; close) close_site ;; password) password ;; google) google_config ;; mail) mail_config ;; status) status ;; fetch) fetch ;; rehearse) rehearse ;; remove) remove ;;
+  *) echo "Commands: preview, install, open, close, password, google, mail, status, fetch, rehearse, remove"; exit 1 ;;
 esac
 result=$?
 sudo -k

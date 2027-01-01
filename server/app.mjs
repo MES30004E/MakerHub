@@ -9,6 +9,7 @@ import { accountSecurity } from './account-security.mjs';
 import { appStreams } from './app-stream.mjs';
 import { serverStatus } from './server-status.mjs';
 import { ownerGoogle, ownerGoogleConfig } from './owner-google.mjs';
+import { recoveryEmail, recoveryMailer } from './recovery-email.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession, tokenHash } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, deleteRequest, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
@@ -86,7 +87,7 @@ function serveStatic(req, res, path, directory, frames = []) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), mail = demo ? null : recoveryMailer(), photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -108,6 +109,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   const signInAttempts = signInLock();
   const pinAttempts = signInLock(Date.now,'PINs');
   const security = accountSecurity(registry,() => publicUrl);
+  const emailRecovery = recoveryEmail(registry,() => publicUrl,mail);
   const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
   const streams = appStreams(registry,() => publicUrl,apps);
   let uploads = 0;
@@ -224,7 +226,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const cookie = cookieSettings(publicUrl.origin,secure);
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
-      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered() };
+      if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered(),...(emailRecovery.available() && { emailRecovery:true }) };
       return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
     }
     if (kind === 'google' && !action) {
@@ -313,6 +315,15 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (key === 'passkey-options') return json(res,200,await security.signInOptions(res,cookie));
       if (key === 'passkey') return json(res,200,sessionView(await security.passkeySignIn(req,res,cookie,input)));
       if (key === 'recovery') return json(res,200,sessionView(await countGuesses(visitor,() => security.recover(req,res,cookie,input))));
+      if (key === 'recovery-email') {
+        emailRecovery.request(visitor,input);
+        return json(res,202,{ accepted:true });
+      }
+      if (key === 'reset-email') {
+        const result = emailRecovery.reset(input);
+        streams.recheck();
+        return json(res,200,result);
+      }
       throw new HttpError(404,'Endpoint not found.');
     }
     if (kind === 'session' && !key) {
@@ -355,7 +366,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }
     if (kind === 'security') {
       if (account.requester) throw new HttpError(403,'Requester accounts manage sign-in with their own provider.');
-      const overview = () => ({ ...security.overview(account),google:googleSignIn.overview(account) });
+      const overview = () => ({ ...security.overview(account),google:googleSignIn.overview(account),emailRecovery:emailRecovery.overview(account) });
       if (method === 'GET' && !key) return json(res,200,overview());
       if (method === 'DELETE' && key === 'passkey' && action) {
         security.removePasskey(req,cookie,account,action);
@@ -363,6 +374,11 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       }
       if (method === 'DELETE' && key === 'google' && !action) {
         googleSignIn.disconnect(req,cookie,account);
+        return json(res,200,overview());
+      }
+      if (method === 'DELETE' && key === 'recovery-email' && !action) {
+        security.requireConfirmed(req,cookie);
+        emailRecovery.remove(account);
         return json(res,200,overview());
       }
       if (method !== 'POST' || !key || action) throw new HttpError(404,'Endpoint not found.');
@@ -378,6 +394,15 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (key === 'confirm-options') return json(res,200,await security.confirmOptions(res,cookie,account));
       if (key === 'passkey-options') return json(res,200,await security.addOptions(req,res,cookie,account));
       if (key === 'recovery-codes') return json(res,201,{ codes:security.makeCodes(req,cookie,account),...overview() });
+      if (key === 'recovery-email' || key === 'verify-recovery-email') {
+        security.requireConfirmed(req,cookie);
+        if (key === 'recovery-email') {
+          await emailRecovery.startVerification(account,input);
+          return json(res,202,{ sent:true });
+        }
+        emailRecovery.verify(account,input);
+        return json(res,200,overview());
+      }
       if (key === 'confirm') {
         const confirm = () => security.confirm(req,cookie,account,input);
         await (input.password === undefined ? confirm() : countGuesses(visitor,confirm));

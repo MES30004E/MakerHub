@@ -1,5 +1,21 @@
 # MakerHub QA checklist
 
+## Account recovery email (0.6.0)
+
+Use a local synthetic inbox and two browser sessions. The automated Chrome journey supplies an isolated inbox per test.
+
+| Step | Expected result |
+| --- | --- |
+| Sign in and open **Settings → Sign-in → Add recovery email**. Enter an address. | The inbox gets a verification code. The address is linked only after the correct code is entered. |
+| Open **Forgot your username or password?** from a fresh browser. Try an unlinked address and then the verified address. | The page gives the same reply both times. Only the verified address receives a message with the username and a reset link. |
+| Open the reset link and submit a new password. | The page shows the username and returns to sign-in. The old password and sessions stop working. The link can be used once. |
+| Open **Forgot your username or password? → Use a recovery code**. | The saved recovery-code route is still available. |
+| Remove the recovery email in Settings. | The address disappears and previously issued reset links stop working. |
+
+### Short owner check for recovery email
+
+After SMTP is configured and the update is installed, verify your own recovery email in Settings, then request an email from a private window and confirm it arrives with your username and reset link.
+
 ## Clearing requests and My requests (0.6.0 and 0.7.0)
 
 Run the demo on a spare port and use two browsers, or a normal and a private window, as two friends' devices.

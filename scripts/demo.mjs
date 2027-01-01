@@ -5,7 +5,7 @@ import { createApp } from '../server/app.mjs';
 import { backupWorkspace } from '../server/backup.mjs';
 import { demoPassword, seedDemo } from './demo-data.mjs';
 
-export async function startDemo({ google = null,apps,stopped } = {}) {
+export async function startDemo({ google = null,mail = null,apps,stopped } = {}) {
   process.umask(0o077);
   const port = Number(process.env.MAKERHUB_DEMO_PORT ?? '4181');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a demo port between 1024 and 65535.');
@@ -14,7 +14,7 @@ export async function startDemo({ google = null,apps,stopped } = {}) {
   if (!['127.0.0.1','localhost','makerhub.localhost'].includes(host)) throw new Error('The demo only opens on this computer.');
   const root = mkdtempSync(join(tmpdir(),'makerhub-demo-'));
   const backupDirectory = process.env.MAKERHUB_DEMO_BACKUP === '1' ? join(root,'backups') : null;
-  const app = createApp({ root,origin:'http://' + host + ':' + port,demo:true,google,backupDirectory,apps });
+  const app = createApp({ root,origin:'http://' + host + ':' + port,demo:true,google,mail,backupDirectory,apps });
   async function stop() {
     await app.close();
     await stopped?.();

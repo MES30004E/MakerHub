@@ -34,8 +34,9 @@ If existing authorised SSH over the tailnet is already available, the owner can 
 | `bash deploy/gs65.sh install` | Builds MakerHub there, creates the `owner` account, shows its password once and starts it privately. Run it again to update. |
 | `bash deploy/gs65.sh open` | Points the DuckDNS name at the GS65 and shows MakerHub there over HTTPS. |
 | `bash deploy/gs65.sh close` | Takes it offline. MakerHub keeps running privately. |
-| `bash deploy/gs65.sh password` | Makes a new password, signs out every device, and clears passkeys, recovery codes and the Google connection. For when you are locked out or the password leaked. |
+| `bash deploy/gs65.sh password` | Makes a new password, signs out every device, and clears passkeys, recovery codes, recovery email and the Google connection. For when you are locked out or the password leaked. |
 | `bash deploy/gs65.sh google` | Saves the Google client ID and secret on the GS65 for the next install. |
+| `bash deploy/gs65.sh mail` | Saves recovery email SMTP settings on the GS65 for the next install. |
 | `bash deploy/gs65.sh status` | Shows the version, web address, newest backups and recent problems. |
 | `bash deploy/gs65.sh remove` | Takes everything down. Records and backups stay in `/opt/makerhub/store`. |
 
@@ -56,6 +57,16 @@ If existing authorised SSH over the tailnet is already available, the owner can 
 5. Run `bash deploy/gs65.sh install`. The update backs up the workspace before migrating it to schema 18. Sign in with the MakerHub password and open **Settings → Sign-in → Connect Google**. After the connection is shown, sign out and try **Continue with Google**.
 
 If you switch to a new Google client ID, sign in with your MakerHub password or passkey, disconnect the old Google connection and connect again. The GS65 must be reachable at the registered address to complete each Google sign-in.
+
+### Recovery email
+
+Use a dedicated sender mailbox with SMTP over TLS. For a small workshop using the existing DuckDNS address, a dedicated Gmail account can send with `smtp.gmail.com`, port `465`, the full Gmail address as the username and sender, and an app password entered without spaces. Google requires 2-Step Verification and only offers app passwords on eligible accounts. A transactional email service can use the same settings flow with its own SMTP credentials and verified sender. [Google app passwords](https://support.google.com/mail/answer/185833)
+
+1. Run `bash deploy/gs65.sh mail` and enter the sender settings at its prompts. MakerHub hides the SMTP password and stores the settings in `/etc/makerhub/recovery-mail.conf`, outside the workspace backup. Port `465` uses TLS from the start. Port `587` requires STARTTLS.
+2. Run `bash deploy/gs65.sh install` to mount the settings and enable recovery email. The update adds schema 20, so roll back to the pre-install backup if returning to an older build.
+3. In **Settings → Sign-in**, choose **Add recovery email** and verify it with the code. From a private window, choose **Forgot your username or password?** and confirm your mailbox receives your username and a one-use reset link. This sends a real email to the address you provide.
+
+For a non-GS65 install, point `MAKERHUB_SMTP_CONFIG` at a private file with five lines in this order. Enter the SMTP host, port, username, password and sender address.
 
 ### FreeCAD and Bambu Studio inside MakerHub
 

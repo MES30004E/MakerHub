@@ -7,7 +7,7 @@ import { Feedback, Modal } from './ui';
 
 type Passkey = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
 
-type Security = { passkeysAvailable: boolean; passkeys: Passkey[]; recoveryCodes: number; google?: { available: boolean; email: string | null; active: boolean } };
+type Security = { passkeysAvailable: boolean; passkeys: Passkey[]; recoveryCodes: number; google?: { available: boolean; email: string | null; active: boolean }; emailRecovery?: { available:boolean;email:string | null } };
 
 export const canUsePasskeys = browserSupportsWebAuthn;
 
@@ -51,16 +51,33 @@ function NewPassword() {
   </>;
 }
 
-export function ForgotPassword({ username, remember, signed, close }: { username: string; remember: boolean; signed: (session: Session) => void; close: () => void }) {
+export function ForgotPassword({ username, remember, emailRecovery, signed, close }: { username: string; remember: boolean; emailRecovery?:boolean; signed: (session: Session) => void; close: () => void }) {
+  const [byEmail,setByEmail] = useState(Boolean(emailRecovery));
+  const [sent,setSent] = useState(false);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();setBusy(true);setError('');
     const form = new FormData(event.currentTarget);
-    try { signed(await post<Session>('session/recovery',{ username:form.get('username'),code:form.get('code'),password:form.get('password'),remember })); }
+    try {
+      if (byEmail) {
+        await post('session/recovery-email',{ email:form.get('email') });
+        setSent(true);
+      } else signed(await post<Session>('session/recovery',{ username:form.get('username'),code:form.get('code'),password:form.get('password'),remember }));
+    }
     catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
+  if (byEmail) return <section className="login-form panel" aria-label="Recover your account"><h2>Recover your account</h2>
+    {sent ? <Feedback>If this address is linked to MakerHub, you’ll receive your username and a password reset link. If no email arrives, check the address or use a recovery code.</Feedback>
+      : <><p>Enter the recovery email you saved in Settings.</p><form onSubmit={submit}>
+        <Feedback error={error} />
+        <label className="field">Recovery email<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
+        <button className="button primary" disabled={busy}>Send recovery email</button>
+      </form></>}
+    <button className="text-action" disabled={busy} onClick={() => { setError('');setByEmail(false); }}>Use a recovery code</button>
+    <button className="text-action" onClick={close}>Back to sign in</button>
+  </section>;
   return <section className="login-form panel" aria-label="Forgot your password"><h2>Set a new password</h2>
     <p>Use one of the recovery codes you saved from Settings. This signs out your other devices.</p>
     <form onSubmit={submit}><Feedback error={error} />
@@ -69,8 +86,33 @@ export function ForgotPassword({ username, remember, signed, close }: { username
       <NewPassword />
       <button className="button primary" disabled={busy}>{busy ? 'Setting password…' : 'Set new password'}</button>
     </form>
+    {emailRecovery && <button className="text-action" disabled={busy} onClick={() => { setSent(false);setError('');setByEmail(true); }}>Use recovery email</button>}
     <button className="text-action" onClick={close}>Back to sign in</button>
     <p className="login-help">No codes left? Whoever runs this MakerHub can set a new password from the terminal.</p>
+  </section>;
+}
+
+export function ResetEmailPassword({ token, close }: { token:string;close:() => void }) {
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [username,setUsername] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();setBusy(true);setError('');
+    try {
+      const data = new FormData(event.currentTarget);
+      const account = await post<{ username:string }>('session/reset-email',{ token,password:data.get('password') });
+      history.replaceState(null,'','/');
+      setUsername(account.username);
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  return <section className="login-form panel" aria-label="Reset your password"><h1>Reset your password</h1>
+    {username ? <Feedback>Password set. Sign in as <strong>{username}</strong> with your new password.</Feedback> : <form onSubmit={submit}>
+      <p>This signs out your other devices.</p><Feedback error={error} />
+      <NewPassword />
+      <button className="button primary" disabled={busy}>Set new password</button>
+    </form>}
+    <button className="text-action" onClick={close}>Back to sign in</button>
   </section>;
 }
 
@@ -98,7 +140,7 @@ function ConfirmIdentity({ username, passkeys, confirmed, close }: { username: s
   </form></Modal>;
 }
 
-type Part = 'passkeys' | 'password' | 'codes' | 'google';
+type Part = 'passkeys' | 'password' | 'codes' | 'google' | 'email';
 type Result = { part: Part; error?: string; message?: string };
 
 export function SignInSettings({ username, googleResult }: { username: string; googleResult?: GoogleResult }) {
@@ -109,6 +151,7 @@ export function SignInSettings({ username, googleResult }: { username: string; g
   const [waiting,setWaiting] = useState<() => void>();
   const [asking,setAsking] = useState<string>();
   const [codes,setCodes] = useState<string[]>();
+  const [emailStep,setEmailStep] = useState<'address' | 'code'>();
   useEffect(() => {
     const request = new AbortController();
     api<Security>('security',{ signal:request.signal }).then(setSecurity)
@@ -138,6 +181,38 @@ export function SignInSettings({ username, googleResult }: { username: string; g
   if (!security) return <section className="panel inset">{feedback('passkeys') ?? <p role="status">Loading your sign-in settings…</p>}</section>;
 
   return <>
+    {security.emailRecovery && <Part id="recovery-email-heading" title="Recovery email" about="Get your username and a password reset link if you forget how to sign in.">
+      {feedback('email')}
+      {security.emailRecovery.email && <p>Verified address <strong>{security.emailRecovery.email}</strong></p>}
+      {!security.emailRecovery.available && <p className="muted-text">Email delivery is currently unavailable.</p>}
+      {emailStep ? <form className="password-form" onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        if (emailStep === 'address') void change('email',async () => {
+          await post('security/recovery-email',{ email:data.get('email') });
+          setEmailStep('code');
+        },'Check your inbox for the verification code.');
+        else void change('email',async () => {
+          const updated = await post<Security>('security/verify-recovery-email',{ code:data.get('code') });
+          setEmailStep(undefined);
+          return updated;
+        },'Recovery email verified.');
+      }}>
+        {emailStep === 'address' ? <label key="address" className="field">Email address<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
+          : <label key="code" className="field">Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{8}" maxLength={8} /></label>}
+        <div className="inline-actions">
+          <button className="button primary" disabled={busy}>{emailStep === 'address' ? 'Send verification code' : 'Verify email'}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => { setEmailStep(undefined);setResult(undefined); }}>Cancel</button>
+        </div>
+      </form> : asking === 'email' ? <div className="confirm-row">
+        <p>Remove this recovery email?</p>
+        <button className="button" autoFocus onClick={() => setAsking(undefined)}>Keep email</button>
+        <button className="button primary" disabled={busy} onClick={() => void change('email',() => api<Security>('security/recovery-email',{ method:'DELETE' }),'Recovery email removed.')}>Remove email</button>
+      </div> : <div className="inline-actions">
+        {security.emailRecovery.available && <button className="button" disabled={busy} onClick={() => { setResult(undefined);setEmailStep('address'); }}>{security.emailRecovery.email ? 'Change recovery email' : 'Add recovery email'}</button>}
+        {security.emailRecovery.email && <button className="button" disabled={busy} onClick={() => setAsking('email')}>Remove</button>}
+      </div>}
+    </Part>}
     {security.google && <Part id="google-heading" title="Google" about="Use your Google account to sign in to MakerHub.">
       {feedback('google')}
       {security.google.email && <p className="google-email">Connected as <strong>{security.google.email}</strong></p>}
