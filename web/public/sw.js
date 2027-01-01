@@ -18,10 +18,11 @@ self.addEventListener('notificationclick',event => {
   if (url.origin !== self.location.origin) return;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type:'window' });
-    // Reuses a window that is already in the workshop. A friend's page at the same address does not count.
+    // Reuses a window that is already on the same side. A half-filled form is never taken over.
+    const away = url.pathname === '/request' ? /^#(request|reset-email)(\?|$)/ : /^#(request|track|mine|reset-email)(\?|$)/;
     const open = windows.find(client => {
       const at = new URL(client.url);
-      return at.pathname + at.search === url.pathname + url.search && !/^#(request|track|mine|reset-email)(\?|$)/.test(at.hash);
+      return at.pathname + at.search === url.pathname + url.search && !away.test(at.hash);
     });
     if (!open) return self.clients.openWindow(url.href);
     open.postMessage({ open:url.hash });

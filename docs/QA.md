@@ -14,6 +14,17 @@ The demo has no delivery service, so the browser journeys use a stand-in for it.
 | On an iPhone, open **Settings → Notifications** in Safari. | It explains how to add MakerHub to the home screen first. Opened from the icon, the page offers the switch. |
 | Add `/request` to a phone's home screen as a friend. | The icon opens **My requests**, not the workshop's sign-in. On an iPhone it asks for the name and PIN once, because home screen icons keep their own storage. |
 
+### Notifications for friends
+
+| Step | Expected result |
+| --- | --- |
+| As a friend, send a request. | The next page offers **Turn on notifications**. Nothing is sent to friends who ignore it. |
+| Turn them on, then as the owner ask a question, send a price, and complete the print job. | The friend gets **The workshop has a question**, **Price ready** and **Ready to collect**, each with the request's name. Other steps stay quiet. |
+| Choose one of them. | That request opens in the friend's list with the news in it. |
+| Open **My requests** on an iPhone in Safari. | It explains the PIN and home screen steps in place of the button. |
+| In a browser that has the owner's notifications on, turn a friend's on and off again. | The owner's still work. |
+| Choose **Forget on this device**. | That device hears nothing more. |
+
 ### Short owner check for notifications
 
 Turn them on, send a test, then ask a friend to send a request. Turn off any Focus and do not record the screen while testing. On a Mac, if they disappear too soon, open **System Settings → Notifications** and set the alerts to stay on screen. Chrome can be listed twice, and the entry with **Alerts** in its name is the one MakerHub uses.

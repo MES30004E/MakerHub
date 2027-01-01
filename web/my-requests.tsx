@@ -3,6 +3,7 @@ import { ArrowRight, Link2, Plus, RefreshCw } from 'lucide-react';
 import { api, ApiError, cash, errorText, label, num, str, type WorkRecord } from './api';
 import { suggestDrawing } from './drawings';
 import { input } from './fields';
+import { GuestAlerts, releaseGuestNotifications } from './notifications';
 import { BuildPicture } from './pictures';
 import { filamentsOf } from './request-form';
 import { requestProgress, RequestSteps } from './requests';
@@ -162,6 +163,7 @@ export function MyRequests({ link,pinLink,moved }: { link: string; pinLink: stri
         close={() => setPanel(undefined)} save={values => addTrackingLink(String(values.tracking))} />
         : <button className="button" onClick={() => { setFeedback({});setPanel('add'); }}><Link2 size={16} />Add an older request</button>}
     </section>}
+    {mine && <GuestAlerts deviceKey={key} hasPin={mine.pin} />}
     {mine && groups.map(({ title,statuses }) => {
       const rows = mine.requests.filter(row => statuses.includes(str(row,'status')));
       return rows.length > 0 && <section key={title} aria-label={title}><h2>{title}</h2><ul className="my-request-list">{rows.map(row => <RequestCard key={row.id} row={row} />)}</ul></section>;
@@ -171,7 +173,7 @@ export function MyRequests({ link,pinLink,moved }: { link: string; pinLink: stri
       {panel === 'forget' ? <><p>{mine.pin ? 'This device will forget your requests. Your username and PIN bring them back.' : 'This device will forget your requests. Keep your tracking links to bring them back.'}</p>
           <div className="inline-actions"><button className="button" disabled={busy} onClick={() => setPanel(undefined)}>Keep them here</button>
             <button className="button primary" disabled={busy} onClick={() => { setBusy(true);setFeedback({});
-              api('guest/forget',{ method:'POST',guestKey:key,data:{} }).then(() => { rememberDevice('');setMine(undefined);setPanel(undefined);setKey(''); })
+              api('guest/forget',{ method:'POST',guestKey:key,data:{} }).then(() => { void releaseGuestNotifications();rememberDevice('');setMine(undefined);setPanel(undefined);setKey(''); })
                 .catch(failure => setFeedback({ error:errorText(failure) })).finally(() => setBusy(false)); }}>Forget on this device</button></div></>
         : <button className="button" onClick={() => { setFeedback({});setPanel('forget'); }}>Forget on this device</button>}
     </footer>}

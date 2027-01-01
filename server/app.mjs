@@ -114,11 +114,13 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   const security = accountSecurity(registry,() => publicUrl);
   const emailRecovery = recoveryEmail(registry,() => publicUrl,mail);
   const notices = notifications(registry,() => publicUrl,push);
-  // Runs a friend's action on a request, then tells the owner if it brought news.
-  function watched(workshopId,db,id,task) {
+  // Runs one side's action on a request, then tells the other side if it brought news.
+  function watched(workshopId,db,id,task,byOwner = false) {
     const before = typeof id === 'string' ? requestNews(db,id) : undefined;
     const result = task();
-    notices.tell(workshopId,before,requestNews(db,typeof id === 'string' ? id : result.id));
+    const after = requestNews(db,typeof id === 'string' ? id : result.id);
+    if (byOwner) notices.tellFriend(workshopId,db,before,after);
+    else notices.tellOwners(workshopId,before,after);
     return result;
   }
   const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
@@ -173,6 +175,13 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return myRequests(db,key,token);
       });
       return json(res,200,{ ...list,workshop:workshop.name });
+    }
+    const alerts = /^notifications(?:-(off|test))?$/.exec(step);
+    if (alerts && (method === 'POST' || (method === 'GET' && !alerts[1]))) {
+      throttle('guest-alerts:' + address,30);
+      const input = method === 'POST' ? await parseJson(req,8192) : undefined;
+      const { db,workshop } = place();
+      return json(res,200,await notices.guest(db,key,method === 'GET' ? 'state' : alerts[1] ?? 'on',input,workshop.id));
     }
     const listed = url.searchParams.get('request');
     const open = () => {
@@ -238,7 +247,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
       if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered(),...(emailRecovery.available() && { emailRecovery:true }) };
-      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),...(account.role === 'owner' && notices.available() && { notifications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal),
+      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),...(notices.available() && { notifications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal),
         ...(!registry.prepare('SELECT 1 FROM tours_seen WHERE account_id=?').get(account.id) && { tour:true }) };
     }
     if (kind === 'google' && !action) {
@@ -431,7 +440,6 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       return json(res,key === 'passkey' ? 201 : 200,overview());
     }
     if (kind === 'notifications' && !action) {
-      if (account.role !== 'owner') throw new HttpError(403,'Owner access is required.');
       if (!notices.available()) throw new HttpError(404,'Notifications are unavailable here.');
       if (method === 'GET' && !key) return json(res,200,notices.overview(account));
       throttle('notifications:' + account.id,20);
@@ -614,7 +622,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       }
       if (key && action && method === 'POST') {
         const act = () => atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
-        const result = actor.role === 'owner' ? act() : watched(scope.id,db,referenceId(key),act);
+        const result = watched(scope.id,db,referenceId(key),act,actor.role === 'owner');
         return json(res, result.status, result.value);
       }
     }
@@ -668,7 +676,11 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (kind === 'purchases' && method === 'POST' && action === 'receive') return json(res, 200, atomic(db, () => receive(db, referenceId(key))));
       if (kind === 'inventory' && method === 'POST' && action === 'weigh') return json(res,200,atomic(db,() => weighSpool(db,referenceId(key),input)));
       if (kind === 'prints' && method === 'POST' && action === 'filament') return json(res,200,atomic(db,() => usePrintFilament(db,referenceId(key),input)));
-      if (method === 'PATCH' && key && !action) return json(res, 200, updateRecord(db, kind, referenceId(key), input));
+      if (method === 'PATCH' && key && !action) {
+        const save = () => updateRecord(db, kind, referenceId(key), input);
+        const request = kind === 'prints' ? db.prepare('SELECT request_id AS id FROM prints WHERE id=?').get(key)?.id : null;
+        return json(res, 200, request ? watched(scope.id,db,request,save,true) : save());
+      }
       if (kind === 'projects' && method === 'DELETE' && key && !action) {
         const id = referenceId(key),updatedAt = url.searchParams.get('updatedAt');
         if (!updatedAt) throw new HttpError(400,'Say which version of the project to delete.');

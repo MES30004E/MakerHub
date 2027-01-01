@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { type Locator, type Page } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { demoPassword } from '../scripts/demo-data.mjs';
 import { demoOrigin, expect, test } from './fixtures/browser';
 import { googleCode } from './fixtures/google/provider.mjs';
@@ -55,6 +55,47 @@ async function acceptedGuestRequest(page: Page, name: string, ready = false) {
   }
   await page.reload();
   return { id,key };
+}
+
+/** Real subscriptions come from Google, so this stands in for that one step. The service worker is real. */
+async function standInPush(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const slot = 'test-subscription',keySlot = 'test-subscription-key';
+    const make = (endpoint: string) => ({ endpoint,unsubscribe:async () => { localStorage.removeItem(slot);return true; },
+      options:{ applicationServerKey:Uint8Array.from((localStorage.getItem(keySlot) ?? '').split(',').map(Number)).buffer },
+      toJSON:() => ({ endpoint,keys:{ p256dh:'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',auth:'BTBZMqHH6r4Tts7J_aSIgg' } }) });
+    Object.assign(PushManager.prototype,{
+      getSubscription:async () => { const endpoint = localStorage.getItem(slot);return endpoint ? make(endpoint) : null; },
+      subscribe:async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
+        if (applicationServerKey.length !== 65) throw new Error('Wrong key');
+        const endpoint = 'https://fcm.googleapis.com/fcm/send/' + crypto.randomUUID();
+        localStorage.setItem(slot,endpoint);localStorage.setItem(keySlot,applicationServerKey.join());
+        return make(endpoint);
+      },
+    });
+  });
+}
+
+/** Delivers a message to the page's service worker and chooses the notification it would show, without putting one on someone's screen. */
+async function openNotification(page: Page,origin: string,message: object) {
+  const context = page.context(),tools = await context.newCDPSession(page);
+  const registered = new Promise<string>(done => tools.on('ServiceWorker.workerRegistrationUpdated',({ registrations }) => { if (registrations[0]) done(registrations[0].registrationId); }));
+  await tools.send('ServiceWorker.enable');
+  const registrationId = await registered;
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => {
+    const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
+    registration.showNotification = async (title,options) => { Object.assign(self,{ shown:{ title,...options } }); };
+  });
+  await tools.send('ServiceWorker.deliverPushMessage',{ origin,registrationId,data:JSON.stringify(message) });
+  const shown = () => worker.evaluate(() => (self as unknown as { shown?: Record<string,unknown> }).shown ?? null);
+  await expect.poll(shown).not.toBe(null);
+  const result = await shown();
+  await worker.evaluate(() => {
+    const { shown } = self as unknown as { shown: { data: object } };
+    self.dispatchEvent(Object.assign(new Event('notificationclick'),{ notification:{ data:shown.data,close() {} },waitUntil:(task: Promise<unknown>) => void task.catch(() => undefined) }));
+  });
+  return result;
 }
 
 /** A plain picture made in the page, because the browser needs a real one to redraw. */
@@ -592,21 +633,7 @@ test('the owner turns on notifications and a friend\'s request opens from one',a
   const capture = async (name: string) => { if (process.env.MAKERHUB_PUSH_QA) await page.screenshot({ path:testInfo.outputPath('push-' + name + '.png') }); };
   if (process.env.MAKERHUB_PUSH_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
   await context.grantPermissions(['notifications'],{ origin:pushDemo });
-  // Real subscriptions come from Google, so this stands in for that one step. The service worker and its notifications are real.
-  await page.addInitScript(() => {
-    const slot = 'test-subscription';
-    const make = (endpoint: string) => ({ endpoint,unsubscribe:async () => { localStorage.removeItem(slot);return true; },
-      toJSON:() => ({ endpoint,keys:{ p256dh:'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',auth:'BTBZMqHH6r4Tts7J_aSIgg' } }) });
-    Object.assign(PushManager.prototype,{
-      getSubscription:async () => { const endpoint = localStorage.getItem(slot);return endpoint ? make(endpoint) : null; },
-      subscribe:async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
-        if (applicationServerKey.length !== 65) throw new Error('Wrong key');
-        const endpoint = 'https://fcm.googleapis.com/fcm/send/' + crypto.randomUUID();
-        localStorage.setItem(slot,endpoint);
-        return make(endpoint);
-      },
-    });
-  });
+  await standInPush(page.context());
   const headers = { Origin:pushDemo };
   const call = async (path: string,data: object,key?: string) => { const reply = await context.request.post(pushDemo + '/api/' + path,{ data,headers:{ ...headers,...(key && { 'X-Guest-Key':key }) } });expect(reply.ok(),await reply.text()).toBe(true);return reply.json(); };
   const signInHere = async () => { await call('session',{ username:'owner',password:demoPassword });await page.goto(pushDemo + '/#settings');await page.reload(); };
@@ -625,23 +652,8 @@ test('the owner turns on notifications and a friend\'s request opens from one',a
   // A message arrives while the workshop is open on another page.
   const { link } = await call('workspaces/personal/guest-link',{ enabled:true });
   await call('guest/requests',{ guestName:'Sam',name:'Toy boat',modelUrl:'https://example.test/boat',clientRequestId:crypto.randomUUID(),trackingKey:'a'.repeat(64) },new URLSearchParams(new URL(link).hash.split('?')[1]).get('key')!);
-  const browserTools = await context.newCDPSession(page);
-  const registered = new Promise<string>(done => browserTools.on('ServiceWorker.workerRegistrationUpdated',({ registrations }) => { if (registrations[0]) done(registrations[0].registrationId); }));
-  await browserTools.send('ServiceWorker.enable');
-  const registrationId = await registered;
-  const worker = context.serviceWorkers()[0];
-  // Notes what would be shown, so that running the tests does not put notifications on someone's screen.
-  await worker.evaluate(() => {
-    const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
-    registration.showNotification = async (title,options) => { Object.assign(self,{ shown:{ title,...options } }); };
-  });
-  await browserTools.send('ServiceWorker.deliverPushMessage',{ origin:pushDemo,registrationId,data:JSON.stringify({ title:'New print request',body:'Sam: Toy boat',url:'/#requests',tag:'one' }) });
-  await expect.poll(() => worker.evaluate(() => { const { title,body,icon,tag,requireInteraction,renotify } = (self as unknown as { shown?: Record<string,unknown> }).shown ?? {};return [title,body,icon,tag,requireInteraction,renotify]; }))
-    .toEqual(['New print request','Sam: Toy boat','/icon-192.png','one',true,true]);
-  await worker.evaluate(() => {
-    const { shown } = self as unknown as { shown: { data: object } };
-    self.dispatchEvent(Object.assign(new Event('notificationclick'),{ notification:{ data:shown.data,close() {} },waitUntil:(task: Promise<unknown>) => void task.catch(() => undefined) }));
-  });
+  expect(await openNotification(page,pushDemo,{ title:'New print request',body:'Sam: Toy boat',url:'/#requests',tag:'one' }))
+    .toMatchObject({ title:'New print request',body:'Sam: Toy boat',icon:'/icon-192.png',tag:'one',requireInteraction:true,renotify:true });
   await expect(page.getByRole('heading',{ name:'Print requests',level:1 })).toBeVisible();
   await expect(page.getByRole('row',{ name:/Toy boat/ })).toBeVisible();
 
@@ -657,6 +669,86 @@ test('the owner turns on notifications and a friend\'s request opens from one',a
   await page.getByRole('button',{ name:'Turn off' }).click();
   await expect(page.getByText('Notifications are off on this device.')).toBeVisible();
   expect(await devices()).toBe(0);
+});
+
+test('a friend is told about a question, and turning it off leaves the owner\'s own notifications alone',async ({ page,context,browser,pushDemo },testInfo) => {
+  const capture = async (view: Page,name: string) => { if (process.env.MAKERHUB_ALERT_QA) await view.screenshot({ path:testInfo.outputPath('alert-' + name + '.png'),fullPage:true }); };
+  const dark = process.env.MAKERHUB_ALERT_QA === 'dark';
+  if (dark) await page.emulateMedia({ colorScheme:'dark' });
+  const headers = { Origin:pushDemo };
+  const call = async (path: string,data: object) => { const reply = await context.request.post(pushDemo + '/api/' + path,{ data,headers });expect(reply.ok(),await reply.text()).toBe(true);return reply.json(); };
+  const fits = async (view: Page) => expect(await view.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.viewportSize()!.width);
+  await context.grantPermissions(['notifications'],{ origin:pushDemo });
+  await standInPush(context);
+
+  // The owner already has theirs in this browser, then tries their own request link in it.
+  await call('session',{ username:'owner',password:demoPassword });
+  await page.goto(pushDemo + '/#settings');
+  await page.getByRole('button',{ name:'Notifications',exact:true }).click();
+  await page.getByRole('button',{ name:'Turn on notifications' }).click();
+  await expect(page.getByText('Notifications are on for this device.')).toBeVisible();
+  const subscription = () => page.evaluate(() => localStorage.getItem('test-subscription'));
+  const ownerSubscription = await subscription();
+  const { link } = await call('workspaces/personal/guest-link',{ enabled:true });
+  await page.goto(link);
+  await page.reload();
+  await page.getByLabel('Request name').fill('Toy boat');
+  await page.getByLabel('Model URL').fill('https://example.test/boat');
+  await page.getByLabel('Your name').fill('Sam');
+  await page.getByRole('button',{ name:'Send request' }).click();
+  await expect(page.getByText('Request sent.')).toBeVisible();
+  const alerts = page.getByRole('region',{ name:'Notifications' });
+  await expect(alerts).toContainText('Hear when there is news');
+  await capture(page,'sent');await fits(page);
+  await alerts.getByRole('button',{ name:'Turn on notifications' }).click();
+  await expect(alerts).toContainText('Notifications are on for this device.');
+  expect(await subscription()).toBe(ownerSubscription);
+
+  // Choosing the notification opens that request with the new message in it.
+  const [{ id }] = (await (await context.request.get(pushDemo + '/api/requests')).json()).filter((row: { name: string }) => row.name === 'Toy boat');
+  await page.getByRole('link',{ name:'View all my requests' }).click();
+  await expect(alerts).toContainText('You will hear when there is news');
+  await capture(page,'on');await fits(page);
+  await call('requests/' + id + '/review',{ status:'Awaiting clarification',message:'Which size should it be?' });
+  await openNotification(page,pushDemo,{ title:'The workshop has a question',body:'Toy boat',url:'/request#mine?request=' + id,tag:'two' });
+  await expect(page.getByRole('heading',{ name:'Toy boat',level:1 })).toBeVisible();
+  await expect(page.getByText('Which size should it be?')).toBeVisible();
+  await expect(alerts).toHaveCount(0);
+
+  await page.getByRole('link',{ name:'Back to My requests' }).click();
+  await alerts.getByRole('button',{ name:'Turn off' }).click();
+  await expect(alerts).toContainText('Notifications are off on this device.');
+  expect(await subscription()).toBe(ownerSubscription);
+  await alerts.getByRole('button',{ name:'Turn on notifications' }).click();
+  await expect(alerts).toContainText('You will hear when there is news');
+  await page.getByRole('button',{ name:'Forget on this device' }).click();
+  await page.getByRole('button',{ name:'Forget on this device' }).click();
+  await expect(page.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
+  await page.goto(pushDemo + '/#settings');
+  await page.reload();
+  await page.getByRole('button',{ name:'Notifications',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Turn off' })).toBeVisible();
+
+  // An iPhone needs the home screen first, and a friend with an account gets the same switch.
+  const phone = await browser.newContext({ ...testInfo.project.use,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',...(dark && { colorScheme:'dark' as const }) });
+  try {
+    await phone.addInitScript(() => { Reflect.deleteProperty(window,'PushManager'); });
+    const view = await phone.newPage();
+    await view.goto(link);
+    await view.getByLabel('Request name').fill('Shelf');
+    await view.getByLabel('Model URL').fill('https://example.test/shelf');
+    await view.getByLabel('Your name').fill('Alex');
+    await view.getByRole('button',{ name:'Send request' }).click();
+    await view.getByRole('link',{ name:'View all my requests' }).click();
+    await expect(view.getByRole('region',{ name:'Notifications' })).toContainText('Choose a PIN above.');
+    await capture(view,'iphone');await fits(view);
+  } finally { await phone.close(); }
+  await call('session',{ username:'friend',password:demoPassword });
+  await page.goto(pushDemo + '/');
+  await page.reload();
+  await alerts.getByRole('button',{ name:'Turn on notifications' }).click();
+  await expect(alerts).toContainText('Notifications are on for this device.');
+  await capture(page,'account');await fits(page);
 });
 
 test('MakerHub can be added to a home screen, and friends get their own page',async ({ page,browser,pushDemo },testInfo) => {

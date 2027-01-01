@@ -25,7 +25,7 @@ import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
 import { PurchaseSplit } from './purchase-split';
-import { NotificationSettings, useNotificationSync } from './notifications';
+import { AccountAlerts, NotificationSettings, useNotificationSync } from './notifications';
 import { Tour } from './tour';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
@@ -364,7 +364,7 @@ function Workshop({ actor, demo, newcomer, notifications, theme, toggleTheme, si
       <main id="content" className="content" ref={focusRef} tabIndex={-1}>
         <Feedback error={signoutError || error} />
         {error && <button className="button retry-load" onClick={() => void refresh()}>Reload workspace</button>}
-        {!owner && friendRows && <RequestsPage actor={actor} rows={friendRows} open={openRequest} create={() => setDialog({ type:'new-request' })} />}
+        {!owner && friendRows && <RequestsPage actor={actor} rows={friendRows} open={openRequest} create={() => setDialog({ type:'new-request' })} share={notifications ? <AccountAlerts username={actor.username} /> : undefined} />}
         {((owner && !data) || (!owner && !friendRows)) && !error && <p className="loading" role="status">Loading workspace…</p>}
         {owner && data && <>
           {section === 'overview' && <Overview data={data} go={go} create={() => create('projects')} open={(kind,row) => kind === 'requests' ? openRequest(row) : open(kind,row)} />}

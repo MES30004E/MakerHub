@@ -4,6 +4,7 @@ import { api, errorText, label, str, type Message, type Payments, type Pricing, 
 import { input, notes } from './fields';
 import { modelFormats } from './files';
 import { deviceKey, MyRequests, newKey, nextStep, rememberDevice, rememberForm, requestsPath, workspaceSearch } from './my-requests';
+import { GuestAlerts, useNotificationOpened } from './notifications';
 import { PaymentPanel } from './payments';
 import { GuestPhotos } from './photos';
 import { suggestDrawing } from './drawings';
@@ -38,6 +39,7 @@ const nextSteps = [
 export function GuestPage({ route,moved,header }: { route:Route; moved:() => void; header:GuestHeader }) {
   const [notice,setNotice] = useState<{ error?:string; message?:string }>({});
   useEffect(() => { window.scrollTo(0,0); },[route.page,route.request,route.key,route.pin]);
+  useNotificationOpened(useCallback(hash => { location.hash = hash; },[]));
   if (route.page === 'request') return <GuestForm key={route.key} link={route.key} header={header} sent={(key,workspace,error) => {
     setNotice(error ? { error } : { message:'Request sent.' });
     history.replaceState(null,'',workspaceSearch(workspace) + '#track?key=' + key);
@@ -103,6 +105,7 @@ function GuestTracking({ link,request,notice }: { link:string; request:string; n
     load(controller.signal).catch(failure => { if (!controller.signal.aborted) setFeedback({ error:errorText(failure) }); });
     return () => controller.abort();
   },[load]);
+  useNotificationOpened(useCallback(() => void load().catch(() => undefined),[load]));
   const id = record?.id;
   useEffect(() => {
     const key = deviceKey();
@@ -167,6 +170,7 @@ function GuestTracking({ link,request,notice }: { link:string; request:string; n
           rememberDevice(key);linkJustSaved.current = true;setListed(true);
         })}><ListChecks size={16} />Save to My requests</button>}
       </section>}
+      {(request || listed) && open && <GuestAlerts deviceKey={deviceKey()} brief />}
       <RequestSteps status={status} />
       {!request && <details className="track-share"><summary>Share tracking link</summary>
         <p>Anyone with this link can see and reply to this request.</p>

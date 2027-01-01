@@ -93,8 +93,6 @@ async function currentLink(app) {
 
 test('each delivery is signed for its own service and nothing else is contacted',async t => {
   const { app,subscribe,sent,send } = await workshop(t);
-  const friend = await app.signIn('friend');
-  assert.equal((await subscribe(friend)).status,403);
   assert.equal((await subscribe(null)).status,401);
   for (const endpoint of ['http://fcm.googleapis.com/a','https://127.0.0.1/a','https://fcm.googleapis.com.example.test/a','https://fcm.googleapis.com:8443/a','https://me:you@fcm.googleapis.com/a','https://example.test/a']) {
     assert.equal((await subscribe(app.owner,{ ...browser().subscription,endpoint })).status,400,endpoint);
@@ -164,8 +162,97 @@ test('a device that has gone is forgotten, and a test says whether it worked',as
   assert.equal((await check()).status,404);
 });
 
+test('a friend without an account hears about questions, prices and finished prints on the devices they chose',async t => {
+  const { app,device:ownerDevice,news:ownerNews,sent,send } = await workshop(t);
+  const phone = secret(),laptop = secret(),phoneBrowser = browser(),laptopBrowser = browser();
+  const alerts = (key,step = '',data = {}) => app.api('guest/notifications' + step,{ key,data });
+  const state = async key => (await app.api('guest/notifications',{ key })).value.on;
+  // Everything sent, by the device that can read it.
+  const heard = async () => {
+    await pause(30);
+    return sent.splice(0).map(({ url,body }) => {
+      const [name,reader] = [['phone',phoneBrowser],['laptop',laptopBrowser],['owner',ownerDevice]].find(([,item]) => item.subscription.endpoint === url);
+      return [name,reader.open(body)];
+    });
+  };
+  assert.equal((await alerts(phone,'',phoneBrowser.subscription)).status,404,'a device needs a list first');
+  const { data } = await send('Toy boat',{ deviceKey:phone });
+  const id = data.clientRequestId;
+  const owner = (step,input) => app.api('requests/' + id + '/' + step,{ cookie:app.owner,data:input });
+  assert.equal(await state(phone),false);
+  await owner('review',{ status:'Awaiting clarification',message:'Which size?' });
+  assert.deepEqual(await heard(),[],'nothing is sent until they turn it on');
+  assert.equal((await alerts(phone,'',{ ...phoneBrowser.subscription,endpoint:'https://accounts.google.com/a' })).status,400);
+  assert.equal((await alerts(phone,'',phoneBrowser.subscription)).status,200);
+  assert.equal(await state(phone),true);
+
+  await owner('message',{ message:'A private detail' });
+  assert.deepEqual(await heard(),[['phone',{ title:'The workshop has a question',body:'Toy boat',url:'/request#mine?request=' + id,tag:id + ':message' }]]);
+  await app.api('guest/message',{ key:data.trackingKey,data:{ message:'The small one' } });
+  assert.deepEqual(await heard(),[],'their own reply is not news to them');
+  await app.api('guest/pin',{ key:phone,data:{ name:'Sam',pin:'493817' } });
+  await app.api('guest/sign-in',{ data:{ name:'Sam',pin:'493817',deviceKey:laptop } });
+  await alerts(laptop,'',laptopBrowser.subscription);
+  await owner('quote',{ previousVersion:0,base:'fixed',price:10 });
+  assert.deepEqual((await heard()).map(([name,{ title,body }]) => [name,title,body]).sort(),[['laptop','Price ready','Toy boat'],['phone','Price ready','Toy boat']]);
+
+  await app.api('guest/accept',{ key:data.trackingKey,data:{ version:1 } });
+  await alerts(laptop,'-off');
+  assert.equal(await state(laptop),false);
+  const print = (await owner('convert',{})).value;
+  const update = status => app.api('prints/' + print.id,{ cookie:app.owner,method:'PATCH',data:{ status } });
+  await update('Printing');
+  assert.deepEqual(await heard(),[],'steps in between stay quiet');
+  await update('Completed');
+  assert.deepEqual((await heard()).map(([name,{ title }]) => [name,title]),[['phone','Ready to collect']]);
+  assert.equal((await alerts(phone,'-test')).status,200);
+  assert.deepEqual((await heard()).map(([name,{ title }]) => [name,title]),[['phone','Notifications are on']]);
+
+  await app.api('guest/forget',{ key:phone,data:{} });
+  await owner('review',{ status:'Collected',message:'Thank you' });
+  assert.deepEqual(await heard(),[],'a device that was told to forget hears nothing');
+  assert.deepEqual(await ownerNews(),[]);
+});
+
+test('a friend only hears about their own requests, and one browser can serve both sides',async t => {
+  const { app,device,sent,subscribe,news,send } = await workshop(t);
+  const sam = secret(),alex = secret(),other = browser();
+  const first = await send('Toy boat',{ deviceKey:sam });
+  await send('Shelf',{ deviceKey:alex,guestName:'Alex' });
+  await app.api('guest/notifications',{ key:alex,data:other.subscription });
+  const ask = id => app.api('requests/' + id + '/message',{ cookie:app.owner,data:{ message:'Hello' } });
+  await ask(first.data.clientRequestId);
+  assert.deepEqual(await news(),[],'Alex does not hear about Sam');
+
+  // The owner tries their own link in the browser that already has their notifications.
+  await subscribe();
+  await app.api('guest/notifications',{ key:sam,data:device.subscription });
+  await ask(first.data.clientRequestId);
+  assert.deepEqual((await news()).map(({ title }) => title),['New message from the workshop']);
+  await app.api('guest/notifications-off',{ key:sam,data:{} });
+  await ask(first.data.clientRequestId);
+  assert.deepEqual(await news(),[]);
+  await app.api('guest/message',{ key:first.data.trackingKey,data:{ message:'Hi' } });
+  assert.deepEqual((await news()).map(({ title }) => title),['Reply from Sam'],'the owner still hears');
+
+  const friend = await app.signIn('friend');
+  const account = browser();
+  const request = (await app.api('requests',{ cookie:friend,data:{ name:'Hook',modelUrl:'https://example.test/hook' } })).value;
+  await news();
+  assert.equal((await app.api('session',{ cookie:friend })).value.notifications,true);
+  assert.equal((await subscribe(friend,account.subscription)).status,200);
+  await send('Not theirs');
+  assert.equal((await news()).length,1,'only the owner hears about a new request');
+  await ask(request.id);
+  await pause(30);
+  assert.deepEqual(sent.splice(0).map(({ body }) => account.open(body)),[{ title:'New message from the workshop',body:'Hook',url:'/#requests',tag:request.id + ':message' }]);
+});
+
 test('without a delivery service the switch is not offered',async t => {
   const app = await setup(t,{ push:null });
   assert.equal((await app.api('session',{ cookie:app.owner })).value.notifications,undefined);
   assert.equal((await app.api('notifications',{ cookie:app.owner })).status,404);
+  const guest = await app.api('guest/notifications',{ key:secret() });
+  assert.deepEqual([guest.status,guest.value],[200,{ key:null,on:false }],'the page can ask without an error');
+  assert.equal((await app.api('guest/notifications',{ key:secret(),data:browser().subscription })).status,404);
 });
