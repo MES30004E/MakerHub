@@ -1,0 +1,1 @@
+CREATE TABLE tours_seen (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE);

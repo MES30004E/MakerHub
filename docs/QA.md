@@ -1,5 +1,17 @@
 # MakerHub QA checklist
 
+## Welcome tour (0.6.0)
+
+Run the demo on a spare port. Its `visitor` account has never had the tour. `owner` and `friend` have.
+
+| Step | Expected result |
+| --- | --- |
+| Sign in as `visitor`. | A card in the corner, or along the bottom of a phone, says **Step 1 of 3**. The page behind it still works. |
+| Choose **Next**, reload, then choose **Skip tour**. | Reloading starts the tour again. Skipping closes it, and it does not come back on reload or on another device. |
+| Sign in as `owner` and choose **Take the tour** in the menu. | Each step opens the page it describes: Overview, Projects, Inventory, Print requests, Print queue and Settings. A server with FreeCAD and Bambu Studio has an **Applications** step too. |
+| Use **Back**, then go on to **Finish**. | **Back** returns to the page before. **Finish** closes the card and opens the overview. |
+| Go through it with the keyboard only. | Each step's heading takes the focus, and Escape skips the tour. |
+
 ## Account recovery email (0.6.0)
 
 Use a local synthetic inbox and two browser sessions. The automated Chrome journey supplies an isolated inbox per test.
@@ -8,6 +20,7 @@ Use a local synthetic inbox and two browser sessions. The automated Chrome journ
 | --- | --- |
 | Sign in and open **Settings → Sign-in → Add recovery email**. Enter an address. | The inbox gets a verification code. The address is linked only after the correct code is entered. |
 | Open **Forgot your username or password?** from a fresh browser. Try an unlinked address and then the verified address. | The page gives the same reply both times. Only the verified address receives a message with the username and a reset link. |
+| Ask for another email within ten minutes, before using the link. | The page gives the same reply, and no second message arrives. |
 | Open the reset link and submit a new password. | The page shows the username and returns to sign-in. The old password and sessions stop working. The link can be used once. |
 | Open **Forgot your username or password? → Use a recovery code**. | The saved recovery-code route is still available. |
 | Remove the recovery email in Settings. | The address disappears and previously issued reset links stop working. |

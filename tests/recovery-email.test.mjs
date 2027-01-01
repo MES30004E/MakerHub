@@ -63,3 +63,26 @@ test('removing the linked email cancels previously issued links',async t => {
   assert.equal(removed.value.emailRecovery.email,null);
   assert.equal((await app.api('session/reset-email',{ data:{ token,password:'different-recovery-password' } })).status,400);
 });
+
+test('asking again does not fill an inbox while an unused link is fresh',async t => {
+  const inbox = [];
+  const app = await setup(t,{ mail:message => inbox.push(message) });
+  const address = 'owner@example.test';
+  await app.api('security/recovery-email',{ cookie:app.owner,data:{ email:address } });
+  await app.api('security/verify-recovery-email',{ cookie:app.owner,data:{ code:inbox[0].text.match(/^\d{8}$/m)[0] } });
+  let now = Date.now();
+  t.mock.method(Date,'now',() => now);
+  const ask = async minutes => {
+    now += minutes * 60_000;
+    assert.equal((await app.api('session/recovery-email',{ data:{ email:address } })).status,202);
+    await setImmediate();
+    return inbox.length - 1;
+  };
+  assert.equal(await ask(0),1);
+  assert.equal(await ask(2),1);
+  assert.equal(await ask(7),1);
+  assert.equal(await ask(2),2,'a new link is sent before the last one runs out');
+  const token = new URLSearchParams(new URL(inbox.at(-1).text.match(/^https?:\/\/\S+$/m)[0]).hash.split('?')[1]).get('token');
+  assert.equal((await app.api('session/reset-email',{ data:{ token,password:'synthetic-email-recovery-password' } })).status,200);
+  assert.equal(await ask(2),3,'a used link does not hold back the next request');
+});

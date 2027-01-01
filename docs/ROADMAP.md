@@ -31,7 +31,7 @@ The order puts work first if it finishes something already started, is needed by
 | 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
 | 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
 | 0.5.0 | Open the design and slicing tools from MakerHub | The owner has FreeCAD and Bambu Studio working inside the page. Files move between them and MakerHub. NAS access and the P2S connection are pending. |
-| 0.6.0 | Let friends reach it from their own devices | PIN tracking is live on the GS65. The rest is planned. |
+| 0.6.0 | Let friends reach it from their own devices | PIN tracking is live on the GS65. Recovery email and the welcome tour are built and waiting for an update. The rest is planned. |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
 ### 0.2.0: Parts, requests and quotes
@@ -92,7 +92,7 @@ Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This ve
 2. Real Google or Apple sign-in for friends who want an account. **Needs approval.**
 3. **Named accounts and existing requests.** Give the owner a named identity while preserving workshop access. Let friends attach an existing guest request to their own signed-in account using evidence they control that request, such as its current tracking link. Keep its quote, messages and status history. Agree the transfer rules before moving real requests.
 4. **My requests.** Installed on the GS65 on 1 January 2027. **My requests** sits beside the theme toggle on the request form. Friends can sign in at `/request` with their username and six-digit PIN from another device, add an older print from its tracking link, or link a temporary list to their existing PIN. The live sign-in form was checked in Chrome. Item 3 can later attach this list to an account.
-5. **Welcome tutorial.** Offer a short, skippable tour on the first successful sign-in after account creation. Tailor it to owners and requesters and let each person restart it from Help.
+5. **Welcome tour.** Built, and waiting for a server update. A card walks through the real pages on an account's first sign-in, with different steps for owners and friends. It can be skipped, and **Take the tour** in the menu starts it again. Accounts that existed before the update are offered it once too.
 6. Notifications for a new request, reply or accepted quote.
 7. Make MakerHub installable on a phone's home screen.
 8. **Recovery email.** Local username/password accounts can verify a recovery address and receive their username and a one-use password reset link. Standard SMTP lets the workshop choose its sender. Live delivery needs sender setup and deployment approval.

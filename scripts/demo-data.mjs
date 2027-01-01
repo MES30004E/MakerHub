@@ -8,6 +8,8 @@ export const demoPassword = 'makerhub-local-demo-2026';
 export function seedDemo(db) {
   return atomic(db, () => {
     for (const [username,role] of [['owner','owner'],['friend','friend'],['visitor','friend']]) createAccount(db,username,role,demoPassword);
+    // The visitor is left as a new account, so the demo can show the welcome tour.
+    db.exec("INSERT INTO tours_seen SELECT id FROM accounts WHERE username IN ('owner','friend')");
     const owner = db.prepare("SELECT id,role,username FROM accounts WHERE username='owner'").get();
     const friend = db.prepare("SELECT id,role,username FROM accounts WHERE username='friend'").get();
     const days = (offset) => {

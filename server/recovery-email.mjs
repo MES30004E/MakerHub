@@ -105,6 +105,10 @@ export function recoveryEmail(db,address,send) {
         try {
           const account = accountFor(email);
           if (!account) return;
+          // Anyone can type this address in, so an unused link is not replaced until half its time has gone.
+          const fresh = [...resets.values()].some(entry => entry.email === email && entry.binding === account.binding
+            && entry.password === account.password && entry.expires > Date.now()+lifetime/2);
+          if (fresh) return;
           const token = randomBytes(32).toString('hex');
           const link = new URL('/#reset-email?token='+token,address()).href;
           const delivery = deliver('recovery',{ to:email,subject:'Recover your MakerHub account',

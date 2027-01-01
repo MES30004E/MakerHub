@@ -7,7 +7,7 @@ import { createApp, createAccount } from '../../server/app.mjs';
 
 export const password = 'synthetic-test-password-2026';
 /** Winds a workspace back past the account security migrations. */
-export const withoutAccountSecurity = 'DROP TABLE recovery_emails; DROP TABLE guest_follows; DROP TABLE guest_devices; DROP TABLE guest_people; ALTER TABLE requests DROP COLUMN cleared_at; DROP TABLE owner_google; DROP TABLE passkeys; DROP TABLE recovery_codes; ALTER TABLE sessions DROP COLUMN confirmed;';
+export const withoutAccountSecurity = 'DROP TABLE tours_seen; DROP TABLE recovery_emails; DROP TABLE guest_follows; DROP TABLE guest_devices; DROP TABLE guest_people; ALTER TABLE requests DROP COLUMN cleared_at; DROP TABLE owner_google; DROP TABLE passkeys; DROP TABLE recovery_codes; ALTER TABLE sessions DROP COLUMN confirmed;';
 export const secret = () => randomBytes(32).toString('hex');
 export const keyFrom = link => new URLSearchParams(new URL(link).hash.split('?')[1]).get('key');
 

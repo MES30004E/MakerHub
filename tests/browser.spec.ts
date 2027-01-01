@@ -588,6 +588,52 @@ test('the request page draws the print a friend describes and follows it',async 
   } finally { await context.close(); }
 });
 
+test('a new account is shown around once and can take the tour again',async ({ page },testInfo) => {
+  const capture = async (name: string) => { if (process.env.MAKERHUB_TOUR_QA) await page.screenshot({ path:testInfo.outputPath('tour-' + name + '.png') }); };
+  if (process.env.MAKERHUB_TOUR_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  const tour = page.getByRole('region',{ name:'Welcome tour' });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  // The demo's visitor has never signed in before. Its owner and friend have already had the tour.
+  await signIn(page,'visitor');
+  await expect(tour.getByRole('heading')).toBeFocused();
+  await expect(tour).toContainText('Step 1 of 3');
+  await capture('friend');await fits();
+  await tour.getByRole('button',{ name:'Next' }).click();
+  await expect(tour).toContainText('Step 2 of 3');
+  await page.reload();
+  await expect(tour).toContainText('Step 1 of 3');
+  await tour.getByRole('button',{ name:'Skip tour' }).click();
+  await expect(tour).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{ name:'My print requests' })).toBeVisible();
+  await expect(tour).toHaveCount(0);
+  await page.getByRole('button',{ name:'Take the tour' }).click();
+  await expect(tour).toContainText('Step 1 of 3');
+
+  await signIn(page,'owner');
+  await expect(page.getByRole('heading',{ name:'Workshop overview' })).toBeVisible();
+  await expect(tour).toHaveCount(0);
+  const menu = page.getByRole('button',{ name:'Open navigation' });
+  if (await menu.isVisible()) await menu.click();
+  await capture('menu');
+  await page.getByRole('button',{ name:'Take the tour' }).click();
+  await expect(tour.getByRole('heading')).toBeFocused();
+  for (const title of ['Overview','Projects','Inventory','Print requests','Print queue','Settings']) {
+    await expect(page).toHaveTitle(new RegExp(' · ' + title + '$'));
+    await expect(tour.getByRole('heading')).toBeFocused();
+    await capture(title.toLowerCase().replace(' ','-'));await fits();
+    if (title === 'Inventory') {
+      await tour.getByRole('button',{ name:'Back' }).click();
+      await expect(page).toHaveTitle(/ · Projects$/);
+      await tour.getByRole('button',{ name:'Next' }).click();
+    }
+    await tour.getByRole('button',{ name:title === 'Settings' ? 'Finish' : 'Next' }).click();
+  }
+  await expect(tour).toHaveCount(0);
+  await expect(page).toHaveTitle(/ · Overview$/);
+});
+
 test('a friend sees all their prints together and opens them on another phone with a PIN',async ({ page,browser },testInfo) => {
   const capture = async (view: Page,name: string) => { if (process.env.MAKERHUB_LIST_QA) await view.screenshot({ path:testInfo.outputPath('list-' + name + '.png'),fullPage:true }); };
   const errors: string[] = [];
@@ -804,6 +850,16 @@ test('the owner opens FreeCAD inside MakerHub and only they can stop it',async (
   await page.getByRole('button',{ name:'Sign in',exact:true }).click();
   await navigate(page,'Applications');
   const card = page.getByRole('region',{ name:'FreeCAD',exact:true });
+  await expect(card).toContainText('Not running');
+  const menu = page.getByRole('button',{ name:'Open navigation' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('button',{ name:'Take the tour' }).click();
+  const tour = page.getByRole('region',{ name:'Welcome tour' });
+  await expect(tour).toContainText('Step 1 of 7');
+  for (let step = 1; step < 6; step += 1) await tour.getByRole('button',{ name:'Next' }).click();
+  await expect(tour).toContainText('Design and slice here too');
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveCount(0);
   await expect(card).toContainText('Not running');
   await capture('apps-stopped');
   problems.length = 0;

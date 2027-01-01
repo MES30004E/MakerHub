@@ -227,7 +227,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
       if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered(),...(emailRecovery.available() && { emailRecovery:true }) };
-      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal) };
+      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal),
+        ...(!registry.prepare('SELECT 1 FROM tours_seen WHERE account_id=?').get(account.id) && { tour:true }) };
     }
     if (kind === 'google' && !action) {
       const visitor = clientKey(req,trustProxy);
@@ -306,6 +307,13 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         if (error.status === 401 || error.guess) signInAttempts.failed(visitor);
         throw error;
       }
+    }
+    if (kind === 'session' && key === 'tour' && !action && method === 'POST') {
+      await parseJson(req,1024);
+      const current = currentActor(registry,req,cookie);
+      if (!current) throw new HttpError(401,'Sign in to continue.');
+      registry.prepare('INSERT OR IGNORE INTO tours_seen VALUES (?)').run(current.id);
+      return json(res,200,sessionView(current));
     }
     if (kind === 'session' && key && !action && method === 'POST') {
       const visitor = clientKey(req,trustProxy);

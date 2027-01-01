@@ -25,6 +25,7 @@ import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
 import { PurchaseSplit } from './purchase-split';
+import { Tour } from './tour';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
 import { CsvImport, SettingsPage } from './settings';
@@ -224,11 +225,11 @@ function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme:
   </main>;
   const actor = { ...session.actor, role:workshop.role };
   return <HasApplications value={Boolean(session.applications)}><Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} /></HasApplications>;
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} newcomer={Boolean(session.tour)} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} /></HasApplications>;
 }
 
-function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {
-  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void; googleResult?:GoogleResult;
+function Workshop({ actor, demo, newcomer, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; newcomer: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void; googleResult?:GoogleResult;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -241,6 +242,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
   const [mobile,setMobile] = useState(false);
   const [workspaceMenu,setWorkspaceMenu] = useState(false);
   const [busyOut,setBusyOut] = useState(false);
+  const [touring,setTouring] = useState(newcomer);
   const requestVersion = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
   const go = useCallback((path: Section) => {
@@ -293,6 +295,13 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
   const close = () => setDialog(undefined);
   const pendingRequests = (data?.requests ?? []).filter(row => row.status === 'Submitted').length;
   const record = dialog && (dialog.type === 'record' || dialog.type === 'edit') && dialog.id && data ? data[dialog.kind].find(row => row.id === dialog.id) : undefined;
+  const startTour = () => { setMobile(false);setTouring(true); };
+  const endTour = () => {
+    setTouring(false);
+    focusRef.current?.focus();
+    // If this fails, the tour is simply offered again next time.
+    post('session/tour',{}).catch(() => undefined);
+  };
   const signOut = async () => {
     setBusyOut(true);setSignoutError('');
     try { signedOut(await api<Session>('session',{ method:'DELETE' })); }
@@ -300,7 +309,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
     finally { setBusyOut(false); }
   };
 
-  return <div className={'app-shell' + (collapsed && owner ? ' collapsed' : '') + (!owner ? ' friend-shell' : '')}>
+  return <div className={'app-shell' + (collapsed && owner ? ' collapsed' : '') + (!owner ? ' friend-shell' : '') + (touring ? ' is-touring' : '')}>
     <a href="#content" className="skip-link" onClick={event => { event.preventDefault();focusRef.current?.focus(); }}>Skip to content</a>
     {owner && <>
       {mobile && <button className="mobile-screen" aria-label="Close navigation" onClick={() => setMobile(false)} />}
@@ -319,6 +328,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
             </a>)}
           </div>)}
         </nav>
+        <button className="tour-start" title="Take the tour" aria-label="Take the tour" onClick={startTour}><CircleHelp size={17} /><span>Take the tour</span></button>
         <div className="sidebar-foot"><div><i />{error ? 'Connection issue' : data ? 'Connected' : 'Connecting…'}</div><button
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="icon-button desktop-collapse" onClick={() => setCollapsed(value => { savePreference('makerhub-sidebar',value ? 'open' : 'closed');return !value; })}>
@@ -338,6 +348,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
         <div className="top-actions">
           {owner && <button className="button quick-button" aria-label="Quick add" onClick={() => setDialog({ type:'quick-add' })}><Plus size={17} /><span>Quick add</span></button>}
           <button className="icon-button theme-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'} title="Change theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+          {!owner && <button className="icon-button" title="Take the tour" aria-label="Take the tour" onClick={startTour}><CircleHelp size={18} /></button>}
           {actor.requester && <button className="button" onClick={() => setDialog({ type:'requester-profile' })}>Requester profile</button>}
           <button className="account-button" onClick={() => void signOut()} disabled={busyOut} title={'Sign out ' + actor.username} aria-label="Sign out"><span>{actor.username.slice(0,2).toUpperCase()}</span><LogOut size={15} /></button>
         </div>
@@ -366,6 +377,7 @@ function Workshop({ actor, demo, theme, toggleTheme, signedOut, authChanged, wor
       </main>
     </div>
 
+    {touring && !mobile && (owner ? data : friendRows) && <Tour owner={owner} go={go} end={endTour} />}
     {dialog?.type === 'search' && data && <SearchDialog data={data} close={close} open={open} request={openRequest} />}
     {dialog?.type === 'quick-add' && data && <Modal title="Quick add" onClose={close}><div className="quick-list">
       {collections.map(kind => <button className="simple-row" key={kind} onClick={() => create(kind)}><Plus size={17} /><span className="row-copy">New {singular[kind]}</span></button>)}
