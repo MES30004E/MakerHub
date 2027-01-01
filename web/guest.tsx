@@ -3,7 +3,7 @@ import { ArrowLeft, File, ListChecks, RefreshCw } from 'lucide-react';
 import { api, errorText, label, str, type Message, type Payments, type Pricing, type WorkRecord } from './api';
 import { input, notes } from './fields';
 import { modelFormats } from './files';
-import { deviceKey, MyRequests, newKey, nextStep, rememberDevice, rememberForm, workspaceSearch } from './my-requests';
+import { deviceKey, MyRequests, newKey, nextStep, rememberDevice, rememberForm, requestsPath, workspaceSearch } from './my-requests';
 import { PaymentPanel } from './payments';
 import { GuestPhotos } from './photos';
 import { suggestDrawing } from './drawings';
@@ -17,7 +17,8 @@ type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; p
 type Route = { page:'request' | 'track' | 'mine'; key:string; request:string; pin:string };
 
 export function guestRoute(): Route | null {
-  const [page,query] = location.hash.slice(1).split('?');
+  const [fragment,query] = location.hash.slice(1).split('?');
+  const page = fragment || (location.pathname === '/request' || location.pathname === '/request/' ? 'mine' : '');
   const params = new URLSearchParams(query);
   return page === 'request' || page === 'track' || page === 'mine'
     ? { page,key:params.get('key') ?? '',request:params.get('request') ?? '',pin:params.get('pin') ?? '' } : null;
@@ -42,7 +43,7 @@ export function GuestPage({ route,moved }: { route:Route; moved:() => void }) {
       history.replaceState(null,'',workspaceSearch(workspace) + '#track?key=' + key);
       moved();
     }} />
-    : route.page === 'mine' && (!route.request || !deviceKey()) ? <MyRequests link={route.key} pinLink={route.pin} />
+    : route.page === 'mine' && (!route.request || !deviceKey()) ? <MyRequests link={route.key} pinLink={route.pin} moved={moved} />
       : <GuestTracking key={route.key + route.request} link={route.request ? deviceKey() : route.key} request={route.request} notice={route.request ? {} : notice} />}</div>;
 }
 
@@ -145,7 +146,7 @@ function GuestTracking({ link,request,notice }: { link:string; request:string; n
     }}><FileInput key={version} label="Add a model file" onChange={setFile} accept={modelFormats} disabled={busy} /><button className="button" disabled={busy || !file}>Upload</button></form>}
   </section>;
   return <section className="panel guest-track">
-    {request && <a className="track-back" href="#mine"><ArrowLeft size={16} />Back to My requests</a>}
+    {request && <a className="track-back" href={requestsPath()}><ArrowLeft size={16} />Back to My requests</a>}
     <header className="track-hero">
       <div className="track-copy"><p>Print request to {record.workshop}</p><h1>{label(record)}</h1>
         <div className="guest-status"><Pill status={status} />{nextStep[status] && <p>{nextStep[status]}</p>}</div>
@@ -159,7 +160,7 @@ function GuestTracking({ link,request,notice }: { link:string; request:string; n
           <h2 id="track-list-heading">{listed ? 'Saved in My requests' : 'Track your prints together'}</h2>
           <p>{listed ? 'See the progress of all your requests in one place.' : 'Save this print alongside the other requests on this device.'}</p>
         </div>
-        {listed ? <a ref={requestsLink} className="button primary" href="#mine"><ListChecks size={16} />View all my requests</a>
+        {listed ? <a ref={requestsLink} className="button primary" href={requestsPath()}><ListChecks size={16} />View all my requests</a>
           : <button className="button primary" disabled={busy || listed === undefined} onClick={() => void run(async () => {
           const key = deviceKey() || newKey();
           await api('guest/follow',{ method:'POST',guestKey:key,data:{ trackingKey:link } });

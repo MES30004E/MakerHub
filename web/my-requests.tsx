@@ -13,13 +13,30 @@ type Mine = { workshop: string; workspace?: string; name: string | null; pin: bo
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),byte => byte.toString(16).padStart(2,'0')).join('');
 
 // This browser holds one key for its list of requests, and the link it last used to send one.
-const slot = (name: 'list' | 'form',workspace?: string) => 'makerhub-requests-' + name + ':' + (workspace ?? new URLSearchParams(location.search).get('workspace') ?? 'personal');
+const currentWorkshop = () => new URLSearchParams(location.search).get('workspace') ?? 'personal';
+const slot = (name: 'list' | 'form',workspace = currentWorkshop()) => 'makerhub-requests-' + name + ':' + workspace;
 const read = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
 const write = (key: string,value: string) => { try { if (value) localStorage.setItem(key,value); else localStorage.removeItem(key); } catch { /* The tracking link still works without storage. */ } };
 export const deviceKey = (workspace?: string) => read(slot('list',workspace));
 export const rememberDevice = (key: string,workspace?: string) => write(slot('list',workspace),key);
 export const rememberForm = (link: string,workspace?: string) => write(slot('form',workspace),link);
-export const workspaceSearch = (workspace: string) => workspace === 'personal' ? '/' : '/?' + new URLSearchParams({ workspace });
+export const workspaceSearch = (workspace: string,path = '/') => workspace === 'personal' ? path : path + '?' + new URLSearchParams({ workspace });
+export const requestsPath = (workspace = currentWorkshop()) => workspaceSearch(workspace,'/request');
+
+function openPrivateLink(value: string) {
+  const url = new URL(value);
+  const [page,query] = url.hash.slice(1).split('?');
+  const params = new URLSearchParams(query);
+  const key = params.get('key') ?? '';
+  const invite = /^[a-f0-9]{64}$/.test(key) && (page === 'mine' || page === 'request');
+  const signIn = page === 'mine' && /^[A-Za-z0-9_-]{43}$/.test(params.get('pin') ?? '');
+  if (url.origin !== location.origin || url.username || url.password ||
+    !['/','/request','/request/'].includes(url.pathname) || (!invite && !signIn)) {
+    throw new Error('Paste a My requests sign-in link or the request link from this workshop.');
+  }
+  const hash = invite ? 'key=' + key : 'pin=' + params.get('pin');
+  location.assign(requestsPath(new URLSearchParams(url.search).get('workspace') ?? 'personal') + '#mine?' + hash);
+}
 
 /** What a friend should know or do next, in the fewest words. */
 export const nextStep: Record<string,string> = {
@@ -74,7 +91,7 @@ function RequestCard({ row }: { row: WorkRecord }) {
     <ArrowRight size={18} /></a></li>;
 }
 
-export function MyRequests({ link,pinLink }: { link: string; pinLink: string }) {
+export function MyRequests({ link,pinLink,moved }: { link: string; pinLink: string; moved: () => void }) {
   const [key,setKey] = useState(deviceKey);
   const [mine,setMine] = useState<Mine>();
   const [feedback,setFeedback] = useState<{ error?: string; message?: string }>({});
@@ -82,7 +99,7 @@ export function MyRequests({ link,pinLink }: { link: string; pinLink: string }) 
   const [busy,setBusy] = useState(false);
   const form = link || read(slot('form'));
   const signInKey = pinLink || form;
-  const signInLink = mine?.signInKey ? new URL('#mine?pin=' + mine.signInKey,location.href).href : '';
+  const signInLink = mine?.signInKey ? new URL(workspaceSearch(currentWorkshop()) + '#mine?pin=' + mine.signInKey,location.origin).href : '';
   const latest = useRef(0);
   const load = useCallback(async () => {
     if (!key) return;
@@ -107,6 +124,9 @@ export function MyRequests({ link,pinLink }: { link: string; pinLink: string }) 
     const list = await api<Mine>('guest/sign-in',{ method:'POST',guestKey:signInKey,data:{ name,pin,deviceKey:next } });
     rememberDevice(next,list.workspace);
     if (form && !pinLink) rememberForm(form,list.workspace);
+    if (deviceKey(list.workspace) === next) {
+      history.replaceState(null,'',requestsPath(list.workspace));moved();
+    }
     latest.current += 1;setMine(list);setKey(next);setPanel(undefined);
     if (key) setFeedback({ message:'This device is linked to your requests.' });
   }
@@ -131,7 +151,12 @@ export function MyRequests({ link,pinLink }: { link: string; pinLink: string }) 
       <PinForm submit="Show my requests" send={signIn} /></section>
       {form && <section><h2>No PIN yet</h2><p>Requests you send from this device appear here automatically. For an earlier print, open its tracking link and choose <strong>Save to My requests</strong>.</p>
         <a className="button" href={'#request?key=' + form}><Plus size={16} />Request a print</a></section>}</div>
-      : <div className="my-requests-start"><section><p>Open the request link the workshop sent you, then choose <strong>My requests</strong>. If you have a tracking link, open it and choose <strong>Save to My requests</strong>.</p></section></div>}
+      : <div className="my-requests-start"><section className="my-requests-connect">
+        <h2>Connect this browser</h2>
+        <p>Use your private sign-in link or the workshop’s request link once. Then bookmark this page to come back to your list.</p>
+        <Form fields={[input('link','Private link',{ kind:'url',required:true,wide:true })]} submit="Continue" save={async values => openPrivateLink(String(values.link))} />
+        <p>Only have a tracking link for one print? Open it and choose <strong>Save to My requests</strong>.</p>
+      </section></div>}
   </section>;
   return <section className="panel my-requests">
     <header><div><h1>My requests</h1>{mine && <p>{mine.name ? mine.name + ', here' : 'Here'} is everything you asked {mine.workshop} to print.</p>}</div>
@@ -142,7 +167,7 @@ export function MyRequests({ link,pinLink }: { link: string; pinLink: string }) 
     {mine && <section className="my-requests-actions" aria-label="Manage my requests">
       <div className="my-requests-access">
         <div><h2>{mine.pin ? 'Open these requests on another device' : 'Track on another device'}</h2>
-          <p>{mine.pin ? (signInLink ? 'Copy the link for your other device. Open it with your name and PIN.' : 'Ask the workshop for an active request link to open this list on another device.')
+          <p>{mine.pin ? (signInLink ? 'Use the sign-in link once on another device, then bookmark the My requests page there.' : 'Ask the workshop for an active request link to open this list on another device.')
             : 'Set a name and PIN to open this list on another phone or computer.'}</p></div>
         <div className="inline-actions">
           <button className="button" onClick={() => { setFeedback({});setPanel('pin'); }}>{mine.pin ? 'Change PIN' : 'Choose a PIN'}</button>

@@ -617,6 +617,8 @@ input[type=checkbox] {accent-color:var(--accent);}
 .my-requests-start {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:26px 40px;padding:4px 32px 32px;}
 .my-requests-start section {display:grid;gap:12px;align-content:start;justify-items:start;}
 .my-requests-start h2 {margin:0;}
+.my-requests-connect {width:100%;max-width:540px;}
+.my-requests-connect>.editor {width:100%;padding:0;}
 .pin-form {display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;width:100%;}
 .pin-form .field {flex:1 1 150px;}
 .pin-form .feedback,.pin-form small {flex:1 1 100%;margin:0;}

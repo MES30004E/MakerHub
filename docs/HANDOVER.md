@@ -2,6 +2,12 @@
 
 ## Current state — 1 January 2027
 
+The short tracking address is built on `feat/payment-handover` after `4bc9474`. `/request` opens **My requests** in a connected browser. A new browser can use the private list or workshop link and sign in with its existing name and PIN. A successful sign-in replaces the longer address with `/request`, with the workshop query retained for secondary workshops. The existing API authorises access. The route and PIN flow were tested in Chrome at desktop and phone sizes with synthetic data. The full verification suite passed with 204 server tests and 92 browser tests. The live GS65 returned 404 for the short address before installation. The short address and earlier PIN usability changes await deployment and a live check. [Tracking QA](QA.md#short-owner-check-for-tracking)
+
+Passkeys and approval from a connected device were researched as options for opening the short address on a fresh device. They are recorded in the roadmap.
+
+### Previous tracking checkpoint
+
 The tracking follow-up is on `feat/payment-handover`, after GS65 checkpoint `97ab319`. The tracker now places **View all my requests** next to the save confirmation. **My requests** shows the PIN controls and **Add an older request** above the list. Friends can paste a tracking link to add one print, or use **Link to an existing PIN** to bring a temporary device list into the same list. A PIN-protected list has a compact sign-in link. The token permits only PIN sign-in to that list and expires if the workshop request link is replaced or disabled. Existing workshop and individual tracking links still work. There is no schema change. [Tracking QA](QA.md#short-owner-check-for-tracking)
 
 `MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify` passed lint, types, the build, 204 server tests and 92 browser tests. The guest flow was inspected in light and dark Chrome at 1440 and 390 pixels using synthetic data. The tests cover sign-in on another device, adding and linking older requests, scope, shared PIN lockouts and link invalidation. The GS65 serves the earlier request checkpoint. The follow-up awaits a site update and a live owner check.

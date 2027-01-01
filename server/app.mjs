@@ -72,16 +72,17 @@ async function parseJson(req, limit) {
 
 function serveStatic(req, res, path, directory, frames = []) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method unavailable.');
-  if (path !== '/' && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new HttpError(404, 'Page not found.');
-  const name = path === '/' ? 'index.html' : path.slice(1);
+  const page = path === '/' || path === '/request' || path === '/request/';
+  if (!page && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new HttpError(404, 'Page not found.');
+  const name = page ? 'index.html' : path.slice(1);
   const type = mime[extname(name)];
   if (!type) throw new HttpError(404, 'File not found.');
   let data;
   try { data = readFileSync(join(directory, name)); }
-  catch { throw new HttpError(path === '/' ? 503 : 404, path === '/' ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
+  catch { throw new HttpError(page ? 503 : 404, page ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
   res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'" + (frames.length ? '; frame-src ' + frames.join(' ') : ''));
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length,
-    'Cache-Control': path === '/' ? 'no-store' : 'public, max-age=31536000, immutable' });
+    'Cache-Control': page ? 'no-store' : 'public, max-age=31536000, immutable' });
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
