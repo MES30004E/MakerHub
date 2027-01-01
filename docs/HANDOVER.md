@@ -2,11 +2,13 @@
 
 ## Current state — 2 January 2027
 
-**Welcome tour.** On `feat/payment-handover` after `bb621e2`, and not installed. `web/tour.tsx` shows a card that opens the real pages step by step, seven for an owner with the applications, six without and three for a friend. The session reply has `tour:true` until `POST /api/session/tour` records the account in `tours_seen` (migration `021_welcome_tour.sql`). Accounts that already exist are offered it once. The demo's `visitor` is left as a new account for testing.
+**Installed.** The owner updated the GS65 on 2 January 2027 to build `20270102003835`, from `a166f43`. The live build matched, the health check answered, `/request` opened, and private records, the tour route and both application addresses were refused without signing in. Recovery email is installed but switched off, because no sender is set up. The tour has not been tried on the live site yet.
+
+**Welcome tour.** On `feat/payment-handover` after `bb621e2`. `web/tour.tsx` shows a card that opens the real pages step by step, seven for an owner with the applications, six without and three for a friend. The session reply has `tour:true` until `POST /api/session/tour` records the account in `tours_seen` (migration `021_welcome_tour.sql`). Accounts that already exist are offered it once. The demo's `visitor` is left as a new account for testing.
 
 **Recovery email review.** The code from `bb621e2` was read through before its first install. One gap was fixed: anyone who knew a linked address could make MakerHub email it every minute. A new message now waits until the last unused link is ten minutes old. Links still last 20 minutes, so there is always a working one.
 
-Full verification passed lint, types, the build, 209 server tests and 96 Chrome tests. The tour was viewed at 1440 and 390 pixels in light and dark. Safari and real phones were not tested. The GS65 still serves `20270101205511`. The next install adds migrations 020 and 021, and earlier images cannot open schema 21, so the pre-install backup is the way back. `rehearse`, `mail` and the live PIN check are still waiting for the owner.
+Full verification passed lint, types, the build, 209 server tests and 96 Chrome tests. The tour was viewed at 1440 and 390 pixels in light and dark. Safari and real phones were not tested. The install added migrations 020 and 021. Earlier images cannot open schema 21, so the pre-install backup is the way back. `rehearse`, `mail` and the live PIN check are still waiting for the owner.
 
 ### Recovery email
 
