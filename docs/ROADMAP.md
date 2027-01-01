@@ -26,12 +26,12 @@ The order puts work first if it finishes something already started, is needed by
 
 | Version | Goal | Status |
 | --- | --- | --- |
-| 0.2.0 | Buy parts for projects, and take and price requests from friends | Released locally on 30 December 2026 |
-| 0.2.1 | Tidier, easier to use screens | Built, waiting for the owner's check |
-| 0.3.0 | Finish a friend's order, and add your own pictures | Built, waiting for [the owner's check](QA.md) |
-| 0.4.0 | Run MakerHub on the GS65, online, with real data | Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
-| 0.5.0 | Open the design and slicing tools from MakerHub | The owner has FreeCAD and Bambu Studio working inside the page. Files move between them and MakerHub. NAS access and the P2S connection are pending. |
-| 0.6.0 | Let friends reach it from their own devices | PIN tracking is live on the GS65. So is the welcome tour. Recovery email is installed and needs a sender. The rest is planned. |
+| 0.2.0 | Buy parts for projects, and take and price requests from friends | Released on 30 December 2026 |
+| 0.2.1 | Tidier, easier to use screens | Released in 0.6.0 |
+| 0.3.0 | Finish a friend's order, and add your own pictures | Released in 0.6.0 |
+| 0.4.0 | Run MakerHub on the GS65, online, with real data | Released in 0.6.0. Online since 31 December 2026. The owner tested a passkey and a guest request. Real data and a second backup place are pending. |
+| 0.5.0 | Open the design and slicing tools from MakerHub | Released in 0.6.0. The owner has FreeCAD and Bambu Studio working inside the page. Files move between them and MakerHub. NAS access and the P2S connection are pending. |
+| 0.6.0 | Let friends reach it from their own devices | Released on 2 January 2027, with everything built since 0.2.0. Recovery email needs a sender. Friends without IPv6 and friends' own accounts are left for a later version. |
 | 0.7.0 | Deeper stock and project tracking | Planned |
 
 ### 0.2.0: Parts, requests and quotes
@@ -82,6 +82,8 @@ To settle before real data goes in: where the second copy of the backups is kept
 ### 0.6.0: Friends online
 
 Version 0.4.0 lets friends with IPv6 reach the request form on the GS65. This version is for friends without IPv6 and friends who want an account. [The portal notes](CLOUD.md) describe what guests change there.
+
+Version 0.6.0 was released on 2 January 2027 with items 4 to 8. Items 1 to 3 are still to be built.
 
 1. **A way in for friends without IPv6, at the same address.** The owner's home connection has no public IPv4 address, and the owner wants to keep the DuckDNS names. That rules out Tailscale Funnel, which [only uses `ts.net` names](https://tailscale.com/docs/features/tailscale-funnel). The choice is a small server with a public IPv4 address that passes port 443 to the GS65 over Tailscale. HTTPS stays on the GS65, so the relay cannot read traffic, and IPv6 visitors still connect directly. It can serve every site on the GS65. **Needs approval, and an account the owner creates.**
    - First candidate: [Oracle Cloud's Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) server. It includes one public IPv4 address, up to 50 Mbps on the small shape and 10 TB out a month. It must be made in the account's home region, so choose Singapore at sign-up. Capacity can run out.

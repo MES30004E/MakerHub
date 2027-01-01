@@ -37,6 +37,8 @@ Link a project to its parent in **Edit context** and enter how many copies the p
 
 In **Print requests**, use **Create request link** and share the link. One link works for all your friends. A friend can send a model link or file with their name, filaments, weights, budget and other details, without an account. They get a private tracking link to see the status, accept a quote, send messages or cancel. Guest requests appear in **Print requests** marked **Guest**. If a friend loses their tracking link, open the request and use **New tracking link**.
 
+**My requests**, at `/request`, lists everything a friend has sent. A username and six-digit PIN open the same list on their other devices.
+
 MakerHub listens on this computer only by default, so these links do not work from other devices. [Putting it online from the GS65](docs/DEPLOYMENT.md#online-from-the-gs65) changes that.
 
 ## Quote a print request
@@ -48,6 +50,10 @@ Open a request and use **Prepare quote**. Start from the production cost, a fixe
 An accepted quote shows what is paid and what is still owed. Use **Record payment** when a friend has paid you by PayNow, cash or bank transfer, and **Record refund** if you give money back. MakerHub only keeps the record and never moves money. Choose **Money owed** in **Print requests** to list what is outstanding.
 
 When a print is finished, use **Add a photo** on its request. The friend sees a photo only after you press **Share photo**. Location details are removed first.
+
+## Turn on notifications
+
+Open **Settings → Notifications** on each device that should hear about new requests, replies and accepted prices. Friends can turn on their own from their request page, for questions, prices and finished prints. Browsers need an HTTPS address or `localhost` for this. iPhones and iPads also need MakerHub added to the home screen first.
 
 ## Add your own pictures
 

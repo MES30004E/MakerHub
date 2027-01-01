@@ -4,13 +4,15 @@
 
 **Still testing, no real records.** On 2 January 2027 the 21 starter projects were imported on the GS65 to try the importer, and then deleted at the owner's request. The live workshop is empty. The private starter file is unchanged. Ask the owner whether records are real before adding any. A restore with real records is still to be practised.
 
-**Review before the next release, 2 January 2027.** Every change since `v0.2.0` was read through, and three faults were fixed with tests that failed first. None of this is on the GS65 yet.
+**Released as 0.6.0 on 2 January 2027.** The owner approved merging `feat/payment-handover` into `main`, the tag `v0.6.0` and [the GitHub release](https://github.com/MES30004E/MakerHub/releases/tag/v0.6.0). It holds everything built since 0.2.0. The GS65 was deliberately left on build `20270102022800`, which is missing the three fixes below. Next: update it once the owner says yes.
+
+**Review before the release.** Every change since `v0.2.0` was read through, and three faults were fixed with tests that failed first.
 
 - Half-sent requests could hold all 100 connections for ten minutes each and shut everyone out. `arrivingRequests` in `server/limits.mjs` now closes a request that has not arrived within 30 seconds and lets one visitor have ten unfinished requests at a time.
 - Two stalled uploads could stop every friend from adding a file. An upload may still take ten minutes, but it ends after 30 seconds without data.
 - The print request list looked empty after the last request with the chosen status was cleared. It now goes back to current requests.
 
-Full verification passed lint, types, the build, 221 server tests and 103 Chrome tests. Nothing has been merged, tagged or released since `v0.2.0`. Each of those needs the owner's approval, and so does updating the GS65.
+Full verification passed lint, types, the build, 221 server tests and 103 Chrome tests.
 
 **Notifications for friends.** Commit `ceeec60`, installed on the GS65 on 2 January 2027 as build `20270102022800`. The live build matched, the health check answered, and private records, a friend's notifications from an unknown device and both application addresses were refused. The owner approved questions, prices and finished prints, off until a friend opts in. `forFriend` in `server/push.mjs` has the three messages, and `watched` in `server/app.mjs` now covers the owner's actions and print status changes. Friends without an account are stored in `guest_push` in the workspace's own database (migration `023_guest_notifications.sql`), tied to their device key. Friends with an account use the same table as the owner. The browser has one subscription for the whole site, so `web/notifications.tsx` keeps a note for each side and only ends it when neither needs it.
 
