@@ -55,7 +55,7 @@ const past = 'History';
 
 export function RequestsPage({ rows, actor, open, create, share, refresh }: { rows: WorkRecord[]; actor: Actor; open: (row: WorkRecord) => void; create?: () => void; share?: ReactNode; refresh?: () => Promise<void> }) {
   const owner = actor.role === 'owner';
-  const [filter, setFilter] = useState('');
+  const [chosen, setFilter] = useState('');
   const [menu,setMenu] = useState<MenuTarget>();
   const [deleting,setDeleting] = useState<WorkRecord>();
   const [result,setResult] = useState<{ error?: string; message?: string }>({});
@@ -63,6 +63,9 @@ export function RequestsPage({ rows, actor, open, create, share, refresh }: { ro
   const filterRef = useRef<HTMLSelectElement>(null);
   const current = rows.filter(row => !row.clearedAt);
   const cleared = rows.length - current.length;
+  const statuses = [...new Set(current.map(row => str(row,'status')))].sort();
+  // A status leaves the menu with its last request, so the whole list comes back.
+  const filter = chosen === owed || chosen === past || statuses.includes(chosen) ? chosen : '';
   const finished = owner ? current.filter(isClosed) : [];
   // Money owed is shown wherever the request is, so clearing one never hides a debt.
   const filtered = filter === owed ? rows.filter(row => num(row,'due') > 0) : filter === past ? rows.filter(row => row.clearedAt) : current.filter(row => !filter || row.status === filter);
@@ -84,7 +87,7 @@ export function RequestsPage({ rows, actor, open, create, share, refresh }: { ro
     <div className="page-heading"><div><h1>{owner ? 'Print requests' : 'My print requests'}</h1><p>{owner ? 'Review submissions and move approved work into the print queue.' : 'Send a model to the workshop and follow your request.'}</p></div>
       {!owner && <button className="button primary" onClick={create}><Plus size={17} /> New request</button>}</div>
     {share}
-    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select ref={filterRef} aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">{owner ? 'Current requests' : 'All statuses'}</option>{owner && <option>{owed}</option>}{[...new Set(current.map(row => str(row,'status')))].sort().map(status => <option key={status}>{status}</option>)}{owner && <option value={past}>{past} ({cleared})</option>}</select></label>
+    {rows.length > 0 && <div className="toolbar"><label className="filter-select"><Inbox size={16} /><select ref={filterRef} aria-label="Filter requests" value={filter} onChange={event => setFilter(event.target.value)}><option value="">{owner ? 'Current requests' : 'All statuses'}</option>{owner && <option>{owed}</option>}{statuses.map(status => <option key={status}>{status}</option>)}{owner && <option value={past}>{past} ({cleared})</option>}</select></label>
       {finished.length > 0 && filter !== past && <button className="button" disabled={busy} onClick={() => void move(finished,'clear')}><Archive size={16} />Clear finished ({finished.length})</button>}</div>}
     <Feedback error={result.error}>{result.message}</Feedback>
     {menu && <RecordMenu target={menu} close={() => setMenu(undefined)} note={isClosed(menu.row) ? undefined : 'To clear or delete it, reject it or finish it first.'} items={[

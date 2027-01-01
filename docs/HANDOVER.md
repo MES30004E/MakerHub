@@ -4,6 +4,14 @@
 
 **Still testing, no real records.** On 2 January 2027 the 21 starter projects were imported on the GS65 to try the importer, and then deleted at the owner's request. The live workshop is empty. The private starter file is unchanged. Ask the owner whether records are real before adding any. A restore with real records is still to be practised.
 
+**Review before the next release, 2 January 2027.** Every change since `v0.2.0` was read through, and three faults were fixed with tests that failed first. None of this is on the GS65 yet.
+
+- Half-sent requests could hold all 100 connections for ten minutes each and shut everyone out. `arrivingRequests` in `server/limits.mjs` now closes a request that has not arrived within 30 seconds and lets one visitor have ten unfinished requests at a time.
+- Two stalled uploads could stop every friend from adding a file. An upload may still take ten minutes, but it ends after 30 seconds without data.
+- The print request list looked empty after the last request with the chosen status was cleared. It now goes back to current requests.
+
+Full verification passed lint, types, the build, 221 server tests and 103 Chrome tests. Nothing has been merged, tagged or released since `v0.2.0`. Each of those needs the owner's approval, and so does updating the GS65.
+
 **Notifications for friends.** Commit `ceeec60`, installed on the GS65 on 2 January 2027 as build `20270102022800`. The live build matched, the health check answered, and private records, a friend's notifications from an unknown device and both application addresses were refused. The owner approved questions, prices and finished prints, off until a friend opts in. `forFriend` in `server/push.mjs` has the three messages, and `watched` in `server/app.mjs` now covers the owner's actions and print status changes. Friends without an account are stored in `guest_push` in the workspace's own database (migration `023_guest_notifications.sql`), tied to their device key. Friends with an account use the same table as the owner. The browser has one subscription for the whole site, so `web/notifications.tsx` keeps a note for each side and only ends it when neither needs it.
 
 Full verification passed lint, types, the build, 217 server tests and 103 Chrome tests. The sent, list, iPhone and account screens were viewed at 1440 and 390 pixels in light and dark. **Live test, 2 January 2027.** In the owner's Chrome, a made-up request sent through the request link raised **New print request**, and a question sent back raised the friend's notification. The Mac's log shows both presented as banners and not muted. Turning the friend's off left the owner's on. Choosing a notification was not tried there, and neither were a live price or finished print. Safari and real phones have not been tested. Earlier images cannot open schema 23.
@@ -109,7 +117,7 @@ The owner asked to host MakerHub the way the map guide is hosted: from the GS65,
 
 - `server/limits.mjs` tells visitors apart behind the web server, groups an IPv6 /64 as one visitor and locks sign-in for 15 minutes after five wrong passwords.
 - Signing in lasts 30 days unless the box is unticked. `admin password <username>` replaces a password.
-- Uploads may take ten minutes, because phones on slow connections passed the old 30-second limit. Idle connections stay open longer than the web server's two minutes.
+- Uploads may take ten minutes, because phones on slow connections passed the old 30-second limit. Since the January review, an upload that stops moving ends after 30 seconds. Idle connections stay open longer than the web server's two minutes.
 - `.dockerignore` now lets every shared file into the image. Before this, the image could not have built since the model link and sliced file changes.
 - `deploy/gs65.sh` runs on the Mac and `deploy/server.sh` on the GS65. `tests/deploy.test.mjs` runs the real server script against stand-ins, including failed certificates and failed updates.
 - The map guide's scripts treat the word `reverse_proxy` in the shared Caddy settings as "the map is open". MakerHub's settings therefore live in a separate file. The map's `open` command still drops MakerHub's line; run MakerHub's `open` again afterwards.

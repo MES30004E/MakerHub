@@ -1002,8 +1002,11 @@ test('the owner clears finished requests into History and deletes one',async ({ 
   await page.getByRole('menuitem',{ name:'Clear into History' }).click();
   await expect(page.getByText('Woven basket moved to History.')).toBeVisible();
   await expect(row('Woven basket')).toHaveCount(0);
+  await page.getByLabel('Filter requests').selectOption('Rejected');
   await page.getByRole('button',{ name:'Clear finished (1)' }).click();
   await expect(page.getByText('Broken clip moved to History.')).toBeVisible();
+  await expect(page.getByLabel('Filter requests')).toHaveValue('');
+  await expect(row('Headphone stand bracket'),'the other requests come back when a status has none left').toBeVisible();
   await page.getByLabel('Filter requests').selectOption('History');
   await expect(row('Broken clip')).toBeVisible();
   await capture('history');

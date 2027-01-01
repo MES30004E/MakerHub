@@ -67,3 +67,30 @@ export function signInLock(clock = Date.now,mistake = 'passwords') {
     passed(key) { mistakes.delete(key); },
   };
 }
+
+/** Limits requests that are still arriving: a few for each visitor, and none that has stopped moving. */
+export function arrivingRequests(patience,places = 10) {
+  const held = new Map(),timers = new WeakMap();
+  return {
+    begin(req,visitor) {
+      if (!Number(req.headers['content-length']) && !req.headers['transfer-encoding']) return true;
+      const count = held.get(visitor) ?? 0;
+      if (count >= places) return false;
+      held.set(visitor,count + 1);
+      let counted = true;
+      const release = () => {
+        if (!counted) return;
+        counted = false;
+        const left = held.get(visitor) - 1;
+        if (left) held.set(visitor,left);
+        else held.delete(visitor);
+      };
+      const timer = setTimeout(() => { if (!req.complete) req.socket.destroy(); },patience).unref();
+      timers.set(req,timer);
+      req.once('end',() => { clearTimeout(timer);release(); }).once('close',release);
+      return true;
+    },
+    // Only uploads call this, so a small form cannot be stretched out.
+    moved(req) { timers.get(req)?.refresh(); },
+  };
+}

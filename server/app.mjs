@@ -17,7 +17,7 @@ import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
 import { addToPerson, checkPin, followRequest, forgetDevice, guestKey, myRequests, pinLinkKey, setPin } from './guest-people.mjs';
 import { guestDetail, linkedWorkshop, listedGuest, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
-import { clientKey, requestLimit, signInLock } from './limits.mjs';
+import { arrivingRequests, clientKey, requestLimit, signInLock } from './limits.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
 import { setSpecificationPicture, componentLibrary, projectRequirements, saveProjectRequirement, unlinkProjectRequirement, updateSpecification } from './components.mjs';
 import { compareOffers, offersFor, planOffer, quoteOffer, saveOffer } from './offers.mjs';
@@ -44,7 +44,7 @@ function json(res, code, value) {
   res.end(JSON.stringify(value));
 }
 
-function body(req, limit, type) {
+function body(req, limit, type, moved) {
   if (req.headers['content-type']?.split(';')[0].trim() !== type) return Promise.reject(new HttpError(415, 'Unsupported request content type.'));
   if (req.headers['content-encoding'] || Number(req.headers['content-length']) > limit) return Promise.reject(new HttpError(413, 'Request exceeds the size limit.'));
   return new Promise((resolveBody, reject) => {
@@ -58,6 +58,7 @@ function body(req, limit, type) {
         return;
       }
       chunks.push(chunk);
+      moved?.(req);
     });
     req.once('error', reject);
     req.once('aborted', () => reject(new HttpError(400, 'The upload was interrupted.')));
@@ -90,7 +91,7 @@ function serveStatic(req, res, path, directory, frames = []) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), mail = demo ? null : recoveryMailer(), push = demo ? null : fetch, photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), mail = demo ? null : recoveryMailer(), push = demo ? null : fetch, photos = photoSearch(), trustProxy = false, backupDirectory = null, apps, patience = 30_000 }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -109,6 +110,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       catch { return []; }
     }),{ ocr,vision,interval:ocrInterval,visionRetryMs });
   const throttle = requestLimit();
+  const arriving = arrivingRequests(patience);
   const signInAttempts = signInLock();
   const pinAttempts = signInLock(Date.now,'PINs');
   const security = accountSecurity(registry,() => publicUrl);
@@ -200,7 +202,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (guestUploads >= 2) throw new HttpError(429,'Other uploads are in progress. Try again shortly.');
       guestUploads += 1;
       try {
-        const bytes = await body(req,maxFile,'application/octet-stream');
+        const bytes = await body(req,maxFile,'application/octet-stream',arriving.moved);
         open();
         const { status,value } = addFile(db,storageRoot,actor,'requests',actor.requestId,url.searchParams.get('name'),bytes);
         return json(res,status,{ id:value.id,name:value.name,size:value.size });
@@ -217,8 +219,12 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   }
 
   async function handle(req, res) {
+    if (!arriving.begin(req,clientKey(req,trustProxy))) {
+      res.setHeader('Connection','close');
+      throw new HttpError(429,'Too many requests are still arriving. Try again shortly.');
+    }
     const desktop = streams.match(req);
-    if (desktop) return streams.handle(req,res,desktop);
+    if (desktop) return streams.handle(req,res,desktop,arriving.moved);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -489,7 +495,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');
       uploads += 1;
       try {
-        const bytes = await body(req,action === 'recording' ? recordingLimit : screenshotLimit,'application/octet-stream');
+        const bytes = await body(req,action === 'recording' ? recordingLimit : screenshotLimit,'application/octet-stream',arriving.moved);
         assertScope();
         const id = referenceId(key);
         const name = url.searchParams.get('name');
@@ -502,7 +508,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (uploads >= 3) throw new HttpError(429, 'Three uploads are already in progress. Try again shortly.');
       uploads += 1;
       try {
-        const bytes = await body(req, maxFile, 'application/octet-stream');
+        const bytes = await body(req, maxFile, 'application/octet-stream', arriving.moved);
         assertScope();
         const target = url.searchParams.get('target');
         const targetId = url.searchParams.get('id');

@@ -118,7 +118,7 @@ export function appStreams(registry,address,{ directory = null,ports = {} } = {}
     recheck,
     origins:() => configured ? applications.map(originOf) : [],
     match:req => configured ? applications.find(app => req.headers.host === app.label + '.' + address().host) : undefined,
-    handle(req,res,app) {
+    handle(req,res,app,moved) {
       if (req.method === 'GET' && req.url.split('?')[0] === enterPath) return enter(req,res,app);
       if (!passFor(req,app)) return refuse(res,401,'Sign in to MakerHub to use ' + app.name + '.');
       if (!safe.has(req.method) && req.headers.origin !== originOf(app)) return refuse(res,403,'This request did not come from ' + app.name + '.');
@@ -131,7 +131,7 @@ export function appStreams(registry,address,{ directory = null,ports = {} } = {}
       });
       upstream.on('error',() => refuse(res,502,app.name + ' is not answering. Go back to MakerHub and open it again.'));
       res.on('close',() => upstream.destroy());
-      req.pipe(upstream);
+      req.on('data',() => moved(req)).pipe(upstream);
     },
     upgrade(req,socket,head) {
       const deny = status => socket.end('HTTP/1.1 ' + status + ' ' + reasons[status] + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
