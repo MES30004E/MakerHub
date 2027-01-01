@@ -101,9 +101,9 @@ const options = [
 
 const rateFields = [['labourRate','Labour (SGD/hour)',10_000,'0.01'],['electricityRate','Electricity (SGD/kWh)',100_000,'any'],['printerWatts','Printer power (W)',5000,'any']] as const;
 
-const settingsTabs = ['General','Sign-in','Workspace and people','Exports and backup'];
+const settingsTabs = ['General','Notifications','Sign-in','Workspace and people','Exports and backup'];
 
-export function SettingsPage({ settings, saved, demo, access, signIn }: { settings: Settings; saved: () => Promise<void>; demo: boolean; access: ReactNode; signIn?: ReactNode }) {
+export function SettingsPage({ settings, saved, demo, access, signIn, notifications }: { settings: Settings; saved: () => Promise<void>; demo: boolean; access: ReactNode; signIn?: ReactNode; notifications?: ReactNode }) {
   const [tab,setTab] = useState(() => signIn && location.hash === '#settings?tab=sign-in' ? 'Sign-in' : settingsTabs[0]);
   const [brand,setBrand] = useState(settings.brand);
   const [sections,setSections] = useState(settings.dashboard);
@@ -113,7 +113,7 @@ export function SettingsPage({ settings, saved, demo, access, signIn }: { settin
   const [busy,setBusy] = useState(false);
   return <div className="settings-page">
     <div className="page-heading"><h1>Settings</h1></div>
-    <div className="detail-tabs">{settingsTabs.filter(name => signIn || name !== 'Sign-in').map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
+    <div className="detail-tabs">{settingsTabs.filter(name => (signIn || name !== 'Sign-in') && (notifications || name !== 'Notifications')).map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
     {tab === 'General' && <form className="panel inset" onSubmit={async event => {
       event.preventDefault();setBusy(true);setError('');setNotice('');
       try { await patch('settings',{ brand,dashboard:sections,...rates });await saved();setNotice('Workspace settings saved.'); }
@@ -129,6 +129,7 @@ export function SettingsPage({ settings, saved, demo, access, signIn }: { settin
         <div className="dashboard-options">{options.map(([key,name]) => <label key={key} className="check-field"><input type="checkbox" checked={sections.includes(key)} onChange={event => setSections(old => event.target.checked ? [...old,key] : old.filter(section => section !== key))} />{name}</label>)}</div></fieldset>
       <button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
     </form>}
+    {tab === 'Notifications' && notifications}
     {tab === 'Sign-in' && signIn}
     {tab === 'Workspace and people' && access}
     {tab === 'Exports and backup' && <section className="panel inset"><h2>Exports</h2><p className="muted-text">Download your records as CSV files, or your tasks for Notionary.</p>

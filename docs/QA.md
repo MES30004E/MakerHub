@@ -1,5 +1,23 @@
 # MakerHub QA checklist
 
+## Notifications and home screen (0.6.0)
+
+The demo has no delivery service, so the browser journeys use a stand-in for it. Real delivery is checked on the GS65, which has HTTPS.
+
+| Step | Expected result |
+| --- | --- |
+| As the owner, open **Settings → Notifications** and choose **Turn on notifications**. | The browser asks for permission. After allowing it, the page says notifications are on for this device. |
+| Choose **Send a test**. | A notification from MakerHub appears. In desktop Chrome it stays until it is closed, if the computer allows that. Other browsers may show it briefly. |
+| From another browser, send a print request through the request link. | The notification names the friend and the request. Choosing it opens **Print requests** with the new request listed. |
+| Reply to that request as the friend, and accept a price. | Each one sends a notification, with no message text or amount in it. |
+| Sign out, then send another request. | This device shows nothing. Signing in again turns its notifications back on. |
+| On an iPhone, open **Settings → Notifications** in Safari. | It explains how to add MakerHub to the home screen first. Opened from the icon, the page offers the switch. |
+| Add `/request` to a phone's home screen as a friend. | The icon opens **My requests**, not the workshop's sign-in. On an iPhone it asks for the name and PIN once, because home screen icons keep their own storage. |
+
+### Short owner check for notifications
+
+Turn them on, send a test, then ask a friend to send a request. On a Mac, if they disappear too soon, open **System Settings → Notifications**, choose the browser and set its alerts to stay on screen.
+
 ## Welcome tour (0.6.0)
 
 Run the demo on a spare port. Its `visitor` account has never had the tour. `owner` and `friend` have.

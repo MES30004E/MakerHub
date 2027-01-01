@@ -33,11 +33,12 @@ async function withDemo(port: number,host: string,use: (origin: string) => Promi
 /** Gives each test its own demo and database, so journeys can run at the same time and in any order. */
 type MailDemo = { origin:string; mail:() => Promise<{ to:string;subject:string;text:string }[]> };
 
-export const test = base.extend<{ demo: string; namedDemo: string; googleDemo: string; desktopDemo: string; mailDemo:MailDemo }>({
+export const test = base.extend<{ demo: string; namedDemo: string; googleDemo: string; desktopDemo: string; mailDemo:MailDemo; pushDemo: string }>({
   demo:async ({},use,info) => withDemo(4200 + info.parallelIndex,'127.0.0.1',use),
   // Browsers refuse passkeys at a numeric address, so those journeys ask for a demo at localhost.
   namedDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use),
   googleDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use,'tests/fixtures/google/demo.mjs'),
+  pushDemo:async ({},use,info) => withDemo(4300 + info.parallelIndex,'localhost',use,'tests/fixtures/push/demo.mjs'),
   mailDemo:async ({},use,info) => {
     const folder = await mkdtemp(join(tmpdir(),'makerhub-email-'));
     const outbox = join(folder,'outbox.jsonl');

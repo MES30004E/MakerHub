@@ -10,6 +10,7 @@ import { appStreams } from './app-stream.mjs';
 import { serverStatus } from './server-status.mjs';
 import { ownerGoogle, ownerGoogleConfig } from './owner-google.mjs';
 import { recoveryEmail, recoveryMailer } from './recovery-email.mjs';
+import { notifications, requestNews } from './push.mjs';
 import { cookieSettings, currentActor, signIn, signOut, createSession, tokenHash } from './auth.mjs';
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, deleteRequest, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
@@ -35,7 +36,8 @@ export { createAccount } from './auth.mjs';
 const loopback = { has:name => ['localhost','127.0.0.1','[::1]'].includes(name) || name.endsWith('.localhost') };
 const jsonValue = z.record(z.string(), z.unknown());
 const staticFiles = fileURLToPath(new URL('../dist/', import.meta.url));
-const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const homeScreen = ['/sw.js','/manifest.webmanifest','/requests.webmanifest','/icon-192.png','/icon-512.png','/icon-maskable.png','/apple-touch-icon.png'];
 
 function json(res, code, value) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -74,7 +76,8 @@ async function parseJson(req, limit) {
 function serveStatic(req, res, path, directory, frames = []) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method unavailable.');
   const page = path === '/' || path === '/request' || path === '/request/';
-  if (!page && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new HttpError(404, 'Page not found.');
+  const fixed = homeScreen.includes(path);
+  if (!page && !fixed && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new HttpError(404, 'Page not found.');
   const name = page ? 'index.html' : path.slice(1);
   const type = mime[extname(name)];
   if (!type) throw new HttpError(404, 'File not found.');
@@ -83,11 +86,11 @@ function serveStatic(req, res, path, directory, frames = []) {
   catch { throw new HttpError(page ? 503 : 404, page ? 'Build the frontend before starting MakerHub.' : 'File not found.'); }
   res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'" + (frames.length ? '; frame-src ' + frames.join(' ') : ''));
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length,
-    'Cache-Control': page ? 'no-store' : 'public, max-age=31536000, immutable' });
+    'Cache-Control': page ? 'no-store' : fixed ? 'no-cache' : 'public, max-age=31536000, immutable' });
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
-export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), mail = demo ? null : recoveryMailer(), photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
+export function createApp({ root, origin, directory = staticFiles, demo = false, ocr = localOcr(), vision = localVision(), ocrInterval, visionRetryMs, requesterAuth = requesterAuthConfig(), google = demo ? null : ownerGoogleConfig(), mail = demo ? null : recoveryMailer(), push = demo ? null : fetch, photos = photoSearch(), trustProxy = false, backupDirectory = null, apps }) {
   let publicUrl = new URL(origin);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password ||
       publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash || (publicUrl.protocol === 'http:' && !loopback.has(publicUrl.hostname))) {
@@ -110,6 +113,14 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   const pinAttempts = signInLock(Date.now,'PINs');
   const security = accountSecurity(registry,() => publicUrl);
   const emailRecovery = recoveryEmail(registry,() => publicUrl,mail);
+  const notices = notifications(registry,() => publicUrl,push);
+  // Runs a friend's action on a request, then tells the owner if it brought news.
+  function watched(workshopId,db,id,task) {
+    const before = typeof id === 'string' ? requestNews(db,id) : undefined;
+    const result = task();
+    notices.tell(workshopId,before,requestNews(db,typeof id === 'string' ? id : result.id));
+    return result;
+  }
   const googleSignIn = ownerGoogle(registry,() => publicUrl,google,security.requireConfirmed);
   const streams = appStreams(registry,() => publicUrl,apps);
   let uploads = 0;
@@ -128,7 +139,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       const input = await parseJson(req,65536);
       const workshop = linkedWorkshop(registry,key);
       const { db } = stores.get(workshop.id);
-      return json(res,201,{ ...atomic(db,() => submitGuest(db,input)),workspace:workshop.id });
+      return json(res,201,{ ...watched(workshop.id,db,input.clientRequestId,() => atomic(db,() => submitGuest(db,input))),workspace:workshop.id });
     }
     const scopes = url.searchParams.getAll('workspace');
     if (scopes.length > 1) throw new HttpError(400,'Choose one workspace.');
@@ -190,7 +201,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       if (step === 'message') throttle('guest-message:' + address,10);
       const input = await parseJson(req,65536);
       open();
-      const { status } = atomic(db,() => requestAction(db,actor,actor.requestId,step,input));
+      const { status } = watched(workshop.id,db,actor.requestId,() => atomic(db,() => requestAction(db,actor,actor.requestId,step,input)));
       return json(res,status,{ ...guestDetail(db,actor),workshop:workshop.name });
     }
     throw new HttpError(404,'Endpoint not found.');
@@ -227,7 +238,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     const account = currentActor(registry, req, cookie);
     function sessionView(account) {
       if (!account) return { actor:null,demo,requesterAuth:Boolean(portal),passkeys:security.offered(),google:googleSignIn.offered(),...(emailRecovery.available() && { emailRecovery:true }) };
-      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal),
+      return { actor:{ username:account.username,role:account.role,...(account.requester ? { requester:true } : {}) },...(account.role === 'owner' && streams.available() && { applications:true }),...(account.role === 'owner' && notices.available() && { notifications:true }),workspaces:listWorkshops(registry,account),demo,requesterAuth:Boolean(portal),
         ...(!registry.prepare('SELECT 1 FROM tours_seen WHERE account_id=?').get(account.id) && { tour:true }) };
     }
     if (kind === 'google' && !action) {
@@ -419,6 +430,18 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       else throw new HttpError(404,'Endpoint not found.');
       return json(res,key === 'passkey' ? 201 : 200,overview());
     }
+    if (kind === 'notifications' && !action) {
+      if (account.role !== 'owner') throw new HttpError(403,'Owner access is required.');
+      if (!notices.available()) throw new HttpError(404,'Notifications are unavailable here.');
+      if (method === 'GET' && !key) return json(res,200,notices.overview(account));
+      throttle('notifications:' + account.id,20);
+      const input = await parseJson(req,8192);
+      assertSession();
+      if (method === 'POST' && !key) return json(res,200,notices.add(account,tokenHash(req,cookie),input));
+      if (method === 'DELETE' && !key) return json(res,200,notices.remove(account,input));
+      if (method === 'POST' && key === 'test') return json(res,200,await notices.test(account,input));
+      throw new HttpError(404,'Endpoint not found.');
+    }
     if (kind === 'workspaces') {
       if (method === 'GET' && !key) return json(res, 200, listWorkshops(registry,account));
       if (method === 'GET' && action === 'members') return json(res, 200, stores.members(account,key));
@@ -573,10 +596,10 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     }
     if (kind === 'requests') {
       if (method === 'GET' && !key) return json(res, 200, requests(db, actor));
-      if (method === 'POST' && !key && actor.role === 'friend') return json(res,201,atomic(db,() => {
+      if (method === 'POST' && !key && actor.role === 'friend') return json(res,201,watched(scope.id,db,input.clientRequestId,() => atomic(db,() => {
         if (actor.requester) stores.ensureRequester(db,actor);
         return addRequest(db,actor,input);
-      }));
+      })));
       if (key && method === 'GET' && !action) return json(res, 200, requestDetail(db, actor, referenceId(key)));
       if (key && method === 'DELETE' && !action) {
         if (actor.role !== 'owner') throw new HttpError(403,'Owner access is required.');
@@ -590,7 +613,8 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
         return json(res,200,renewTracking(db,referenceId(key),scope.id,publicUrl));
       }
       if (key && action && method === 'POST') {
-        const result = atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
+        const act = () => atomic(db, () => requestAction(db, actor, referenceId(key), action, input));
+        const result = actor.role === 'owner' ? act() : watched(scope.id,db,referenceId(key),act);
         return json(res, result.status, result.value);
       }
     }
@@ -712,6 +736,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     },
     async close() {
       streams.close();
+      notices.close();
       if (server.listening) await new Promise(done => server.close(done));
       await worker.close();
       stores.close();

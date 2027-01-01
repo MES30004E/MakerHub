@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 const local = (path: string) => fileURLToPath(new URL(path,import.meta.url));
 
 export default defineConfig({
-  publicDir: false,
+  publicDir: 'web/public',
   build: { sourcemap: false, target: 'es2022' },
   server: {
     host: '127.0.0.1', port: 4179, strictPort: true,

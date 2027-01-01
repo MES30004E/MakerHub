@@ -25,6 +25,7 @@ import { ProjectContext } from './project-context';
 import { PurchaseAssistant } from './purchase-assistant';
 import { SupplierOffers } from './supplier-offers';
 import { PurchaseSplit } from './purchase-split';
+import { NotificationSettings, useNotificationSync } from './notifications';
 import { Tour } from './tour';
 import { NewRequest, RequestsPage, RequestView } from './requests';
 import { RequesterLogin, RequesterProfile } from './requester-account';
@@ -157,6 +158,12 @@ function Root() {
     window.addEventListener('hashchange',change);
     return () => window.removeEventListener('hashchange',change);
   },[]);
+  useEffect(() => {
+    // A friend who adds this to a home screen gets their requests, not the workshop's sign-in. Other workspaces keep the page's own address.
+    const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]') ?? document.head.appendChild(Object.assign(document.createElement('link'),{ rel:'manifest' }));
+    if (new URLSearchParams(location.search).has('workspace')) link.remove();
+    else link.href = guest ? '/requests.webmanifest' : '/manifest.webmanifest';
+  },[guest]);
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
   if (emailReset !== null) return <main className="login-page"><PublicHeader theme={theme} toggleTheme={toggleTheme} />
     <div className="email-reset"><ResetEmailPassword token={emailReset} close={() => { history.replaceState(null,'','/');setEmailReset(null); }} /></div>
@@ -225,11 +232,11 @@ function App({ theme, toggleTheme, googleResult }: { theme: string; toggleTheme:
   </main>;
   const actor = { ...session.actor, role:workshop.role };
   return <HasApplications value={Boolean(session.applications)}><Workshop key={workshop.id + ':' + actor.role + ':' + actor.username} actor={actor} workspaces={workspaces} workshop={workshop}
-    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} newcomer={Boolean(session.tour)} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} /></HasApplications>;
+    canCreate={session.actor.role === 'owner'} requesterAuth={session.requesterAuth} theme={theme} demo={session.demo} newcomer={Boolean(session.tour)} notifications={Boolean(session.notifications)} toggleTheme={toggleTheme} authChanged={recheck} signedOut={publish} googleResult={googleResult} /></HasApplications>;
 }
 
-function Workshop({ actor, demo, newcomer, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {
-  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; newcomer: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void; googleResult?:GoogleResult;
+function Workshop({ actor, demo, newcomer, notifications, theme, toggleTheme, signedOut, authChanged, workshop, workspaces, canCreate, requesterAuth, googleResult }: {
+  actor: Actor; workshop: WorkshopSummary; workspaces: WorkshopSummary[]; canCreate: boolean; requesterAuth?:boolean; demo: boolean; newcomer: boolean; notifications: boolean; theme: string; toggleTheme: () => void; signedOut: (session: Session) => void; authChanged: (clear: boolean) => void; googleResult?:GoogleResult;
 }) {
   const owner = actor.role === 'owner';
   const [section,setSection] = useState<Section>(owner ? sectionFromHash() : 'requests');
@@ -281,6 +288,7 @@ function Workshop({ actor, demo, newcomer, theme, toggleTheme, signedOut, authCh
       setError(errorText(error));
     }
   },[owner,authChanged]);
+  useNotificationSync(actor.username,notifications,refresh);
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
@@ -371,7 +379,7 @@ function Workshop({ actor, demo, newcomer, theme, toggleTheme, signedOut, authCh
           {section === 'files' && <FileManager data={data} />}
           {section === 'applications' && <Applications data={data} openProject={row => open('projects',row)} openModels={() => go('models')} />}
           {section === 'requests' && <RequestsPage actor={actor} rows={data.requests} open={openRequest} refresh={refresh} share={<RequestLink workshopId={workshop.id} />} />}
-          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} googleResult={googleResult?.link ? googleResult : undefined} />}
+          {section === 'settings' && <SettingsPage settings={data.settings} saved={refresh} demo={demo} notifications={notifications ? <NotificationSettings username={actor.username} /> : undefined} signIn={actor.requester ? undefined : <SignInSettings username={actor.username} googleResult={googleResult?.link ? googleResult : undefined} />}
             access={<WorkspaceAdministration username={actor.username} workshop={workshop} workspaces={workspaces} requesterAuth={requesterAuth} changed={() => authChanged(false)} />} />}
         </>}
       </main>

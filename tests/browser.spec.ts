@@ -588,6 +588,115 @@ test('the request page draws the print a friend describes and follows it',async 
   } finally { await context.close(); }
 });
 
+test('the owner turns on notifications and a friend\'s request opens from one',async ({ page,context,pushDemo },testInfo) => {
+  const capture = async (name: string) => { if (process.env.MAKERHUB_PUSH_QA) await page.screenshot({ path:testInfo.outputPath('push-' + name + '.png') }); };
+  if (process.env.MAKERHUB_PUSH_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
+  await context.grantPermissions(['notifications'],{ origin:pushDemo });
+  // Real subscriptions come from Google, so this stands in for that one step. The service worker and its notifications are real.
+  await page.addInitScript(() => {
+    const slot = 'test-subscription';
+    const make = (endpoint: string) => ({ endpoint,unsubscribe:async () => { localStorage.removeItem(slot);return true; },
+      toJSON:() => ({ endpoint,keys:{ p256dh:'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',auth:'BTBZMqHH6r4Tts7J_aSIgg' } }) });
+    Object.assign(PushManager.prototype,{
+      getSubscription:async () => { const endpoint = localStorage.getItem(slot);return endpoint ? make(endpoint) : null; },
+      subscribe:async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
+        if (applicationServerKey.length !== 65) throw new Error('Wrong key');
+        const endpoint = 'https://fcm.googleapis.com/fcm/send/' + crypto.randomUUID();
+        localStorage.setItem(slot,endpoint);
+        return make(endpoint);
+      },
+    });
+  });
+  const headers = { Origin:pushDemo };
+  const call = async (path: string,data: object,key?: string) => { const reply = await context.request.post(pushDemo + '/api/' + path,{ data,headers:{ ...headers,...(key && { 'X-Guest-Key':key }) } });expect(reply.ok(),await reply.text()).toBe(true);return reply.json(); };
+  const signInHere = async () => { await call('session',{ username:'owner',password:demoPassword });await page.goto(pushDemo + '/#settings');await page.reload(); };
+  const devices = async () => (await (await context.request.get(pushDemo + '/api/notifications')).json()).devices;
+  await signInHere();
+  await page.getByRole('button',{ name:'Notifications',exact:true }).click();
+  await expect(page.getByRole('button',{ name:'Turn on notifications' })).toBeVisible();
+  await capture('off');
+  await page.getByRole('button',{ name:'Turn on notifications' }).click();
+  await expect(page.getByText('Notifications are on for this device.')).toBeVisible();
+  await page.getByRole('button',{ name:'Send a test' }).click();
+  await expect(page.getByText('Sent.')).toBeVisible();
+  await capture('on');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  // A message arrives while the workshop is open on another page.
+  const { link } = await call('workspaces/personal/guest-link',{ enabled:true });
+  await call('guest/requests',{ guestName:'Sam',name:'Toy boat',modelUrl:'https://example.test/boat',clientRequestId:crypto.randomUUID(),trackingKey:'a'.repeat(64) },new URLSearchParams(new URL(link).hash.split('?')[1]).get('key')!);
+  const browserTools = await context.newCDPSession(page);
+  const registered = new Promise<string>(done => browserTools.on('ServiceWorker.workerRegistrationUpdated',({ registrations }) => { if (registrations[0]) done(registrations[0].registrationId); }));
+  await browserTools.send('ServiceWorker.enable');
+  const registrationId = await registered;
+  const worker = context.serviceWorkers()[0];
+  // Notes what would be shown, so that running the tests does not put notifications on someone's screen.
+  await worker.evaluate(() => {
+    const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
+    registration.showNotification = async (title,options) => { Object.assign(self,{ shown:{ title,...options } }); };
+  });
+  await browserTools.send('ServiceWorker.deliverPushMessage',{ origin:pushDemo,registrationId,data:JSON.stringify({ title:'New print request',body:'Sam: Toy boat',url:'/#requests',tag:'one' }) });
+  await expect.poll(() => worker.evaluate(() => { const { title,body,icon,tag,requireInteraction,renotify } = (self as unknown as { shown?: Record<string,unknown> }).shown ?? {};return [title,body,icon,tag,requireInteraction,renotify]; }))
+    .toEqual(['New print request','Sam: Toy boat','/icon-192.png','one',true,true]);
+  await worker.evaluate(() => {
+    const { shown } = self as unknown as { shown: { data: object } };
+    self.dispatchEvent(Object.assign(new Event('notificationclick'),{ notification:{ data:shown.data,close() {} },waitUntil:(task: Promise<unknown>) => void task.catch(() => undefined) }));
+  });
+  await expect(page.getByRole('heading',{ name:'Print requests',level:1 })).toBeVisible();
+  await expect(page.getByRole('row',{ name:/Toy boat/ })).toBeVisible();
+
+  // Signing out stops this device. Signing in again brings it back without asking.
+  expect(await devices()).toBe(1);
+  await page.getByRole('button',{ name:'Sign out' }).click();
+  await expect(page.getByLabel('Username')).toBeVisible();
+  await call('session',{ username:'owner',password:demoPassword });
+  expect(await devices()).toBe(0);
+  await signInHere();
+  await expect.poll(devices).toBe(1);
+  await page.getByRole('button',{ name:'Notifications',exact:true }).click();
+  await page.getByRole('button',{ name:'Turn off' }).click();
+  await expect(page.getByText('Notifications are off on this device.')).toBeVisible();
+  expect(await devices()).toBe(0);
+});
+
+test('MakerHub can be added to a home screen, and friends get their own page',async ({ page,browser,pushDemo },testInfo) => {
+  const capture = async (view: Page,name: string) => { if (process.env.MAKERHUB_PUSH_QA) await view.screenshot({ path:testInfo.outputPath('push-' + name + '.png') }); };
+  const manifest = async (view: Page) => view.evaluate(async () => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]');
+    if (!link) return null;
+    const { name,start_url,icons } = await (await fetch(link.href)).json();
+    const sizes = await Promise.all(icons.map(async ({ src,sizes }: { src: string; sizes: string }) => { const image = new Image();image.src = src;await image.decode();return sizes === image.naturalWidth + 'x' + image.naturalHeight; }));
+    return [name,start_url,sizes.every(Boolean)];
+  });
+  // This browser was never given permission, so the page says how to allow it.
+  await page.request.post(pushDemo + '/api/session',{ data:{ username:'owner',password:demoPassword },headers:{ Origin:pushDemo } });
+  await page.addInitScript(() => Object.defineProperty(Notification,'permission',{ get:() => 'denied' }));
+  await page.goto(pushDemo + '/#settings');
+  await page.getByRole('button',{ name:'Notifications',exact:true }).click();
+  await expect(page.getByText('are blocked on this device')).toBeVisible();
+  await capture(page,'blocked');
+  await page.goto('/');
+  await expect.poll(() => manifest(page)).toEqual(['MakerHub','/',true]);
+  await page.goto('/request');
+  await expect.poll(() => manifest(page)).toEqual(['My print requests','/request',true]);
+  await page.goto('/request?workspace=another');
+  await expect.poll(() => manifest(page)).toBe(null);
+
+  // Safari on an iPhone offers no notifications until the site is opened from its icon.
+  const phone = await browser.newContext({ ...testInfo.project.use,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+    ...(process.env.MAKERHUB_PUSH_QA === 'dark' && { colorScheme:'dark' as const }) });
+  try {
+    const view = await phone.newPage();
+    await view.addInitScript(() => { Reflect.deleteProperty(window,'PushManager'); });
+    await phone.request.post(pushDemo + '/api/session',{ data:{ username:'owner',password:demoPassword },headers:{ Origin:pushDemo } });
+    await view.goto(pushDemo + '/#settings');
+    await view.getByRole('button',{ name:'Notifications',exact:true }).click();
+    await expect(view.getByText('Add MakerHub to your home screen first.')).toBeVisible();
+    await expect(view.getByRole('button',{ name:'Turn on notifications' })).toHaveCount(0);
+    await capture(view,'iphone');
+  } finally { await phone.close(); }
+});
+
 test('a new account is shown around once and can take the tour again',async ({ page },testInfo) => {
   const capture = async (name: string) => { if (process.env.MAKERHUB_TOUR_QA) await page.screenshot({ path:testInfo.outputPath('tour-' + name + '.png') }); };
   if (process.env.MAKERHUB_TOUR_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });
