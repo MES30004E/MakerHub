@@ -7,7 +7,7 @@ The demo has no delivery service, so the browser journeys use a stand-in for it.
 | Step | Expected result |
 | --- | --- |
 | As the owner, open **Settings → Notifications** and choose **Turn on notifications**. | The browser asks for permission. After allowing it, the page says notifications are on for this device. |
-| Choose **Send a test**. | A notification from MakerHub appears. In desktop Chrome it stays until it is closed, if the computer allows that. Other browsers may show it briefly. |
+| Choose **Send a test**. | A notification from MakerHub appears. It asks to stay until it is closed, but the computer's own setting for the browser decides. A Focus mode, or recording or sharing the screen, keeps it out of sight, and it waits in the notification list. |
 | From another browser, send a print request through the request link. | The notification names the friend and the request. Choosing it opens **Print requests** with the new request listed. |
 | Reply to that request as the friend, and accept a price. | Each one sends a notification, with no message text or amount in it. |
 | Sign out, then send another request. | This device shows nothing. Signing in again turns its notifications back on. |
@@ -16,7 +16,7 @@ The demo has no delivery service, so the browser journeys use a stand-in for it.
 
 ### Short owner check for notifications
 
-Turn them on, send a test, then ask a friend to send a request. On a Mac, if they disappear too soon, open **System Settings → Notifications**, choose the browser and set its alerts to stay on screen.
+Turn them on, send a test, then ask a friend to send a request. Turn off any Focus and do not record the screen while testing. On a Mac, if they disappear too soon, open **System Settings → Notifications** and set the alerts to stay on screen. Chrome can be listed twice, and the entry with **Alerts** in its name is the one MakerHub uses.
 
 ## Welcome tour (0.6.0)
 

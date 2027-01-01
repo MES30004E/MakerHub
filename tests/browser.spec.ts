@@ -697,6 +697,20 @@ test('MakerHub can be added to a home screen, and friends get their own page',as
   } finally { await phone.close(); }
 });
 
+test('every menu item fits on a laptop screen',async ({ page },testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop','Phones open the menu over the page and scroll it.');
+  await page.setViewportSize({ width:1440,height:720 });
+  await signIn(page,'owner');
+  const menu = page.getByRole('navigation',{ name:'Workshop' });
+  await expect(menu.getByRole('link',{ name:'Settings',exact:true })).toBeInViewport({ ratio:1 });
+  expect(await menu.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('button',{ name:'Take the tour' })).toBeInViewport({ ratio:1 });
+  if (process.env.MAKERHUB_MENU_QA) await page.screenshot({ path:testInfo.outputPath('menu-open.png') });
+  await page.getByRole('button',{ name:'Collapse sidebar' }).click();
+  await expect(page.getByRole('button',{ name:'Take the tour' })).toBeInViewport({ ratio:1 });
+  if (process.env.MAKERHUB_MENU_QA) await page.screenshot({ path:testInfo.outputPath('menu-collapsed.png') });
+});
+
 test('a new account is shown around once and can take the tour again',async ({ page },testInfo) => {
   const capture = async (name: string) => { if (process.env.MAKERHUB_TOUR_QA) await page.screenshot({ path:testInfo.outputPath('tour-' + name + '.png') }); };
   if (process.env.MAKERHUB_TOUR_QA === 'dark') await page.emulateMedia({ colorScheme:'dark' });

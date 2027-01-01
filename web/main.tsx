@@ -336,8 +336,8 @@ function Workshop({ actor, demo, newcomer, notifications, theme, toggleTheme, si
             </a>)}
           </div>)}
         </nav>
-        <button className="tour-start" title="Take the tour" aria-label="Take the tour" onClick={startTour}><CircleHelp size={17} /><span>Take the tour</span></button>
         <div className="sidebar-foot"><div><i />{error ? 'Connection issue' : data ? 'Connected' : 'Connecting…'}</div><button
+          title="Take the tour" aria-label="Take the tour" className="icon-button tour-start" onClick={startTour}><CircleHelp size={17} /></button><button
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="icon-button desktop-collapse" onClick={() => setCollapsed(value => { savePreference('makerhub-sidebar',value ? 'open' : 'closed');return !value; })}>
           {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div>

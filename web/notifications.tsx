@@ -84,7 +84,7 @@ export function NotificationSettings({ username }: { username: string }) {
         : endpoint ? <div className="inline-actions">
           <button className="button" disabled={busy} onClick={() => void run(async () => {
             await post('notifications/test',{ endpoint });
-            return 'Sent. If nothing appears, check that your device allows notifications from this browser and is not in a quiet mode.';
+            return 'Sent. If it does not pop up, look in your notification list. A Focus or Do Not Disturb mode keeps it quiet, and so does recording or sharing the screen.';
           })}>Send a test</button>
           <button className="button" disabled={busy} onClick={() => void run(async () => {
             setOverview(await api<Overview>('notifications',{ method:'DELETE',data:{ endpoint } }));
