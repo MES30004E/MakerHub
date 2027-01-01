@@ -13,11 +13,17 @@ Run the demo on a spare port and use two browsers, or a normal and a private win
 | Choose **Clear finished**. | Every collected, rejected or cancelled request moves to History. Money still owed stays under **Money owed**. |
 | Choose **Delete request**. | The warning names the request, and **Keep request** is already selected. After confirming, its tracking link no longer opens. |
 | Try to delete a request that has a payment recorded. | MakerHub refuses, says why, and the request can still be cleared. |
-| As a friend, send two requests from the same browser, then choose **My requests**. | Both are there with their picture, status and progress. One the workshop asked about is first, under **Needs you**. |
-| Choose **Choose a PIN**, enter a name and `123456`. | It asks for a PIN that is harder to guess. Another PIN is saved. |
-| In the other browser, open the workshop's request link, choose **My requests**, and enter that name and PIN. | The same two requests appear. A wrong PIN says the name and PIN do not match. |
+| As a friend, send two requests from the same browser, then choose **View all my requests** in the tracker. | The action is visible after each submission. Both prints show their status and progress. A request the workshop asked about goes first under **Needs you**. |
+| Choose **Choose a PIN** near the top, enter a name and `123456`. | It asks for a PIN that is harder to guess. A valid PIN reveals a copyable sign-in link. |
+| Open the sign-in link in the other browser. Try an incorrect PIN, then the correct name and PIN. | The incorrect PIN is refused. The correct one opens the same list. Entry through the original workshop request link still works. |
+| Choose **Add an older request**, then paste a tracking link for a different print from this workshop. | It joins the same list. Refresh on the other device to see it there. |
+| On a device with a temporary list, choose **Link to an existing PIN** and sign in. | Its requests join the PIN-protected list after sign-in. |
 | Choose **Forget on this device** and confirm. | The list is gone from that browser and stays on the other one. |
 | Open an older tracking link and choose **Save to My requests**. | That request joins the list on this device. |
+
+### Short owner check for tracking
+
+Open a guest tracking link and use **View all my requests** after saving it. Set or keep a PIN, copy the sign-in link into a private window, and check that the name and PIN open the same list. Add an older tracking link from that list and confirm the print appears in both windows.
 
 ## Backup copy on the Mac and practice restore (0.4.0)
 

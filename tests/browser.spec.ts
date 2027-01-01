@@ -567,6 +567,7 @@ test('a friend sees all their prints together and opens them on another phone wi
       await friend.getByLabel('Your name').fill('Sam');
       await friend.getByRole('button',{ name:'Send request' }).click();
       await expect(friend.getByText('Request sent.')).toBeVisible();
+      await expect(friend.getByRole('link',{ name:'View all my requests' })).toBeInViewport();
       return friend.getByLabel('Tracking link').inputValue();
     };
     const boat = await send('Toy boat','Blue');
@@ -577,11 +578,12 @@ test('a friend sees all their prints together and opens them on another phone wi
     const review = async (name: string,data: object) => expect((await page.request.post(origin + '/api/requests/' + rows.find(row => row.name === name)!.id + '/review',{ data,headers })).ok()).toBe(true);
     await review('Toy boat',{ status:'Awaiting clarification',message:'Which size?' });
 
-    await friend.getByRole('link',{ name:'My requests' }).click();
+    await friend.getByRole('link',{ name:'View all my requests' }).click();
     const needs = friend.getByRole('region',{ name:'Needs you' });
     await expect(needs).toContainText('Toy boat');
     await expect(needs).toContainText('The workshop has a question for you.');
     await expect(friend.getByRole('region',{ name:'On the way' })).toContainText('Robot arm');
+    await expect(friend.getByRole('button',{ name:'Choose a PIN' })).toBeInViewport();
     await capture(friend,'mine');
     expect(await friend.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(friend.viewportSize()!.width);
     await needs.getByRole('link').click();
@@ -589,7 +591,7 @@ test('a friend sees all their prints together and opens them on another phone wi
     await friend.getByRole('button',{ name:'Send message' }).click();
     await expect(friend.getByText('Message sent.')).toBeVisible();
     await expect(friend.getByLabel('Tracking link')).toHaveCount(0);
-    await friend.getByRole('link',{ name:'My requests' }).click();
+    await friend.getByRole('link',{ name:'Back to My requests' }).click();
     await friend.getByRole('button',{ name:'Choose a PIN' }).click();
     await friend.getByLabel('Your name').fill('Sam');
     await friend.getByLabel('6-digit PIN').fill('123456');
@@ -599,11 +601,25 @@ test('a friend sees all their prints together and opens them on another phone wi
     await capture(friend,'pin');
     await friend.getByRole('button',{ name:'Save PIN' }).click();
     await expect(friend.getByText('PIN saved.')).toBeVisible();
+    const signInLink = await friend.getByLabel('Sign-in link').inputValue();
+    expect(new URL(signInLink).hash).toMatch(/^#mine\?pin=[A-Za-z0-9_-]{43}$/);
+    await capture(friend,'sign-in-link');
+
+    const oldTrackingKey = crypto.randomUUID().replaceAll('-','').repeat(2);
+    const requestKey = new URLSearchParams(new URL(link).hash.split('?')[1]).get('key')!;
+    const earlier = await page.request.post(origin + '/api/guest/requests',{
+      headers:{ ...headers,'X-Guest-Key':requestKey },
+      data:{ guestName:'Sam',name:'Desk clip',modelUrl:'https://example.test/clip',clientRequestId:crypto.randomUUID(),trackingKey:oldTrackingKey },
+    });
+    expect(earlier.status()).toBe(201);
+    await friend.getByRole('button',{ name:'Add an older request' }).click();
+    await friend.getByLabel('Tracking link').fill(origin + '/#track?key=' + oldTrackingKey);
+    await friend.getByRole('button',{ name:'Add request',exact:true }).click();
+    await expect(friend.getByRole('listitem').filter({ hasText:'Desk clip' })).toBeVisible();
 
     const other = await phone.newPage();
     other.on('pageerror',error => errors.push(error.message));
-    await other.goto(link);
-    await other.getByRole('link',{ name:'My requests' }).click();
+    await other.goto(signInLink);
     // The request form has a name box too, so wait until this page has replaced it.
     await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
     await other.getByLabel('Your name').fill('sam');
@@ -615,10 +631,13 @@ test('a friend sees all their prints together and opens them on another phone wi
     await other.getByRole('button',{ name:'Show my requests' }).click();
     await expect(other.getByRole('listitem').filter({ hasText:'Robot arm' })).toBeVisible();
     await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
+    await expect(other.getByRole('listitem').filter({ hasText:'Desk clip' })).toBeVisible();
+    await other.goto(link);
+    await other.getByRole('link',{ name:'View my requests' }).click();
     await other.getByRole('link',{ name:'Robot arm' }).click();
     await expect(other.getByRole('heading',{ name:'Robot arm' })).toBeVisible();
     const saved = other.url();
-    await other.getByRole('link',{ name:'My requests' }).click();
+    await other.getByRole('link',{ name:'Back to My requests' }).click();
     await other.getByRole('button',{ name:'Forget on this device' }).click();
     await other.getByRole('button',{ name:'Forget on this device' }).click();
     await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
@@ -632,9 +651,16 @@ test('a friend sees all their prints together and opens them on another phone wi
     await expect(other.getByRole('heading',{ name:'Toy boat' })).toBeVisible();
     await other.getByRole('button',{ name:'Save to My requests' }).click();
     await expect(other.getByRole('heading',{ name:'Saved in My requests' })).toBeVisible();
-    await other.getByRole('link',{ name:'My requests' }).click();
+    await expect(other.getByRole('link',{ name:'View all my requests' })).toBeFocused();
+    await other.getByRole('link',{ name:'View all my requests' }).click();
     await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
     await expect(other.getByText('Robot arm')).toHaveCount(0);
+    await other.getByRole('button',{ name:'Link to an existing PIN' }).click();
+    await other.getByLabel('Your name').fill('Sam');
+    await other.getByLabel('6-digit PIN').fill('493817');
+    await other.getByRole('button',{ name:'Link these requests' }).click();
+    await expect(other.getByRole('listitem').filter({ hasText:'Robot arm' })).toBeVisible();
+    await expect(other.getByRole('listitem').filter({ hasText:'Desk clip' })).toBeVisible();
     expect(errors).toEqual([]);
   } finally { await laptop.close();await phone.close(); }
 });

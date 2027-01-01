@@ -85,13 +85,37 @@ test('two people sharing a device do not mix their lists',async t => {
   assert.deepEqual(await mine(alex),['Alex shelf']);
 });
 
+test('a compact PIN link signs in to only its own list and expires when the workshop link is replaced',async t => {
+  const { app,key,send,mine,pin,signIn } = await friends(t);
+  const laptop = secret(),phone = secret(),other = secret();
+  await send('Hook',laptop);
+  await send('Shelf',phone);
+  await send('Private',other,'Alex');
+  const { value:{ signInKey } } = await pin(laptop,'Sam','493817');
+  assert.match(signInKey,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await app.api('guest/mine',{ key:laptop })).value.signInKey,signInKey);
+  assert.equal((await pin(other,'Alex','604928')).status,200);
+  assert.equal((await app.api('guest/form',{ key:signInKey })).status,404);
+  assert.equal(await mine(signInKey),404);
+  assert.equal((await signIn(phone,'Alex','604928',signInKey)).status,403);
+  assert.equal((await signIn(phone,'Sam','493818',signInKey)).status,403);
+  assert.equal((await signIn(phone,'Sam','493817',signInKey)).status,200);
+  assert.deepEqual(await mine(phone),['Hook','Shelf']);
+  assert.deepEqual(await mine(laptop),['Hook','Shelf']);
+  assert.notEqual(await app.link(),key);
+  assert.notEqual((await app.api('guest/mine',{ key:laptop })).value.signInKey,signInKey);
+  assert.equal((await signIn(secret(),'Sam','493817',signInKey)).status,403);
+});
+
 test('guessing a PIN locks that name, from any address',async t => {
   const { app,key,send,pin } = await friends(t,{ trustProxy:true });
   const device = secret();
   await send('Hook',device);
-  await pin(device,'Sam','493817');
-  const attempt = (code,address,name = 'Sam') => app.api('guest/sign-in',{ key,data:{ name,pin:code,deviceKey:secret() },headers:{ 'X-Forwarded-For':address } });
-  for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('50000' + turn,'203.0.113.' + turn)).status,403);
+  const { value:{ signInKey } } = await pin(device,'Sam','493817');
+  const attempt = (code,address,link = key) => app.api('guest/sign-in',{ key:link,data:{ name:'Sam',pin:code,deviceKey:secret() },headers:{ 'X-Forwarded-For':address } });
+  for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('500000','203.0.113.' + turn,'A'.repeat(43))).status,403);
+  assert.equal((await attempt('493817','203.0.113.98',signInKey)).status,200,'invalid links do not lock the name');
+  for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('50000' + turn,'203.0.113.' + turn,turn % 2 ? signInKey : key)).status,403);
   const locked = await attempt('493817','203.0.113.99');
   assert.equal(locked.status,429);
   assert.match(locked.value.error,/PIN/);

@@ -13,7 +13,7 @@ import { cookieSettings, currentActor, signIn, signOut, createSession, tokenHash
 import { collections, listRecords, saveRecord, updateRecord, changeStock, stockHistory, receive, splitPurchase, weighSpool, deleteProject, deleteRequest, usePrintFilament, getSettings, setSettings, requests, requestDetail, addRequest, requestAction, materialPlan } from './workspace.mjs';
 import { dropBlobs, guestPhoto, maxFile, listFiles, addFile, download, fileState } from './files.mjs';
 import { authProvider, createInvite, createRequesterFlow, inviteList, profile, requestAccount, requesterAuthConfig, revokeInvite } from './requester-auth.mjs';
-import { addToPerson, checkPin, followRequest, forgetDevice, guestKey, myRequests, setPin } from './guest-people.mjs';
+import { addToPerson, checkPin, followRequest, forgetDevice, guestKey, myRequests, pinLinkKey, setPin } from './guest-people.mjs';
 import { guestDetail, linkedWorkshop, listedGuest, renewTracking, requestLink, setRequestLink, submitGuest, trackedGuest, trackedWorkshop } from './guest.mjs';
 import { clientKey, requestLimit, signInLock } from './limits.mjs';
 import { listModels, modelById, saveModel } from './models.mjs';
@@ -112,7 +112,7 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
   let uploads = 0;
   let guestUploads = 0;
 
-  // Guests hold a key instead of a session. Every route here starts from that key and is limited to one request.
+  // Each guest key is scoped to a form, a tracking link, a device list or a PIN sign-in.
   async function guest(req,res,url,step) {
     const address = clientKey(req,trustProxy);
     throttle('guest:' + address,120);
@@ -127,28 +127,37 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
       const { db } = stores.get(workshop.id);
       return json(res,201,{ ...atomic(db,() => submitGuest(db,input)),workspace:workshop.id });
     }
-    if (step === 'sign-in' && method === 'POST') {
-      throttle('guest-pin:' + address,10);
-      const input = await parseJson(req,4096);
-      const workshop = linkedWorkshop(registry,key);
-      const { db } = stores.get(workshop.id);
-      const person = checkPin(db,input,pinAttempts,address,workshop.id);
-      return json(res,200,{ ...atomic(db,() => addToPerson(db,person)),workshop:workshop.name,workspace:workshop.id });
-    }
     const scopes = url.searchParams.getAll('workspace');
     if (scopes.length > 1) throw new HttpError(400,'Choose one workspace.');
     const place = () => { const workshop = trackedWorkshop(registry,scopes[0] ?? personal);return { ...stores.get(workshop.id),workshop }; };
+    const tokenFor = id => registry.prepare('SELECT token FROM guest_links WHERE workshop_id=?').get(id)?.token;
+    if (step === 'sign-in' && method === 'POST') {
+      throttle('guest-pin:' + address,10);
+      const input = await parseJson(req,4096);
+      const direct = pinLinkKey.safeParse(key).success;
+      const workshop = direct ? trackedWorkshop(registry,scopes[0] ?? personal) : linkedWorkshop(registry,key);
+      const token = direct ? tokenFor(workshop.id) : key;
+      if (!token) throw new HttpError(404,'This sign-in link is no longer active. Ask the workshop for its request link.');
+      const { db } = stores.get(workshop.id);
+      const person = checkPin(db,input,pinAttempts,address,workshop.id,direct ? { key,token } : undefined);
+      return json(res,200,{ ...atomic(db,() => addToPerson(db,person,token)),workshop:workshop.name,workspace:workshop.id });
+    }
     // These use the key of a device, which opens only the requests on its own list.
-    if (step === 'mine' && method === 'GET') { const { db,workshop } = place();return json(res,200,{ ...myRequests(db,key),workshop:workshop.name }); }
+    if (step === 'mine' && method === 'GET') { const { db,workshop } = place();return json(res,200,{ ...myRequests(db,key,tokenFor(workshop.id)),workshop:workshop.name }); }
     if (['follow','pin','forget'].includes(step) && method === 'POST') {
       throttle('guest-list:' + address,30);
       const input = await parseJson(req,4096);
       const { db,workshop } = place();
       if (step === 'forget') return json(res,200,atomic(db,() => forgetDevice(db,key)));
-      if (step === 'pin') return json(res,200,{ ...atomic(db,() => setPin(db,key,input)),workshop:workshop.name });
+      const token = tokenFor(workshop.id);
+      if (step === 'pin') return json(res,200,{ ...atomic(db,() => setPin(db,key,input,token)),workshop:workshop.name });
       if (!guestKey.safeParse(key).success) throw new HttpError(404,'This device could not be remembered.');
       const { requestId } = trackedGuest(db,input.trackingKey);
-      return json(res,200,{ ...atomic(db,() => { followRequest(db,key,requestId);return myRequests(db,key); }),workshop:workshop.name });
+      const list = atomic(db,() => {
+        if (!followRequest(db,key,requestId)) throw new HttpError(409,'This list is full. Use the tracking link to open this request.');
+        return myRequests(db,key,token);
+      });
+      return json(res,200,{ ...list,workshop:workshop.name });
     }
     const listed = url.searchParams.get('request');
     const open = () => {
