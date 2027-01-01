@@ -4,7 +4,9 @@
 
 **Still testing, no real records.** On 2 January 2027 the 21 starter projects were imported on the GS65 to try the importer, and then deleted at the owner's request. The live workshop is empty. The private starter file is unchanged. Ask the owner whether records are real before adding any. A restore with real records is still to be practised.
 
-**Released as 0.6.0 on 2 January 2027.** The owner approved merging `feat/payment-handover` into `main`, the tag `v0.6.0` and [the GitHub release](https://github.com/MES30004E/MakerHub/releases/tag/v0.6.0). It holds everything built since 0.2.0. The GS65 was deliberately left on build `20270102022800`, which is missing the three fixes below. Next: update it once the owner says yes.
+**Released as 0.6.0 on 2 January 2027.** The owner approved merging `feat/payment-handover` into `main`, the tag `v0.6.0` and [the GitHub release](https://github.com/MES30004E/MakerHub/releases/tag/v0.6.0). It holds everything built since 0.2.0.
+
+**0.6.0 is on the GS65.** The owner ran the install on 2 January 2027. The live page serves the same files as the verified build, the health check answered, and projects, requests, files, notifications and applications were refused without signing in. Ten half-sent requests from one address made the next one wait, and the places were free again about 35 seconds later, so the new limits work behind Caddy. Caddy itself may keep a visitor's half-sent connection open longer, which does not use up MakerHub's places. The Terminal tab had closed, so the build stamp and the name of the pre-install backup were not read.
 
 **Review before the release.** Every change since `v0.2.0` was read through, and three faults were fixed with tests that failed first.
 
