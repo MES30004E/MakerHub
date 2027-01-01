@@ -355,7 +355,8 @@ input[type=checkbox] {accent-color:var(--accent);}
 .row-error {color:var(--red-ink);font-size:12px;}
 .shell-loading {padding:25px;display:grid;gap:14px;justify-items:start;}
 .login-page {min-height:100dvh;max-width:1140px;margin:auto;padding:0 25px 34px;}
-.login-header {height:72px;display:flex;align-items:center;justify-content:space-between;}
+.login-header {height:72px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.login-header-actions {display:flex;align-items:center;gap:6px;flex:none;}
 .login-layout {display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:stretch;margin-top:clamp(17px,10vh,105px);}
 .login-feature {position:relative;isolation:isolate;overflow:hidden;border-radius:14px;min-height:440px;display:flex;align-items:flex-end;background:#1d4632;color:#f3f8f5;}
 .login-feature::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#ffffff13 1px,transparent 1px),linear-gradient(#ffffff13 1px,transparent 1px);background-size:27px 27px;mask-image:linear-gradient(145deg,#000,transparent 85%);}
@@ -599,7 +600,7 @@ input[type=checkbox] {accent-color:var(--accent);}
 .my-requests-access {display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;align-items:center;padding:14px 16px;background:var(--surface-alt);border:1px solid var(--line);border-radius:var(--radius);}
 .my-requests-access h2 {margin-bottom:4px;}
 .my-requests-access p {color:var(--muted);}
-.my-requests-access>.copy-link,.my-requests-access>.pin-form {grid-column:1 / -1;}
+.my-requests-access>.pin-form {grid-column:1 / -1;}
 .my-requests-actions>.editor {width:100%;padding:14px;border:1px solid var(--line);border-radius:var(--radius);}
 .my-request-list {list-style:none;margin:0;padding:0;display:grid;gap:12px;}
 .my-request-list a {display:grid;grid-template-columns:132px minmax(0,1fr) auto;align-items:center;gap:20px;padding-right:18px;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;color:var(--ink);text-decoration:none;}
@@ -617,8 +618,6 @@ input[type=checkbox] {accent-color:var(--accent);}
 .my-requests-start {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:26px 40px;padding:4px 32px 32px;}
 .my-requests-start section {display:grid;gap:12px;align-content:start;justify-items:start;}
 .my-requests-start h2 {margin:0;}
-.my-requests-connect {width:100%;max-width:540px;}
-.my-requests-connect>.editor {width:100%;padding:0;}
 .pin-form {display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;width:100%;}
 .pin-form .field {flex:1 1 150px;}
 .pin-form .feedback,.pin-form small {flex:1 1 100%;margin:0;}

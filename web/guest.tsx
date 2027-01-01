@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, File, ListChecks, RefreshCw } from 'lucide-react';
 import { api, errorText, label, str, type Message, type Payments, type Pricing, type WorkRecord } from './api';
 import { input, notes } from './fields';
@@ -15,6 +15,7 @@ import { colourOf, CopyLink, Feedback, FileInput, Form, Pill } from './ui';
 
 type GuestRequest = WorkRecord & { messages:Message[]; pricing:Pricing | null; payments?:Payments; workshop:string; workspace?:string; files:{ id:string;name:string;size:number }[]; photos?:{ id:string;name:string;size:number }[] };
 type Route = { page:'request' | 'track' | 'mine'; key:string; request:string; pin:string };
+type GuestHeader = (requestsHref?: string) => ReactNode;
 
 export function guestRoute(): Route | null {
   const [fragment,query] = location.hash.slice(1).split('?');
@@ -34,20 +35,20 @@ const nextSteps = [
   ['It gets printed','Nothing is printed until the workshop approves it.'],
 ];
 
-export function GuestPage({ route,moved }: { route:Route; moved:() => void }) {
+export function GuestPage({ route,moved,header }: { route:Route; moved:() => void; header:GuestHeader }) {
   const [notice,setNotice] = useState<{ error?:string; message?:string }>({});
   useEffect(() => { window.scrollTo(0,0); },[route.page,route.request,route.key,route.pin]);
-  return <div className="guest-page">{route.page === 'request'
-    ? <GuestForm link={route.key} sent={(key,workspace,error) => {
-      setNotice(error ? { error } : { message:'Request sent.' });
-      history.replaceState(null,'',workspaceSearch(workspace) + '#track?key=' + key);
-      moved();
-    }} />
-    : route.page === 'mine' && (!route.request || !deviceKey()) ? <MyRequests link={route.key} pinLink={route.pin} moved={moved} />
-      : <GuestTracking key={route.key + route.request} link={route.request ? deviceKey() : route.key} request={route.request} notice={route.request ? {} : notice} />}</div>;
+  if (route.page === 'request') return <GuestForm key={route.key} link={route.key} header={header} sent={(key,workspace,error) => {
+    setNotice(error ? { error } : { message:'Request sent.' });
+    history.replaceState(null,'',workspaceSearch(workspace) + '#track?key=' + key);
+    moved();
+  }} />;
+  return <>{header()}<div className="guest-page">
+    {route.page === 'mine' && (!route.request || !deviceKey()) ? <MyRequests link={route.key} pinLink={route.pin} moved={moved} />
+      : <GuestTracking key={route.key + route.request} link={route.request ? deviceKey() : route.key} request={route.request} notice={route.request ? {} : notice} />}</div></>;
 }
 
-function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:string,error?:string) => void }) {
+function GuestForm({ link,sent,header }: { link:string; sent:(key:string,workspace:string,error?:string) => void; header:GuestHeader }) {
   const [workshop,setWorkshop] = useState<string>();
   const [workspaceId,setWorkspaceId] = useState('personal');
   const [error,setError] = useState('');
@@ -58,10 +59,8 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
       .catch(failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   },[link]);
-  if (!workshop) return <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section>;
-  return <section className="panel guest-form">
-    <header><div><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account.</p></div>
-      <a className="button" href={workspaceSearch(workspaceId) + '#mine?key=' + link}><ListChecks size={16} />View my requests</a></header>
+  const form = !workshop ? <section className="panel inset"><h1>Request a print</h1>{error ? <Feedback error={error} /> : <p role="status">Loading the form…</p>}</section> : <section className="panel guest-form">
+    <header><div><h1>Request a print</h1><p>Send a model to {workshop}. You do not need an account.</p></div></header>
     <RequestForm preview people={guestFields} submit="Send request" save={async (values,file) => {
       const data = { ...values,uploadExpected:Boolean(file) };
       const payload = JSON.stringify(data);
@@ -82,6 +81,7 @@ function GuestForm({ link,sent }: { link:string; sent:(key:string,workspace:stri
     }} />
     <footer><h2>What happens next</h2><ol>{nextSteps.map(([title,text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}</ol></footer>
   </section>;
+  return <>{header(workshop ? requestsPath(workspaceId) : undefined)}<div className="guest-page">{form}</div></>;
 }
 
 function GuestTracking({ link,request,notice }: { link:string; request:string; notice:{ error?:string; message?:string } }) {

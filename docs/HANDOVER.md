@@ -2,9 +2,9 @@
 
 ## Current state — 1 January 2027
 
-The short tracking address is built on `feat/payment-handover` after `4bc9474`. `/request` opens **My requests** in a connected browser. A new browser can use the private list or workshop link and sign in with its existing name and PIN. A successful sign-in replaces the longer address with `/request`, with the workshop query retained for secondary workshops. The existing API authorises access. The route and PIN flow were tested in Chrome at desktop and phone sizes with synthetic data. The full verification suite passed with 204 server tests and 92 browser tests. The live GS65 returned 404 for the short address before installation. The short address and earlier PIN usability changes await deployment and a live check. [Tracking QA](QA.md#short-owner-check-for-tracking)
+The guest tracking checkpoint is on `feat/payment-handover` after `00b4f47`. The print request form puts **My requests** beside the theme toggle, clear of the preview. `/request` accepts the existing username and six-digit PIN directly on a fresh browser. Secondary workshops keep their workspace query. Previously issued tracking and PIN sign-in links are supported. Existing guests can sign in at `/request` after submissions are turned off. There is no schema change. The owner’s preference for proportionate security is in [AGENTS.md](../AGENTS.md).
 
-Passkeys and approval from a connected device were researched as options for opening the short address on a fresh device. They are recorded in the roadmap.
+The full verification suite passed lint, types, the build, 204 server tests and 92 browser tests. The request form and PIN flow were checked in Chrome at 1440 and 390 pixels with synthetic data. The GS65 deployment and live owner check are pending. The last recorded GS65 checkpoint is `344f854`. [Tracking QA](QA.md#short-owner-check-for-tracking)
 
 ### Previous tracking checkpoint
 

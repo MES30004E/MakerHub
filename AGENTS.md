@@ -13,6 +13,7 @@ Shared rules for every coding agent (Codex, Claude Code and others). `CLAUDE.md`
 
 - MakerHub is independent of Notionary. Use British English and default to SGD.
 - Keep SQLite, attachments and credentials outside Git and static builds.
+- Match security controls to the sensitivity of the data and the impact of misuse. Start with the simplest protection that fits.
 - Validate permissions in the API. Keep stock, receiving, conversion and requirement changes transactional and safe to retry.
 - Keep money in the fixed-point helpers in `server/money.mjs`. Never invent prices, exchange rates, stock or specifications: show unknown values as unknown.
 - Purchases, stock changes and reservations need an explicit owner action.

@@ -558,6 +558,12 @@ test('a friend sees all their prints together and opens them on another phone wi
   try {
     const friend = await laptop.newPage();
     friend.on('pageerror',error => errors.push(error.message));
+    await friend.goto(link);
+    const requestsNav = friend.locator('.login-header').getByRole('link',{ name:'My requests',exact:true });
+    await expect(requestsNav).toHaveAttribute('href','/request');
+    await expect(requestsNav).toBeInViewport();
+    await requestsNav.click({ trial:true });
+    await capture(friend,'request-header');
     const send = async (name: string,colour: string) => {
       await friend.goto(link);
       await friend.reload();
@@ -594,7 +600,7 @@ test('a friend sees all their prints together and opens them on another phone wi
     await expect(friend.getByLabel('Tracking link')).toHaveCount(0);
     await friend.getByRole('link',{ name:'Back to My requests' }).click();
     await friend.getByRole('button',{ name:'Choose a PIN' }).click();
-    await friend.getByLabel('Your name').fill('Sam');
+    await friend.getByLabel('Username').fill('Sam');
     await friend.getByLabel('6-digit PIN').fill('123456');
     await friend.getByRole('button',{ name:'Save PIN' }).click();
     await expect(friend.getByRole('alert')).toHaveText('Choose a PIN that is harder to guess.');
@@ -602,9 +608,8 @@ test('a friend sees all their prints together and opens them on another phone wi
     await capture(friend,'pin');
     await friend.getByRole('button',{ name:'Save PIN' }).click();
     await expect(friend.getByText('PIN saved.')).toBeVisible();
-    const signInLink = await friend.getByLabel('Sign-in link').inputValue();
-    expect(new URL(signInLink).hash).toMatch(/^#mine\?pin=[A-Za-z0-9_-]{43}$/);
-    await capture(friend,'sign-in-link');
+    await expect(friend.getByText('Open /request on another device and enter Sam and your PIN.')).toBeVisible();
+    await capture(friend,'pin-saved');
 
     const oldTrackingKey = crypto.randomUUID().replaceAll('-','').repeat(2);
     const requestKey = new URLSearchParams(new URL(link).hash.split('?')[1]).get('key')!;
@@ -621,20 +626,13 @@ test('a friend sees all their prints together and opens them on another phone wi
     const other = await phone.newPage();
     other.on('pageerror',error => errors.push(error.message));
     await other.goto(origin + '/request');
-    await expect(other.getByRole('heading',{ name:'Connect this browser' })).toBeVisible();
-    await expect(other.getByText('Robot arm')).toHaveCount(0);
-    await capture(other,'connect');
-    await other.getByLabel('Private link').fill(signInLink.replace(origin,'https://other.example.test'));
-    await other.getByRole('button',{ name:'Continue',exact:true }).click();
-    await expect(other.getByRole('alert')).toContainText('from this workshop');
-    await other.getByLabel('Private link').fill(signInLink);
-    await other.getByRole('button',{ name:'Continue',exact:true }).click();
     await expect(other.getByRole('heading',{ name:'I have a PIN' })).toBeVisible();
-    await other.getByLabel('Your name').fill('sam');
+    await expect(other.getByText('Robot arm')).toHaveCount(0);
+    await capture(other,'sign-in');
+    await other.getByLabel('Username').fill('sam');
     await other.getByLabel('6-digit PIN').fill('493818');
     await other.getByRole('button',{ name:'Show my requests' }).click();
     await expect(other.getByRole('alert')).toContainText('do not match');
-    await capture(other,'sign-in');
     await other.getByLabel('6-digit PIN').fill('493817');
     await other.getByRole('button',{ name:'Show my requests' }).click();
     await expect(other).toHaveURL(origin + '/request');
@@ -643,7 +641,7 @@ test('a friend sees all their prints together and opens them on another phone wi
     await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
     await expect(other.getByRole('listitem').filter({ hasText:'Desk clip' })).toBeVisible();
     await other.goto(link);
-    await other.getByRole('link',{ name:'View my requests' }).click();
+    await other.getByRole('link',{ name:'My requests',exact:true }).click();
     await other.getByRole('link',{ name:'Robot arm' }).click();
     await expect(other.getByRole('heading',{ name:'Robot arm' })).toBeVisible();
     const saved = other.url();
@@ -666,7 +664,7 @@ test('a friend sees all their prints together and opens them on another phone wi
     await expect(other.getByRole('listitem').filter({ hasText:'Toy boat' })).toBeVisible();
     await expect(other.getByText('Robot arm')).toHaveCount(0);
     await other.getByRole('button',{ name:'Link to an existing PIN' }).click();
-    await other.getByLabel('Your name').fill('Sam');
+    await other.getByLabel('Username').fill('Sam');
     await other.getByLabel('6-digit PIN').fill('493817');
     await other.getByRole('button',{ name:'Link these requests' }).click();
     await expect(other.getByRole('listitem').filter({ hasText:'Robot arm' })).toBeVisible();

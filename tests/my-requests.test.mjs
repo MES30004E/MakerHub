@@ -57,9 +57,9 @@ test('a name and PIN open the same list on another device',async t => {
   assert.equal((await pin(laptop,'  Sam  Lee ','493817')).status,200);
   assert.deepEqual([(await app.api('guest/mine',{ key:laptop })).value.pin,(await app.api('guest/mine',{ key:laptop })).value.name],[true,'Sam Lee']);
   await send('Shelf',phone);
-  assert.equal((await signIn(phone,'Sam Lee','493818')).status,403);
-  assert.equal((await signIn(phone,'sam lee','493817',secret())).status,404,'it only works from the request link');
-  assert.equal((await signIn(phone,'sam LEE','493817')).status,200);
+  assert.equal((await signIn(phone,'Sam Lee','493818',null)).status,403);
+  assert.equal((await signIn(phone,'sam lee','493817',secret())).status,404,'an invalid link is still rejected');
+  assert.equal((await signIn(phone,'sam LEE','493817',null)).status,200);
   assert.deepEqual(await mine(phone),['Hook','Shelf'],'what the phone already had joins the list');
   assert.deepEqual(await mine(laptop),['Hook','Shelf']);
   const taken = await send('Clip',secret(),'Sam Lee').then(() => secret());
@@ -70,6 +70,8 @@ test('a name and PIN open the same list on another device',async t => {
   assert.equal((await app.api('guest/forget',{ key:phone,data:{} })).status,200);
   assert.equal(await mine(phone),404);
   assert.deepEqual(await mine(laptop),['Hook','Shelf']);
+  await app.api('workspaces/personal/guest-link',{ cookie:app.owner,data:{ enabled:false } });
+  assert.equal((await signIn(phone,'Sam Lee','493817',null)).status,200,'friends can track even while submissions are turned off');
   assert.ok(!JSON.stringify(app.db.prepare('SELECT * FROM guest_people').all()).includes('493817'));
 });
 
@@ -115,7 +117,8 @@ test('guessing a PIN locks that name, from any address',async t => {
   const attempt = (code,address,link = key) => app.api('guest/sign-in',{ key:link,data:{ name:'Sam',pin:code,deviceKey:secret() },headers:{ 'X-Forwarded-For':address } });
   for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('500000','203.0.113.' + turn,'A'.repeat(43))).status,403);
   assert.equal((await attempt('493817','203.0.113.98',signInKey)).status,200,'invalid links do not lock the name');
-  for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('50000' + turn,'203.0.113.' + turn,turn % 2 ? signInKey : key)).status,403);
+  const waysToSignIn = [null,signInKey,key];
+  for (let turn = 0;turn < 5;turn++) assert.equal((await attempt('50000' + turn,'203.0.113.' + turn,waysToSignIn[turn % waysToSignIn.length])).status,403);
   const locked = await attempt('493817','203.0.113.99');
   assert.equal(locked.status,429);
   assert.match(locked.value.error,/PIN/);

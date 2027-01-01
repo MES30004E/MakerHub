@@ -135,10 +135,11 @@ export function createApp({ root, origin, directory = staticFiles, demo = false,
     if (step === 'sign-in' && method === 'POST') {
       throttle('guest-pin:' + address,10);
       const input = await parseJson(req,4096);
+      const byUsername = key === undefined;
       const direct = pinLinkKey.safeParse(key).success;
-      const workshop = direct ? trackedWorkshop(registry,scopes[0] ?? personal) : linkedWorkshop(registry,key);
-      const token = direct ? tokenFor(workshop.id) : key;
-      if (!token) throw new HttpError(404,'This sign-in link is no longer active. Ask the workshop for its request link.');
+      const workshop = byUsername || direct ? trackedWorkshop(registry,scopes[0] ?? personal) : linkedWorkshop(registry,key);
+      const token = byUsername || direct ? tokenFor(workshop.id) : key;
+      if (direct && !token) throw new HttpError(404,'This sign-in link is no longer active. Open My requests at /request.');
       const { db } = stores.get(workshop.id);
       const person = checkPin(db,input,pinAttempts,address,workshop.id,direct ? { key,token } : undefined);
       return json(res,200,{ ...atomic(db,() => addToPerson(db,person,token)),workshop:workshop.name,workspace:workshop.id });

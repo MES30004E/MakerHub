@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client';
 import {
   AppWindow, ArrowDown, ArrowRight, ArrowUpRight, Box, Boxes, ChevronDown, CircleHelp, ClipboardList, FolderKanban,
-  HardDrive, House, Inbox, KeyRound, Layers3, Link2, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
+  HardDrive, House, Inbox, KeyRound, Layers3, Link2, ListChecks, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Printer, Search, Settings2,
   ShoppingBag, ScanText, Sun, Wrench, X,
   ImagePlus,
 } from 'lucide-react';
@@ -70,8 +70,11 @@ function Brand({ name = 'MakerHub' }: { name?: string }) {
   return <span className="brand"><span className="brand-icon"><Layers3 size={21} strokeWidth={2.25} /></span><strong>{name}</strong></span>;
 }
 
-function PublicHeader({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
-  return <div className="login-header"><Brand /><button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button></div>;
+function PublicHeader({ theme, toggleTheme, requestsHref }: { theme: string; toggleTheme: () => void; requestsHref?: string }) {
+  return <div className="login-header"><Brand /><div className="login-header-actions">
+    {requestsHref && <a className="button" href={requestsHref}><ListChecks size={16} />My requests</a>}
+    <button className="icon-button" onClick={toggleTheme} aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button>
+  </div></div>;
 }
 
 function Login({ demo, requesterAuth, passkeys, google, googleError, signed, theme, toggleTheme }: { demo: boolean; requesterAuth?:boolean; passkeys?:boolean; google?:boolean; googleError?:string; signed: (session: Session) => void; theme: string; toggleTheme: () => void }) {
@@ -154,7 +157,9 @@ function Root() {
   },[]);
   const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
   if (google) return <main className="shell-loading"><Brand /><GoogleReturn result={google} done={finishGoogle} /></main>;
-  if (guest) return <main className="login-page"><PublicHeader theme={theme} toggleTheme={toggleTheme} /><GuestPage route={guest} moved={() => setGuest(guestRoute())} /></main>;
+  if (guest) return <main className="login-page">
+    <GuestPage route={guest} moved={() => setGuest(guestRoute())} header={requestsHref => <PublicHeader theme={theme} toggleTheme={toggleTheme} requestsHref={requestsHref} />} />
+  </main>;
   return <App theme={theme} toggleTheme={toggleTheme} googleResult={googleResult} />;
 }
 

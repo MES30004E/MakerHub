@@ -84,13 +84,13 @@ export function checkPin(db,input,lock,visitor,scope,link) {
   lock.check(visitor);
   const person = db.prepare('SELECT * FROM guest_people WHERE name_key=?').get(nameKey(name));
   const matchesLink = !link || timingSafeEqual(Buffer.from(link.key),Buffer.from(pinLink(link.token,person?.id ?? '')));
-  // Only a valid workshop or list link may affect a name's lockout.
+  // Reject mismatched legacy list links without counting them against the name.
   if (matchesLink) lock.check(names);
   const matchesPin = passwordMatches(person && { password:person.pin },pin);
   if (!matchesPin || !matchesLink) {
     lock.failed(visitor);
     if (matchesLink) lock.failed(names);
-    throw new HttpError(403,'That name and PIN do not match.');
+    throw new HttpError(403,'That username and PIN do not match.');
   }
   lock.passed(names);
   return { personId:person.id,deviceKey };
