@@ -2,15 +2,15 @@
 
 ## Current state — 1 January 2027
 
-The guest tracking checkpoint is on `feat/payment-handover` after `00b4f47`. The print request form puts **My requests** beside the theme toggle, clear of the preview. `/request` accepts the existing username and six-digit PIN directly on a fresh browser. Secondary workshops keep their workspace query. Previously issued tracking and PIN sign-in links are supported. Existing guests can sign in at `/request` after submissions are turned off. There is no schema change. The owner’s preference for proportionate security is in [AGENTS.md](../AGENTS.md).
+The guest tracking checkpoint is `8c76990` on `feat/payment-handover`. The print request form puts **My requests** beside the theme toggle, clear of the preview. `/request` accepts the existing username and six-digit PIN directly on a fresh browser. Secondary workshops keep their workspace query. Previously issued tracking and PIN sign-in links are supported. Existing guests can sign in at `/request` after submissions are turned off. There is no schema change. The owner’s preference for proportionate security is in [AGENTS.md](../AGENTS.md).
 
-The full verification suite passed lint, types, the build, 204 server tests and 92 browser tests. The request form and PIN flow were checked in Chrome at 1440 and 390 pixels with synthetic data. The GS65 deployment and live owner check are pending. The last recorded GS65 checkpoint is `344f854`. [Tracking QA](QA.md#short-owner-check-for-tracking)
+The full verification suite passed lint, types, the build, 204 server tests and 92 browser tests. The request form and PIN flow were checked in Chrome at 1440 and 390 pixels with synthetic data. The GS65 was updated on 1 January 2027 to build `20270101205511`. Live asset names matched the verified build, the health check answered, and the projects API and both application addresses required sign-in. A fresh Chrome session showed the username and PIN fields at `/request`. The live check with an existing guest PIN remains for the owner. [Tracking QA](QA.md#short-owner-check-for-tracking)
 
 ### Previous tracking checkpoint
 
 The tracking follow-up is on `feat/payment-handover`, after GS65 checkpoint `97ab319`. The tracker now places **View all my requests** next to the save confirmation. **My requests** shows the PIN controls and **Add an older request** above the list. Friends can paste a tracking link to add one print, or use **Link to an existing PIN** to bring a temporary device list into the same list. A PIN-protected list has a compact sign-in link. The token permits only PIN sign-in to that list and expires if the workshop request link is replaced or disabled. Existing workshop and individual tracking links still work. There is no schema change. [Tracking QA](QA.md#short-owner-check-for-tracking)
 
-`MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify` passed lint, types, the build, 204 server tests and 92 browser tests. The guest flow was inspected in light and dark Chrome at 1440 and 390 pixels using synthetic data. The tests cover sign-in on another device, adding and linking older requests, scope, shared PIN lockouts and link invalidation. The GS65 serves the earlier request checkpoint. The follow-up awaits a site update and a live owner check.
+`MAKERHUB_PLAYWRIGHT_CHANNEL=chrome npm run verify` passed lint, types, the build, 204 server tests and 92 browser tests. The guest flow was inspected in light and dark Chrome at 1440 and 390 pixels using synthetic data. The tests cover sign-in on another device, adding and linking older requests, scope, shared PIN lockouts and link invalidation. The GS65 was still serving the earlier request checkpoint at the time.
 
 ### Installed GS65 checkpoints
 
